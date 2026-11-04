@@ -23,6 +23,10 @@ const (
 	CategoryStage Category = "stage"
 	// CategoryRefresh covers refresh request spans.
 	CategoryRefresh Category = "refresh"
+	// CategoryAPI covers API server request spans.
+	CategoryAPI Category = "api"
+	// CategoryWebhooks covers external webhook request spans.
+	CategoryWebhooks Category = "webhooks"
 )
 
 // categories maps every Category to whether it is on by default.
@@ -32,6 +36,8 @@ var categories = map[Category]bool{
 	CategoryK8s:       false,
 	CategoryStage:     false,
 	CategoryRefresh:   false,
+	CategoryAPI:       true,
+	CategoryWebhooks:  true,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

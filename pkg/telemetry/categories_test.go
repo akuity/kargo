@@ -24,6 +24,8 @@ func TestParseCategories(t *testing.T) {
 				require.NoError(t, err)
 				require.True(t, selected(s, CategoryDatabase))
 				require.False(t, selected(s, CategoryK8s))
+				require.True(t, selected(s, CategoryAPI))
+				require.True(t, selected(s, CategoryWebhooks))
 			},
 		},
 		{
@@ -41,6 +43,8 @@ func TestParseCategories(t *testing.T) {
 				require.NoError(t, err)
 				require.True(t, selected(s, CategoryDatabase))
 				require.False(t, selected(s, CategoryK8s))
+				require.True(t, selected(s, CategoryAPI))
+				require.True(t, selected(s, CategoryWebhooks))
 				require.True(t, s.Has(later, true))
 				require.False(t, s.Has(later, false))
 			},
@@ -70,6 +74,8 @@ func TestParseCategories(t *testing.T) {
 			assert: func(t *testing.T, s *state.Categories, err error) {
 				require.NoError(t, err)
 				require.False(t, selected(s, CategoryDatabase))
+				require.False(t, selected(s, CategoryAPI))
+				require.False(t, selected(s, CategoryWebhooks))
 				require.False(t, s.Has(later, true))
 			},
 		},
@@ -110,6 +116,16 @@ func TestParseCategories(t *testing.T) {
 			assert: func(t *testing.T, s *state.Categories, err error) {
 				require.ErrorContains(t, err, "none can't be combined with other categories")
 				require.Nil(t, s)
+			},
+		},
+		{
+			name:    "a list of default categories replaces the rest",
+			entries: []string{"api", "webhooks"},
+			assert: func(t *testing.T, s *state.Categories, err error) {
+				require.NoError(t, err)
+				require.False(t, selected(s, CategoryDatabase))
+				require.True(t, selected(s, CategoryAPI))
+				require.True(t, selected(s, CategoryWebhooks))
 			},
 		},
 		{

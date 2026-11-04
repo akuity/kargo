@@ -29,6 +29,9 @@ const (
 	// PromotionKey is the attribute under which the name of a Promotion is
 	// recorded.
 	PromotionKey = attribute.Key("kargo.promotion")
+	// RefreshCountKey is the attribute under which the number of objects a
+	// request selected for refresh is recorded.
+	RefreshCountKey = attribute.Key("kargo.refresh.count")
 	// FreightKey is the attribute under which the name of a Freight is
 	// recorded.
 	FreightKey = attribute.Key("kargo.freight")
