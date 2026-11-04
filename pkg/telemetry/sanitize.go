@@ -110,3 +110,17 @@ func redactSecretNames(s string) string {
 	}
 	return secretNamePattern.ReplaceAllString(s, `${1}"{redacted}"`)
 }
+
+// redactedPathSegment replaces a path segment that is a credential.
+const redactedPathSegment = "{redacted}"
+
+// RedactLastPathSegment returns path with its last segment, a secret such as
+// an external webhook receiver's hash, replaced.
+func RedactLastPathSegment(path string) string {
+	trimmed := strings.TrimRight(path, "/")
+	i := strings.LastIndex(trimmed, "/")
+	if i < 0 || i == len(trimmed)-1 {
+		return path
+	}
+	return trimmed[:i+1] + redactedPathSegment
+}
