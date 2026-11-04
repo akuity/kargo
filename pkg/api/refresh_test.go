@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -248,4 +249,69 @@ func TestRefreshObject_categoryNotEnabled(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(wh.DeepCopy()).Build()
 	require.NoError(t, RefreshObject(t.Context(), c, wh))
 	require.Empty(t, ended())
+}
+
+func TestRefreshObject_traceParent(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	ended := telemetrytest.RecordSpans(t)
+	testScheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(testScheme))
+	c := fake.NewClientBuilder().WithScheme(testScheme).Build()
+	wh := &kargoapi.Warehouse{
+		ObjectMeta: metav1.ObjectMeta{Name: "wh", Namespace: "smoke"},
+	}
+	require.NoError(t, c.Create(t.Context(), wh))
+	require.NoError(t, RefreshObject(t.Context(), c, wh))
+	refresh := telemetrytest.EndedSpan(t, ended(), "Refresh Warehouse")
+
+	// The refresh span's trace context goes in the refresh's patch, bound to it.
+	ctx, span := otel.Tracer("test").Start(t.Context(), "Reconcile Warehouse")
+	telemetry.LinkRefresh(ctx, wh)
+	span.End()
+	links := telemetrytest.EndedSpan(t, ended(), "Reconcile Warehouse").Links()
+	require.Len(t, links, 1)
+	require.Equal(t, refresh.SpanContext().SpanID(), links[0].SpanContext.SpanID())
+	require.Contains(t, links[0].Attributes, telemetry.LinkKey.String(telemetry.LinkRefreshRequested))
+}
+
+func TestRefreshObject_untracedPatch(t *testing.T) {
+	// Not parallel: reads global state other tests change.
+	testScheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(testScheme))
+	var patches []string
+	c := fake.NewClientBuilder().WithScheme(testScheme).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(
+				ctx context.Context,
+				c client.WithWatch,
+				obj client.Object,
+				patch client.Patch,
+				opts ...client.PatchOption,
+			) error {
+				data, err := patch.Data(obj)
+				require.NoError(t, err)
+				patches = append(patches, string(data))
+				return c.Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	stale := "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01;refresh=2020-01-01T00:00:00Z"
+	wh := &kargoapi.Warehouse{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "wh",
+			Namespace:   "smoke",
+			Annotations: map[string]string{kargoapi.AnnotationKeyRefreshTraceParent: stale},
+		},
+	}
+	require.NoError(t, c.Create(t.Context(), wh))
+	require.NoError(t, RefreshObject(t.Context(), c, wh))
+
+	// When tracing is off, the patch carries the refresh annotation only...
+	require.Len(t, patches, 1)
+	require.Regexp(
+		t,
+		`^\{"metadata":\{"annotations":\{"kargo.akuity.io/refresh":"[^"]+"\}\}\}$`,
+		patches[0],
+	)
+	// ...and the trace context an earlier refresh left is bound to that one.
+	require.Equal(t, stale, wh.GetAnnotations()[kargoapi.AnnotationKeyRefreshTraceParent])
 }

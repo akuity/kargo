@@ -14,6 +14,7 @@ import (
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/request"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 // findDownstreamStages returns a list of Stages that are immediately downstream
@@ -165,6 +166,8 @@ func (s *server) promoteDownstream(c *gin.Context) {
 			return
 		}
 	}
+
+	telemetry.LinkCreation(ctx, freight, telemetry.LinkFreightCreated)
 
 	promoteErrs := make([]error, 0, len(downstreams))
 	createdPromos := make([]*kargoapi.Promotion, 0, len(downstreams))

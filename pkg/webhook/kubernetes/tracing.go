@@ -42,8 +42,9 @@ func NewTracingServer(s webhook.Server) webhook.Server {
 }
 
 // tracingServer records a span per admission request, "<Validate|Mutate>
-// <Kind>", linked to the API server's span when it sends one. A denial is not
-// the span's error; a 5xx is. The user and object body are not recorded.
+// <Kind>", linked to the API server's span when it sends one and to the
+// span that created the object, if recorded. A denial is not the span's
+// error; a 5xx is. The user and object body are not recorded.
 type tracingServer struct {
 	webhook.Server
 	tracer trace.Tracer
@@ -75,8 +76,12 @@ type admissionRequest struct {
 // admissionObject is the part of a reviewed Kargo object a span records.
 type admissionObject struct {
 	Metadata struct {
-		Name      string `json:"name"`
-		Namespace string `json:"namespace"`
+		Name        string `json:"name"`
+		Namespace   string `json:"namespace"`
+		Annotations struct {
+			// TraceParent is the only annotation read, for the link.
+			TraceParent string `json:"kargo.akuity.io/traceparent"`
+		} `json:"annotations"`
 	} `json:"metadata"`
 	// Spec holds a Promotion's or PromotionRequest's Stage and Freight.
 	Spec struct {
@@ -94,6 +99,9 @@ type admissionObject struct {
 // KargoAttributes reads, or nil for other kinds.
 func (o *admissionObject) kargoObject(kind string) metav1.Object {
 	meta := metav1.ObjectMeta{Name: o.Metadata.Name, Namespace: o.Metadata.Namespace}
+	if tp := o.Metadata.Annotations.TraceParent; tp != "" {
+		meta.Annotations = map[string]string{kargoapi.AnnotationKeyTraceParent: tp}
+	}
 	switch kind {
 	case "Freight":
 		f := &kargoapi.Freight{ObjectMeta: meta, Origin: o.Origin}
@@ -208,6 +216,19 @@ func admissionTracingHandler(
 			if obj != nil {
 				kargoAttrs = telemetry.KargoAttributes(obj)
 				attrs = append(attrs, kargoAttrs...)
+				var link trace.Link
+				var ok bool
+				switch obj.(type) {
+				case *kargoapi.Freight:
+					link, ok = telemetry.CreationLink(obj, telemetry.LinkFreightCreated)
+				case *kargoapi.Promotion:
+					link, ok = telemetry.CreationLink(obj, telemetry.LinkPromotionCreated)
+				case *kargoapi.PromotionRequest:
+					link, ok = telemetry.CreationLink(obj, telemetry.LinkPromotionRequestCreated)
+				}
+				if ok {
+					opts = append(opts, trace.WithLinks(link))
+				}
 			} else if req.Namespace != "" {
 				attrs = append(attrs, telemetry.NamespaceKey.String(req.Namespace))
 			}

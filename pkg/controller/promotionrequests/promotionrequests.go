@@ -124,6 +124,7 @@ func (r *reconciler) Reconcile(
 	if err := r.client.Get(ctx, req.NamespacedName, promotionRequest); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	telemetry.LinkCreation(ctx, promotionRequest, telemetry.LinkPromotionRequestCreated)
 
 	if err := kubeclient.PatchStatus(ctx, r.client, promotionRequest, func(status *kargoapi.PromotionRequestStatus) {
 		status.ObservedGeneration = promotionRequest.Generation

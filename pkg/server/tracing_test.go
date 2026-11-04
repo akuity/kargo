@@ -14,7 +14,10 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/telemetry"
 	"github.com/akuity/kargo/pkg/telemetry/telemetrytest"
 )
@@ -162,4 +165,30 @@ func TestTracingMiddleware_handlerErrors(t *testing.T) {
 // with a tracer from the provider installed now.
 func newTracingMiddlewares() []gin.HandlerFunc {
 	return []gin.HandlerFunc{tracingMiddleware(otel.GetTracerProvider().Tracer(tracerScope))}
+}
+
+func TestCreatePromotion_traceParent(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	telemetrytest.RecordSpans(t)
+	var created *kargoapi.Promotion
+	s := &server{
+		createPromotionFn: func(_ context.Context, obj client.Object, _ ...client.CreateOption) error {
+			created = obj.(*kargoapi.Promotion) // nolint: forcetypeassert
+			return nil
+		},
+	}
+	ctx, span := otel.Tracer("test").Start(t.Context(), "POST promote")
+	_, err := s.createPromotion(
+		ctx,
+		&kargoapi.Stage{ObjectMeta: metav1.ObjectMeta{Namespace: "smoke", Name: "dev"}},
+		&kargoapi.Freight{ObjectMeta: metav1.ObjectMeta{Namespace: "smoke", Name: "abc"}},
+	)
+	require.NoError(t, err)
+	span.End()
+
+	// The Promotion records the request's span in its create call.
+	require.NotNil(t, created)
+	link, ok := telemetry.CreationLink(created, telemetry.LinkPromotionCreated)
+	require.True(t, ok)
+	require.Equal(t, span.SpanContext().SpanID(), link.SpanContext.SpanID())
 }

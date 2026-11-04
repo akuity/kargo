@@ -387,3 +387,35 @@ func TestCreateAutoPromotion_categoryNotEnabled(t *testing.T) {
 	require.Equal(t, "parent", spans[0].Name())
 	require.Empty(t, spans[0].Attributes())
 }
+
+func TestCreateAutoPromotion_links(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	ended := telemetrytest.RecordSpans(t)
+	scheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+	freight := &kargoapi.Freight{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "smoke", Name: "abc"},
+	}
+	// The Freight was created in a traced span.
+	createCtx, createFreight := otel.Tracer("test").Start(t.Context(), "Create Freight")
+	telemetry.SetTraceParentAnnotation(createCtx, freight)
+	createFreight.End()
+	r := &RegularStageReconciler{client: fake.NewClientBuilder().WithScheme(scheme).Build()}
+	stage := &kargoapi.Stage{ObjectMeta: metav1.ObjectMeta{Namespace: "smoke", Name: "dev"}}
+	promo := api.NewMinimalPromotion(stage, freight.Name)
+	require.NoError(t, r.createAutoPromotion(t.Context(), promo, freight))
+
+	createPromo := telemetrytest.EndedSpan(t, ended(), "Create Promotion")
+	// Linked to the Freight's creation...
+	require.Len(t, createPromo.Links(), 1)
+	require.Equal(t, createFreight.SpanContext().SpanID(), createPromo.Links()[0].SpanContext.SpanID())
+	require.Contains(
+		t,
+		createPromo.Links()[0].Attributes,
+		telemetry.LinkKey.String(telemetry.LinkFreightCreated),
+	)
+	// ...and recorded on the Promotion, for its own spans to link to.
+	link, ok := telemetry.CreationLink(promo, telemetry.LinkPromotionCreated)
+	require.True(t, ok)
+	require.Equal(t, createPromo.SpanContext().SpanID(), link.SpanContext.SpanID())
+}

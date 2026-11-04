@@ -326,6 +326,7 @@ func (r *reconciler) Reconcile(
 		}
 		span.SetAttributes(attrs...)
 		ctx = telemetry.ContextWithAttributes(ctx, attrs...)
+		telemetry.LinkCreation(ctx, cachedPromo, telemetry.LinkPromotionCreated)
 	}
 	if cachedPromo == nil || cachedPromo.Status.Phase.IsTerminal() {
 		// Ignore if not found or already finished. cachedPromo might be nil if
@@ -383,6 +384,7 @@ func (r *reconciler) Reconcile(
 		attrs := telemetry.FreightDetailAttributes(freight)
 		span.SetAttributes(attrs...)
 		ctx = telemetry.ContextWithAttributes(ctx, attrs...)
+		telemetry.LinkCreation(ctx, freight, telemetry.LinkFreightCreated)
 	}
 
 	// Terminate the Promotion if requested by the user.

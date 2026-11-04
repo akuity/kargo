@@ -27,6 +27,9 @@ const (
 	CategoryAPI Category = "api"
 	// CategoryWebhooks covers external webhook request spans.
 	CategoryWebhooks Category = "webhooks"
+	// CategoryLinks covers the span links joining traces that act on the same
+	// object, and the annotations they are made from.
+	CategoryLinks Category = "links"
 )
 
 // categories maps every Category to whether it is on by default.
@@ -38,6 +41,7 @@ var categories = map[Category]bool{
 	CategoryAdmission: false,
 	CategoryAPI:       true,
 	CategoryWebhooks:  true,
+	CategoryLinks:     false,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

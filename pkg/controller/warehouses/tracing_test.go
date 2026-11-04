@@ -22,6 +22,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
+	"github.com/akuity/kargo/pkg/controller"
 	"github.com/akuity/kargo/pkg/telemetry"
 	"github.com/akuity/kargo/pkg/telemetry/telemetrytest"
 )
@@ -239,12 +240,12 @@ func TestSyncWarehouse_tracing(t *testing.T) {
 				telemetrytest.EndedSpan(t, spans, "Reconcile Warehouse").Attributes(),
 				expected,
 			)
-			testCase.assert(
-				t,
-				expected,
-				telemetrytest.EndedSpan(t, spans, "Create Freight"),
-				err,
-			)
+			create := telemetrytest.EndedSpan(t, spans, "Create Freight")
+			testCase.assert(t, expected, create, err)
+			// The Freight records the creating span, in the create call itself.
+			link, ok := telemetry.CreationLink(created, telemetry.LinkFreightCreated)
+			require.True(t, ok)
+			require.Equal(t, create.SpanContext().SpanID(), link.SpanContext.SpanID())
 		})
 	}
 }
@@ -467,4 +468,53 @@ func TestEndDiscoverySpan_notRecording(t *testing.T) {
 	span := trace.SpanFromContext(t.Context())
 	require.False(t, span.IsRecording())
 	endDiscoverySpan(t.Context(), span, kargoapi.GitDiscoveryResult{}, nil)
+}
+
+func TestReconcile_refreshLink(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	ended := telemetrytest.RecordSpans(t)
+	// A refresh requested in a traced span, e.g. a webhook's.
+	refreshCtx, refresh := otel.Tracer("test").Start(t.Context(), "Refresh Warehouse")
+	tp := telemetry.RefreshTraceParent(refreshCtx, "t1")
+	refresh.End()
+	scheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+	wh := &kargoapi.Warehouse{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "smoke",
+			Name:      "wh",
+			Annotations: map[string]string{
+				kargoapi.AnnotationKeyRefresh:            "t1",
+				kargoapi.AnnotationKeyRefreshTraceParent: tp,
+			},
+		},
+	}
+	r := &reconciler{
+		client:         fake.NewClientBuilder().WithScheme(scheme).WithObjects(wh).Build(),
+		shardPredicate: controller.ResponsibleFor[kargoapi.Warehouse]{IsDefaultController: true},
+		discoverArtifactsFn: func(
+			context.Context,
+			string,
+			[]kargoapi.RepoSubscription,
+			*kargoapi.DiscoveredArtifacts,
+		) (*kargoapi.DiscoveredArtifacts, error) {
+			return nil, errors.New("something went wrong")
+		},
+		patchStatusFn: func(
+			context.Context,
+			*kargoapi.Warehouse,
+			func(*kargoapi.WarehouseStatus),
+		) error {
+			return nil
+		},
+	}
+	_, _ = r.Reconcile(t.Context(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Namespace: "smoke", Name: "wh"},
+	})
+
+	// The reconcile handling the refresh links to the span that requested it.
+	links := telemetrytest.EndedSpan(t, ended(), "Reconcile Warehouse").Links()
+	require.Len(t, links, 1)
+	require.Equal(t, refresh.SpanContext().SpanID(), links[0].SpanContext.SpanID())
+	require.Contains(t, links[0].Attributes, telemetry.LinkKey.String(telemetry.LinkRefreshRequested))
 }
