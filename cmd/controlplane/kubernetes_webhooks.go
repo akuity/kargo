@@ -145,11 +145,11 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 		restCfg,
 		ctrl.Options{
 			Scheme: scheme,
-			WebhookServer: webhook.NewServer(
+			WebhookServer: libWebhook.NewTracingServer(webhook.NewServer(
 				webhook.Options{
 					Port: o.WebhookServerPort,
 				},
-			),
+			)),
 			Metrics: server.Options{
 				BindAddress: o.MetricsBindAddress,
 			},
