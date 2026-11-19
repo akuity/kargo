@@ -17,12 +17,15 @@ const (
 	// CategoryDiscovery covers artifact discovery, container registry request
 	// and Freight creation spans.
 	CategoryDiscovery Category = "discovery"
+	// CategoryK8s covers Kubernetes API request spans.
+	CategoryK8s Category = "k8s"
 )
 
 // categories maps every Category to whether it is on by default.
 var categories = map[Category]bool{
 	CategoryDatabase:  true,
 	CategoryDiscovery: false,
+	CategoryK8s:       false,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

@@ -35,8 +35,8 @@ func SanitizeURL(raw string) string {
 }
 
 // secretPathPattern matches the path segment after "secrets", such as a
-// Secret's name in a Kubernetes API path.
-var secretPathPattern = regexp.MustCompile(`(/secrets/)[^/]+`)
+// Secret's name in a Kubernetes API path, even in a namespace named "secrets".
+var secretPathPattern = regexp.MustCompile(`(/namespaces/[^/]+/secrets/|/secrets/)[^/]+`)
 
 // missedUserinfo returns whether url.Parse read userinfo as host and port, as
 // it does for user:12/ss@host.
