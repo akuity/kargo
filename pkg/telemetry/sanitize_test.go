@@ -36,6 +36,7 @@ func TestSanitizeURL(t *testing.T) {
 		"https://kube/api/v1/namespaces/p/secrets/creds?timeout=1s": "https://kube/api/v1/namespaces/p/secrets/{redacted}",
 		"/api/v1/namespaces/p/secrets/repo-creds/status":            "/api/v1/namespaces/p/secrets/{redacted}/status",
 		"https://kube/api/v1/namespaces/p/secrets?limit=500":        "https://kube/api/v1/namespaces/p/secrets",
+		"/api/v1/namespaces/secrets/secrets/repo-creds":             "/api/v1/namespaces/secrets/secrets/{redacted}",
 		// Ambiguous with a password like "12/x": dropped up to the '@'.
 		"https://host:5000/x@y/pkg": "https://y/pkg",
 		"":                          "",
