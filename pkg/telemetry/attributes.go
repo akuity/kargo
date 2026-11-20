@@ -42,6 +42,16 @@ const (
 	// made a new Freight is recorded.
 	FreightCreatedKey = attribute.Key("kargo.freight.created")
 
+	// KindKey is the attribute under which the kind of a Kubernetes object a
+	// span concerns is recorded.
+	KindKey = attribute.Key("kargo.object.kind")
+	// NameKey is the attribute under which the name of the Kubernetes object
+	// a span concerns is recorded.
+	NameKey = attribute.Key("kargo.object.name")
+	// NamespaceKey is the attribute under which the namespace of a Kubernetes
+	// object that is not a Kargo object is recorded (OTel semconv).
+	NamespaceKey = semconv.K8SNamespaceNameKey
+
 	// SubscriptionsKey is the attribute under which the number of a
 	// Warehouse's subscriptions is recorded.
 	SubscriptionsKey = attribute.Key("kargo.subscriptions")
@@ -61,12 +71,6 @@ const (
 	// skipped its clone is recorded.
 	CloneSkippedKey = attribute.Key("kargo.discovery.clone_skipped")
 
-	// NameKey is the attribute under which the name of the Kubernetes object
-	// a span concerns is recorded.
-	NameKey = attribute.Key("kargo.object.name")
-	// NamespaceKey is the attribute under which the namespace of a Kubernetes
-	// object that is not a Kargo object is recorded (OTel semconv).
-	NamespaceKey = semconv.K8SNamespaceNameKey
 	// ResourceKey is the attribute under which a Kubernetes API request's
 	// resource (e.g. "freights") is recorded.
 	ResourceKey = attribute.Key("kargo.k8s.resource")
