@@ -7,8 +7,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// unsetPostHogEnv unsets every environment variable PostHog configuration is
+// read from, and has the test restore them when it ends, so that what a
+// developer has exported cannot change a test's outcome.
+func unsetPostHogEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"POSTHOG_ENABLED",
+		"POSTHOG_PUBLIC_API_KEY",
+		"POSTHOG_HOST",
+		"POSTHOG_SESSION_REPLAY_ENABLED",
+	} {
+		// Setting the variable first is what has the test restore it. A
+		// variable that is set but empty still counts as set, so it is then
+		// unset.
+		t.Setenv(name, "")
+		require.NoError(t, os.Unsetenv(name))
+	}
+}
+
 func TestServerConfigFromEnv_PostHogConfig(t *testing.T) {
 	// Not parallel: manipulates the environment.
+	unsetPostHogEnv(t)
 	testCases := []struct {
 		name   string
 		env    map[string]string
@@ -96,10 +116,7 @@ func TestServerConfigFromEnv_PostHogConfig(t *testing.T) {
 }
 
 func TestPostHogConfigFromEnv_MissingPublicAPIKey(t *testing.T) {
-	// Not parallel: manipulates the environment. Setting the variable first
-	// has the test restore it afterward; a variable that is set but empty
-	// would satisfy envconfig, so it is then unset.
-	t.Setenv("POSTHOG_PUBLIC_API_KEY", "")
-	require.NoError(t, os.Unsetenv("POSTHOG_PUBLIC_API_KEY"))
+	// Not parallel: manipulates the environment.
+	unsetPostHogEnv(t)
 	require.Panics(t, func() { PostHogConfigFromEnv() })
 }
