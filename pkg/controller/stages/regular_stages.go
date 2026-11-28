@@ -1212,6 +1212,9 @@ func freightVerifiedAt(stage *kargoapi.Stage) (time.Time, bool) {
 
 // observeVerificationLeadTime records the time from the Freight's creation to
 // its verification in a Stage.
+//
+// FIXME: Freight read from the database has no CreationTimestamp, so this
+// measures from the zero time. Use freight.EffectiveDiscoveredAt() instead.
 func observeVerificationLeadTime(freight *kargoapi.Freight, verifiedAt time.Time) {
 	metrics.NewFreightMetrics().VerificationLeadTime.WithLabelValues(freight.Namespace).Observe(
 		verifiedAt.Sub(freight.CreationTimestamp.Time).Seconds(),

@@ -210,6 +210,8 @@ func newFreightTable(list *metav1.List) *metav1.Table {
 	for i, item := range list.Items {
 		frt := item.Object.(*kargoapi.Freight) // nolint: forcetypeassert
 		var alias string
+		// FIXME: Freight read from the database has no alias label. Read
+		// frt.Alias instead.
 		if frt.Labels != nil {
 			alias = frt.Labels[kargoapi.LabelKeyAlias]
 		}
