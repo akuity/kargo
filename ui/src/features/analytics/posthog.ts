@@ -2,40 +2,22 @@ import type { PostHog, PostHogConfig, Properties } from 'posthog-js';
 
 import { basePath } from '@ui/config/base-path';
 
-import { sanitizeEvent } from './sanitize-event';
-
 export type AnalyticsConfig = {
   publicApiKey: string;
   host: string;
-  sessionReplayEnabled: boolean;
 };
 
 /**
- * postHogOptions returns the options PostHog is started with. Beyond these,
- * PostHog behaves as it does by default: it captures page views and what
- * users click, and whatever else is switched on in the PostHog project
- * (heatmaps, web vitals, error tracking, surveys, and so on).
+ * postHogOptions returns the options PostHog is started with: the ones its
+ * documentation gives for a new installation, and nothing else. What PostHog
+ * captures is therefore whatever it captures by default, as adjusted in the
+ * PostHog project's own settings.
  */
-export const postHogOptions = ({
-  host,
-  sessionReplayEnabled
-}: Pick<AnalyticsConfig, 'host' | 'sessionReplayEnabled'>): Partial<PostHogConfig> => ({
+export const postHogOptions = (host: string): Partial<PostHogConfig> => ({
   api_host: host,
-  // Opt in to PostHog's current defaults rather than its legacy ones.
-  defaults: '2026-08-30',
-  // The UI is a single-page app: a page view is a change of route.
-  capture_pageview: 'history_change',
-  before_send: sanitizeEvent,
-  // Users are anonymous. Their random ID is kept in localStorage rather than
-  // in a cookie, which PostHog would share with sibling subdomains.
-  person_profiles: 'never',
-  persistence: 'localStorage',
-  respect_dnt: true,
-  // Sessions are recorded only when an operator has asked for it, and then
-  // as the PostHog project's replay settings say, with one exception: what
-  // users type is always masked, since the UI's forms take credentials.
-  disable_session_recording: !sessionReplayEnabled,
-  session_recording: { maskAllInputs: true }
+  // The dated set of defaults PostHog's documentation gives. Among other
+  // things, it counts a change of route in a single-page app as a page view.
+  defaults: '2026-08-30'
 });
 
 /**
@@ -53,13 +35,13 @@ let client: PostHog | undefined;
  * demand so that a UI without analytics enabled never downloads it. Calls
  * after the first do nothing.
  */
-export const startPostHog = async (config: AnalyticsConfig): Promise<void> => {
+export const startPostHog = async ({ publicApiKey, host }: AnalyticsConfig): Promise<void> => {
   if (started) {
     return;
   }
   started = true;
   const { default: posthog } = await import('posthog-js');
-  posthog.init(config.publicApiKey, postHogOptions(config));
+  posthog.init(publicApiKey, postHogOptions(host));
   posthog.register({ kargo_instance_url: instanceURL() });
   client = posthog;
 };
@@ -72,9 +54,7 @@ export const startPostHog = async (config: AnalyticsConfig): Promise<void> => {
  *
  * It does nothing unless an operator has enabled analytics, so callers need
  * not check. Name events for what the user did, in snake_case. Properties are
- * sent as given, except that URLs among them are reduced to route patterns
- * like any other. Leave the names of Projects, Stages, and other resources
- * out of them unless they are meant to be reported.
+ * sent as given.
  */
 export const track = (event: string, properties?: Properties): void => {
   client?.capture(event, properties);

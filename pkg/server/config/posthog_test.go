@@ -16,7 +16,6 @@ func unsetPostHogEnv(t *testing.T) {
 		"POSTHOG_ENABLED",
 		"POSTHOG_PUBLIC_API_KEY",
 		"POSTHOG_HOST",
-		"POSTHOG_SESSION_REPLAY_ENABLED",
 	} {
 		// Setting the variable first is what has the test restore it. A
 		// variable that is set but empty still counts as set, so it is then
@@ -80,25 +79,6 @@ func TestServerConfigFromEnv_PostHogConfig(t *testing.T) {
 					&PostHogConfig{
 						PublicAPIKey: "phc_test",
 						Host:         "https://posthog.example.com",
-					},
-					cfg,
-				)
-			},
-		},
-		{
-			name: "enabled with session replay",
-			env: map[string]string{
-				"POSTHOG_ENABLED":                "true",
-				"POSTHOG_PUBLIC_API_KEY":         "phc_test",
-				"POSTHOG_SESSION_REPLAY_ENABLED": "true",
-			},
-			assert: func(t *testing.T, cfg *PostHogConfig) {
-				require.Equal(
-					t,
-					&PostHogConfig{
-						PublicAPIKey:         "phc_test",
-						Host:                 "https://us.i.posthog.com",
-						SessionReplayEnabled: true,
 					},
 					cfg,
 				)

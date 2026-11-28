@@ -252,10 +252,6 @@ type PostHogConfig struct {
 	// PostHog Cloud, a self-hosted instance, or a reverse proxy in front of
 	// either.
 	Host string `envconfig:"POSTHOG_HOST" default:"https://us.i.posthog.com"`
-	// SessionReplayEnabled indicates whether the dashboard should also record
-	// sessions for replay in PostHog. A recording shows what was on a user's
-	// screen, so this is a separate opt-in.
-	SessionReplayEnabled bool `envconfig:"POSTHOG_SESSION_REPLAY_ENABLED"`
 }
 
 // PostHogConfigFromEnv returns a PostHogConfig populated from environment
