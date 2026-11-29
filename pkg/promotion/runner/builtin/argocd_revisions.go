@@ -77,9 +77,10 @@ func (a *argocdUpdater) getSyncRevisions(
 			continue
 		}
 		repoURL := urls.NormalizeGit(src.RepoURL)
+		tag := revisions[i]
 		for _, ref := range freight.References() {
 			for _, commit := range ref.Commits {
-				if commit.Tag == revisions[i] && commit.ID != "" &&
+				if commit.Tag == tag && commit.ID != "" &&
 					urls.NormalizeGit(commit.RepoURL) == repoURL {
 					revisions[i] = commit.ID
 				}
