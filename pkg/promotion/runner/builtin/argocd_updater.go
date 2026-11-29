@@ -202,11 +202,10 @@ func (a *argocdUpdater) run(
 
 		// Process each matched application.
 		for _, app := range apps {
-			desiredRevisions := a.getDesiredRevisions(update, app)
 			appHealthChecks = append(appHealthChecks, checkers.ArgoCDAppHealthCheck{
 				Name:             app.Name,
 				Namespace:        app.Namespace,
-				DesiredRevisions: desiredRevisions,
+				DesiredRevisions: a.getSyncRevisions(&stepCtx.Freight, update, app),
 			})
 			resolvedApps = append(resolvedApps, api.ArgoCDAppRef{
 				Name:      app.Name,
@@ -537,7 +536,7 @@ func (a *argocdUpdater) mustPerformUpdate(
 	}
 
 	// Check if the desired revisions were applied.
-	desiredRevisions := a.getDesiredRevisions(update, app)
+	desiredRevisions := a.getSyncRevisions(&stepCtx.Freight, update, app)
 	if len(desiredRevisions) == 0 {
 		// We do not have any desired revisions, so we cannot determine if the
 		// operation was successful.

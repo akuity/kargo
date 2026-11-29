@@ -1,7 +1,9 @@
 package builtin
 
 import (
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	argocd "github.com/akuity/kargo/pkg/controller/argocd/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/urls"
 	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
 
@@ -51,4 +53,38 @@ func (a *argocdUpdater) findSourceUpdate(
 		}
 	}
 	return nil
+}
+
+// getSyncRevisions returns the same revisions as getDesiredRevisions, except
+// that a revision naming the tag of a Git commit in the given Freight is
+// replaced with that commit's ID, since Argo CD reports synced revisions of Git
+// sources as commit IDs.
+func (a *argocdUpdater) getSyncRevisions(
+	freight *kargoapi.FreightCollection,
+	update *stepconfig.ArgoCDAppUpdate,
+	app *argocd.Application,
+) []string {
+	revisions := a.getDesiredRevisions(update, app)
+	if len(revisions) == 0 {
+		return revisions
+	}
+	sources := app.Spec.Sources
+	if len(sources) == 0 && app.Spec.Source != nil {
+		sources = []argocd.ApplicationSource{*app.Spec.Source}
+	}
+	for i, src := range sources {
+		if revisions[i] == "" || src.Chart != "" {
+			continue
+		}
+		repoURL := urls.NormalizeGit(src.RepoURL)
+		for _, ref := range freight.References() {
+			for _, commit := range ref.Commits {
+				if commit.Tag == revisions[i] && commit.ID != "" &&
+					urls.NormalizeGit(commit.RepoURL) == repoURL {
+					revisions[i] = commit.ID
+				}
+			}
+		}
+	}
+	return revisions
 }
