@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sosedoff/gitkit"
@@ -256,6 +257,52 @@ func Test_gitCloner_convert(t *testing.T) {
 			// No expected problems because signingKey is optional and empty is valid
 		},
 		{
+			name: "depth is zero",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"depth":    0,
+				"checkout": []promotion.Config{{"path": "/fake/path/0"}},
+			},
+			expectedProblems: []string{
+				"depth: Must be greater than or equal to 1",
+			},
+		},
+		{
+			name: "depth is negative",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"depth":    -1,
+				"checkout": []promotion.Config{{"path": "/fake/path/0"}},
+			},
+			expectedProblems: []string{
+				"depth: Must be greater than or equal to 1",
+			},
+		},
+		{
+			name: "depth exceeds maximum",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"depth":    2147483648,
+				"checkout": []promotion.Config{{"branch": "main", "path": "/fake/path/0"}},
+			},
+			expectedProblems: []string{
+				"depth: Must be less than or equal to 2.147483647e+09",
+			},
+		},
+		{
+			name: "depth with branch, tag, commit, and default branch checkouts",
+			config: promotion.Config{
+				"repoURL": "https://github.com/example/repo.git",
+				"depth":   100,
+				"checkout": []promotion.Config{
+					{"branch": "main", "path": "/fake/path/0"},
+					{"tag": "v1.0.0", "path": "/fake/path/1"},
+					{"commit": "fake-commit", "path": "/fake/path/2"},
+					{"path": "/fake/path/3"},
+				},
+			},
+		},
+		{
 			name: "valid kitchen sink",
 			config: promotion.Config{
 				"repoURL": "https://github.com/example/repo.git",
@@ -428,6 +475,400 @@ func Test_gitCloner_run(t *testing.T) {
 	require.ErrorContains(t, err, "path escapes from parent")
 	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
 	require.NoDirExists(t, filepath.Join(outside, "escaped"))
+}
+
+func Test_cloneRefs(t *testing.T) {
+	t.Parallel()
+	commitID := strings.Repeat("a", 40)
+	testCases := []struct {
+		name      string
+		checkouts []stepconfig.Checkout
+		expected  []string
+	}{
+		{
+			name: "branches, tags, and commits",
+			checkouts: []stepconfig.Checkout{
+				{Branch: "main", Path: "src"},
+				{Tag: "v1.0.0", Path: "release"},
+				{Commit: commitID, Path: "pinned"},
+			},
+			expected: []string{
+				"refs/heads/main",
+				"refs/tags/v1.0.0",
+				commitID,
+			},
+		},
+		{
+			name:      "default branch only",
+			checkouts: []stepconfig.Checkout{{Path: "src"}},
+			expected:  []string{"HEAD"},
+		},
+		{
+			name: "default branch checkout after other checkouts puts HEAD first",
+			checkouts: []stepconfig.Checkout{
+				{Branch: "stage/dev", Path: "out"},
+				{Tag: "v1.0.0", Path: "release"},
+				{Path: "src"},
+			},
+			expected: []string{
+				"HEAD",
+				"refs/heads/stage/dev",
+				"refs/tags/v1.0.0",
+			},
+		},
+		{
+			name: "multiple default branch checkouts emit HEAD once",
+			checkouts: []stepconfig.Checkout{
+				{Branch: "stage/dev", Path: "out"},
+				{Path: "src1"},
+				{Path: "src2"},
+			},
+			expected: []string{"HEAD", "refs/heads/stage/dev"},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, testCase.expected, cloneRefs(testCase.checkouts))
+		})
+	}
+}
+
+func Test_gitCloner_run_with_depth_and_ref_limiting(t *testing.T) {
+	// Set up a test Git server in-process
+	service := gitkit.New(
+		gitkit.Config{
+			Dir:        t.TempDir(),
+			AutoCreate: true,
+		},
+	)
+	require.NoError(t, service.Setup())
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+
+	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
+
+	// Create a main branch with three commits (tagged v1.0.0 on commit 1 and
+	// v2.0.0 on commit 2), plus two other branches that each add one commit on
+	// top of main.
+	repo, err := git.Clone(t.Context(), testRepoURL, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, repo.Close(context.Background()))
+	})
+	commit := func(msg string) string {
+		require.NoError(t, os.WriteFile(
+			filepath.Join(repo.Dir(), "test.txt"),
+			[]byte(msg),
+			0o600,
+		))
+		require.NoError(t, repo.AddAllAndCommit(t.Context(), msg, nil))
+		id, idErr := repo.LastCommitID(t.Context())
+		require.NoError(t, idErr)
+		return id
+	}
+	tag := func(name string) {
+		require.NoError(t, repo.CreateTag(t.Context(), name, name, nil))
+		require.NoError(t, repo.Push(t.Context(), &git.PushOptions{Tag: name}))
+	}
+
+	firstMainCommit := commit("commit 0")
+	v1Commit := commit("commit 1")
+	tag("v1.0.0")
+	commit("commit 2")
+	tag("v2.0.0")
+	require.NoError(t, repo.Push(t.Context(), nil))
+
+	var stageDevTip string
+	for _, branch := range []string{"stage/dev", "feature/foo"} {
+		require.NoError(t, repo.Checkout(t.Context(), "main"))
+		require.NoError(t, repo.CreateChildBranch(t.Context(), branch))
+		require.NoError(t, repo.AddAllAndCommit(
+			t.Context(),
+			fmt.Sprintf("%s commit", branch),
+			&git.CommitOptions{AllowEmpty: true},
+		))
+		require.NoError(t, repo.Push(t.Context(), nil))
+		if branch == "stage/dev" {
+			stageDevTip, err = repo.LastCommitID(t.Context())
+			require.NoError(t, err)
+		}
+	}
+
+	r := newGitCloner(promotion.StepRunnerCapabilities{
+		CredsDB:         &credentials.FakeDB{},
+		GitUserResolver: &fakeGitUserResolver{},
+	})
+	runner, ok := r.(*gitCloner)
+	require.True(t, ok)
+
+	gitOut := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, cmdErr := cmd.CombinedOutput()
+		require.NoErrorf(t, cmdErr, "git %v failed: %s", args, out)
+		return strings.TrimSpace(string(out))
+	}
+
+	depth1 := int64(1)
+	depth2 := int64(2)
+	testCases := []struct {
+		name     string
+		depth    *int64
+		checkout []stepconfig.Checkout
+		assert   func(*testing.T, string, promotion.StepResult)
+	}{
+		{
+			name:     "branch checkout without depth limits clone to checkout branch",
+			checkout: []stepconfig.Checkout{{Branch: "stage/dev", Path: "out"}},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				outDir := filepath.Join(workDir, "out")
+				require.Equal(t, map[string]any{"out": stageDevTip}, res.Output["commits"])
+				require.Equal(t, "4", gitOut(t, outDir, "rev-list", "--count", "HEAD"))
+				require.Equal(
+					t,
+					[]string{"stage/dev"},
+					strings.Fields(gitOut(
+						t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
+					)),
+				)
+				require.Empty(t, gitOut(
+					t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/tags",
+				))
+			},
+		},
+		{
+			name:     "branch checkout with depth limits history and cloned refs",
+			depth:    &depth2,
+			checkout: []stepconfig.Checkout{{Branch: "stage/dev", Path: "out"}},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				outDir := filepath.Join(workDir, "out")
+				require.Equal(t, map[string]any{"out": stageDevTip}, res.Output["commits"])
+				require.Equal(t, "2", gitOut(t, outDir, "rev-list", "--count", "HEAD"))
+				require.Equal(
+					t,
+					[]string{"stage/dev"},
+					strings.Fields(gitOut(
+						t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
+					)),
+				)
+				require.Empty(t, gitOut(
+					t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/tags",
+				))
+			},
+		},
+		{
+			name:     "tag checkout with depth limits history and cloned refs",
+			depth:    &depth2,
+			checkout: []stepconfig.Checkout{{Tag: "v2.0.0", Path: "src"}},
+			assert: func(t *testing.T, workDir string, _ promotion.StepResult) {
+				srcDir := filepath.Join(workDir, "src")
+				require.Equal(t, "2", gitOut(t, srcDir, "rev-list", "--count", "HEAD"))
+				require.Empty(t, gitOut(
+					t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
+				))
+				require.Equal(
+					t,
+					[]string{"v2.0.0"},
+					strings.Fields(gitOut(
+						t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/tags",
+					)),
+				)
+			},
+		},
+		{
+			name:     "commit checkout at branch tip with depth",
+			depth:    &depth2,
+			checkout: []stepconfig.Checkout{{Commit: stageDevTip, Path: "src"}},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				srcDir := filepath.Join(workDir, "src")
+				require.Equal(t, map[string]any{"src": stageDevTip}, res.Output["commits"])
+				require.Equal(t, "2", gitOut(t, srcDir, "rev-list", "--count", "HEAD"))
+				require.Equal(
+					t,
+					[]string{"stage/dev"},
+					strings.Fields(gitOut(
+						t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
+					)),
+				)
+			},
+		},
+		{
+			name:     "commit checkout older than depth deepens until found",
+			depth:    &depth1,
+			checkout: []stepconfig.Checkout{{Commit: firstMainCommit, Path: "src"}},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				srcDir := filepath.Join(workDir, "src")
+				require.Equal(
+					t,
+					map[string]any{"src": firstMainCommit},
+					res.Output["commits"],
+				)
+				content, readErr := os.ReadFile(filepath.Join(srcDir, "test.txt"))
+				require.NoError(t, readErr)
+				require.Equal(t, "commit 0", string(content))
+			},
+		},
+		{
+			name:  "mixed tag and branch checkouts with depth",
+			depth: &depth1,
+			checkout: []stepconfig.Checkout{
+				{Tag: "v1.0.0", Path: "src"},
+				{Branch: "stage/dev", Path: "out"},
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				srcDir := filepath.Join(workDir, "src")
+				outDir := filepath.Join(workDir, "out")
+				require.Equal(
+					t,
+					map[string]any{"src": v1Commit, "out": stageDevTip},
+					res.Output["commits"],
+				)
+				require.Equal(t, "1", gitOut(t, srcDir, "rev-list", "--count", "HEAD"))
+				require.Equal(t, "1", gitOut(t, outDir, "rev-list", "--count", "HEAD"))
+				require.Equal(
+					t,
+					[]string{"stage/dev"},
+					strings.Fields(gitOut(
+						t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
+					)),
+				)
+				require.Equal(
+					t,
+					[]string{"v1.0.0"},
+					strings.Fields(gitOut(
+						t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/tags",
+					)),
+				)
+			},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			stepCtx := newTestStepContext(t, t.TempDir())
+			res, runErr := runner.run(
+				t.Context(),
+				stepCtx,
+				stepconfig.GitCloneConfig{
+					RepoURL:  testRepoURL,
+					Depth:    testCase.depth,
+					Checkout: testCase.checkout,
+				},
+			)
+			require.NoError(t, runErr)
+			require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+			testCase.assert(t, stepCtx.WorkDir, res)
+		})
+	}
+}
+
+func Test_gitCloner_run_with_branch_create(t *testing.T) {
+	// Set up a test Git server in-process
+	service := gitkit.New(
+		gitkit.Config{
+			Dir:        t.TempDir(),
+			AutoCreate: true,
+		},
+	)
+	require.NoError(t, service.Setup())
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+
+	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
+
+	// Push some content to the remote's main branch
+	repo, err := git.Clone(t.Context(), testRepoURL, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, repo.Close(context.Background()))
+	})
+	err = os.WriteFile(filepath.Join(repo.Dir(), "test.txt"), []byte("foo"), 0600)
+	require.NoError(t, err)
+	err = repo.AddAllAndCommit(t.Context(), "Initial commit", nil)
+	require.NoError(t, err)
+	err = repo.Push(t.Context(), nil)
+	require.NoError(t, err)
+
+	r := newGitCloner(promotion.StepRunnerCapabilities{
+		CredsDB:         &credentials.FakeDB{},
+		GitUserResolver: &fakeGitUserResolver{},
+	})
+	runner, ok := r.(*gitCloner)
+	require.True(t, ok)
+
+	remoteHasBranch := func(t *testing.T, branch string) bool {
+		cmd := exec.CommandContext(
+			t.Context(),
+			"git", "ls-remote", "--heads", testRepoURL, "refs/heads/"+branch,
+		)
+		out, cmdErr := cmd.CombinedOutput()
+		require.NoErrorf(t, cmdErr, "git ls-remote failed: %s", out)
+		return strings.TrimSpace(string(out)) != ""
+	}
+
+	depth := int64(1)
+	testCases := []struct {
+		name     string
+		depth    *int64
+		checkout []stepconfig.Checkout
+		assert   func(*testing.T, promotion.StepResult, error)
+	}{
+		{
+			name: "branch does not exist and create is false",
+			checkout: []stepconfig.Checkout{
+				{Branch: "main", Path: "src"},
+				{Branch: "stage/new", Path: "out", Create: false},
+			},
+			assert: func(t *testing.T, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "does not exist")
+				require.ErrorContains(t, err, "create=true")
+				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+				require.False(t, remoteHasBranch(t, "stage/new"))
+			},
+		},
+		{
+			name: "only checked-out branch does not exist and create is true",
+			checkout: []stepconfig.Checkout{{
+				Branch: "stage/new",
+				Path:   "out",
+				Create: true,
+			}},
+			assert: func(t *testing.T, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				require.True(t, remoteHasBranch(t, "stage/new"))
+			},
+		},
+		{
+			name:  "shallow clone with existing branch and missing create branch",
+			depth: &depth,
+			checkout: []stepconfig.Checkout{
+				{Branch: "main", Path: "src"},
+				{Branch: "stage/new-shallow", Path: "out", Create: true},
+			},
+			assert: func(t *testing.T, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				require.True(t, remoteHasBranch(t, "stage/new-shallow"))
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			res, err := runner.run(
+				t.Context(),
+				newTestStepContext(t, t.TempDir()),
+				stepconfig.GitCloneConfig{
+					RepoURL:  testRepoURL,
+					Depth:    testCase.depth,
+					Checkout: testCase.checkout,
+				},
+			)
+			testCase.assert(t, res, err)
+		})
+	}
 }
 
 func Test_gitCloner_run_with_submodules(t *testing.T) {

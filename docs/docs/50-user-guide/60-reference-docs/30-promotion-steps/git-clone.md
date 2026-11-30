@@ -32,6 +32,7 @@ system to access the git repos.
 | `repoURL` | `string` | Y | The URL of a remote Git repository to clone. Only HTTP(S) URLs are supported. |
 | `insecureSkipTLSVerify` | `boolean` | N | Whether to bypass TLS certificate verification when cloning (and for all subsequent operations involving this clone). Setting this to `true` is highly discouraged in production. |
 | `blobless` | `boolean` | N | Whether to perform a [blobless clone][] (`--filter=blob:none`). Defaults to `false`. Useful for large repositories, especially when combined with sparse checkouts. Requires that the Git server support partial clones; the clone will fail if it does not. |
+| `depth` | `integer` | N | Limits the clone to the specified number of commits for each fetched ref (a [shallow clone][]). Must be at least `1`. If unset, the full history of each fetched ref is cloned. Useful for repositories with a very long history, see [Shallow Clone](#shallow-clone). |
 | `recurseSubmodules` | `boolean` | N | Whether to recursively initialize and update [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules) for every checkout. Defaults to `false`. When `true`, the equivalent of `git submodule update --init --recursive` is run for each working tree. Any credentials provided for `repoURL` must also be valid for all submodule repositories, or the step will fail. |
 | `author` | `[]object` | N | Default authorship information for any commits made to the cloned repository. If provided, this overrides any system-level defaults. |
 | `author.name` | `string` | Y | The committer's name. |
@@ -45,6 +46,15 @@ system to access the git repos.
 | `checkout[].path` | `string` | Y | The path for a working tree that will be created from the checked out revision. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process. |
 | `checkout[].tag` | `string` | N | A tag to check out. Mutually exclusive with `branch` and `commit`. If none of these is specified, the default branch will be checked out. |
 | `checkout[].sparse` | `[]string` | N | Directory paths for sparse checkout. Only the specified directories (and their contents) will be checked out. Paths must be relative to the repository root (e.g., `src/app`, `configs/prod`). Glob patterns are not supported. |
+
+:::note
+
+Kargo limits the clone to the branches, tags, and commits specified in
+`checkout` (or the default branch if none of these are specified). Other 
+branches and tags are fetched locally only as a fallback when a specified 
+commit is not at the tip of any branch or tag.
+
+:::
 
 ## Output
 
@@ -170,6 +180,53 @@ not, in which case the clone will fail.
 
 :::
 
+### Shallow Clone
+
+For repositories with a very long history, cloning can be slow and use a lot of
+disk space. Setting `depth` limits the clone to the most recent commits of each
+fetched ref, which can reduce clone time dramatically.
+
+```yaml
+vars:
+- name: gitRepo
+  value: https://github.com/example/repo.git
+steps:
+- uses: git-clone
+  config:
+    repoURL: ${{ vars.gitRepo }}
+    depth: 100
+    checkout:
+    - commit: ${{ commitFrom(vars.gitRepo).ID }}
+      path: ./src
+    - branch: stage/${{ ctx.stage }}
+      create: true
+      path: ./out
+# Work with the checkouts...
+```
+
+:::note
+
+Keep the following in mind when choosing a value for `depth`:
+
+* When a branch is later pushed with the [`git-push`](git-push.md) or
+  [`github-push`](github-push.md) step and the branch has diverged from its
+  remote target, Kargo will attempt to deepen the shallow clone to safely
+  integrate remote changes. If the shallow clone cannot be deepened enough to
+  integrate remote changes safely, the push fails; increase `depth` or remove
+  it altogether and rerun the promotion.
+
+* Choosing a `depth` large enough to cover typical divergence (such as `100`
+  rather than `1`) avoids extra deepening fetches.
+
+* If a checked-out commit is not at the tip of any branch or tag, Kargo fetches
+  all branches and tags and deepens the clone until the commit is found.
+
+* If the fetched refs share history, the shared commits count toward each
+  ref's `depth`, so a ref can end up with more than `depth` commits in the
+  clone.
+
+:::
+
 ### Submodules
 
 If the repository references [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules),
@@ -206,3 +263,4 @@ additional configuration.
 :::
 
 [blobless clone]: https://github.blog/open-source/git/get-up-to-speed-with-partial-clone-and-shallow-clone/
+[shallow clone]: https://github.blog/open-source/git/get-up-to-speed-with-partial-clone-and-shallow-clone/
