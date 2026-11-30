@@ -218,6 +218,25 @@ func TestGetKeySetCACertReload(t *testing.T) {
 	require.EqualError(t, err, "failed to verify id token signature")
 }
 
+func TestGetKeySet_UnreadableDexCACert(t *testing.T) {
+	t.Parallel()
+	keyset, err := getKeySet(
+		t.Context(),
+		config.ServerConfig{
+			DexProxyConfig: &dex.ProxyConfig{
+				ServerAddr: "https://kargo-dex-server.kargo.svc",
+				CACertPath: filepath.Join(t.TempDir(), "missing.crt"),
+			},
+			OIDCConfig: &libOIDC.Config{
+				IssuerURL: "https://kargo.example.com/dex",
+			},
+		},
+	)
+	require.Nil(t, keyset)
+	require.ErrorContains(t, err, "error creating Dex transport")
+	require.ErrorContains(t, err, "missing.crt")
+}
+
 func TestGetKeySet_UnusableDiscoveryResponse(t *testing.T) {
 	testCases := []struct {
 		name   string

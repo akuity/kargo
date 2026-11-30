@@ -100,7 +100,7 @@ func TestTransportCACertReload(t *testing.T) {
 			},
 		},
 		{
-			name:     "does not reread the CA cert file before the interval elapses",
+			name:     "rereads the CA cert file only once the interval elapses",
 			interval: time.Hour,
 			run: func(
 				t *testing.T,
@@ -110,6 +110,13 @@ func TestTransportCACertReload(t *testing.T) {
 			) {
 				dextest.ReplaceFile(t, caCertPath, srv.Rotate(t))
 				requireUnknownAuthority(t, get(t, rt, srv.URL))
+				// Let the interval elapse without sleeping through it.
+				reloadingTransport, ok := rt.(*caReloadingTransport)
+				require.True(t, ok)
+				reloadingTransport.mu.Lock()
+				reloadingTransport.lastChecked = time.Now().Add(-time.Hour)
+				reloadingTransport.mu.Unlock()
+				require.NoError(t, get(t, rt, srv.URL))
 			},
 		},
 		{
