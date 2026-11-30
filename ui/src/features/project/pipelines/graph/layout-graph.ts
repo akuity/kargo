@@ -32,7 +32,7 @@ export const layoutGraph = (
     ignore?: (w: WarehouseExpanded) => boolean;
   },
   warehouseColorMap?: ColorMap,
-  hideSubscriptions?: Record<string, boolean>
+  hideSubscriptions?: boolean
 ) => {
   const graph = new graphlib.Graph<GraphMeta>({ multigraph: true });
 
@@ -63,7 +63,7 @@ export const layoutGraph = (
       ...warehouseSizer.size()
     });
 
-    if (hideSubscriptions?.[w?.metadata?.name || '']) {
+    if (hideSubscriptions) {
       continue;
     }
 

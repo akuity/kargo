@@ -1,6 +1,7 @@
 import { faGear, faObjectGroup } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Popover, Switch } from 'antd';
+import classNames from 'classnames';
 import { ReactNode, useMemo, useState } from 'react';
 
 import { WarehouseExpanded } from '@ui/extend/types';
@@ -10,18 +11,25 @@ import { useFreightTimelineControllerContext } from './context/freight-timeline-
 import { getShowSubscriptionNames } from './freight/subscription-label-utils';
 import { groupNodes } from './group-nodes';
 
-type DisplaySetting = {
-  key: 'showAlias' | 'showColors' | 'showSubscriptionNames';
-  label: string;
-};
+type DisplaySetting = 'showAlias' | 'showColors' | 'showSubscriptionNames' | 'showSubscriptions';
 
 const buttonLabel = 'Display settings';
 
-const settings: DisplaySetting[] = [
-  { key: 'showAlias', label: 'Alias' },
-  { key: 'showColors', label: 'Colors' },
-  { key: 'showSubscriptionNames', label: 'Subscription names' }
-];
+// SettingsSection groups the rows that change one part of the page under its
+// name, so settings with like names, such as subscription names on the
+// freight timeline and subscriptions in the graph, are told apart. Rows that
+// change every part go in a section with no title.
+const SettingsSection = (props: { title?: string; children: ReactNode }) => (
+  // a rule above every section but the first
+  <div className='flex flex-col gap-2.5 py-2.5 first:pt-0 last:pb-0 border-0 border-t first:border-t-0 border-solid border-gray-200 dark:border-neutral-700'>
+    {props.title && (
+      <div className='text-[10px] uppercase tracking-wide font-semibold text-gray-500 dark:text-neutral-400'>
+        {props.title}
+      </div>
+    )}
+    {props.children}
+  </div>
+);
 
 // SettingSwitch is one row of the dropdown: the setting's name, then its
 // switch. The label wraps both, so clicking the name flips the switch too.
@@ -29,10 +37,21 @@ const SettingSwitch = (props: {
   label: ReactNode;
   checked: boolean;
   onChange(checked: boolean): void;
+  disabled?: boolean;
 }) => (
-  <label className='flex items-center justify-between gap-6 text-xs cursor-pointer'>
+  <label
+    className={classNames(
+      'flex items-center justify-between gap-6 text-xs',
+      props.disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+    )}
+  >
     {props.label}
-    <Switch size='small' checked={props.checked} onChange={props.onChange} />
+    <Switch
+      size='small'
+      checked={props.checked}
+      onChange={props.onChange}
+      disabled={props.disabled}
+    />
   </label>
 );
 
@@ -60,14 +79,26 @@ export const DisplaySettingsButton = (props: DisplaySettingsButtonProps) => {
 
   const { preferredFilter, setPreferredFilter } = ctx;
 
-  const checked: Record<DisplaySetting['key'], boolean> = {
+  const checked: Record<DisplaySetting, boolean> = {
     showAlias: preferredFilter.showAlias,
     showColors: preferredFilter.showColors,
     showSubscriptionNames: getShowSubscriptionNames(
       preferredFilter.showSubscriptionNames,
       props.warehouses
-    )
+    ),
+    showSubscriptions: preferredFilter.showSubscriptions
   };
+
+  const isGraphView = props.pipelineView === 'graph';
+
+  const settingSwitch = (key: DisplaySetting, label: string, disabled?: boolean) => (
+    <SettingSwitch
+      label={label}
+      checked={checked[key]}
+      onChange={(checked) => setPreferredFilter({ ...preferredFilter, [key]: checked })}
+      disabled={disabled}
+    />
+  );
 
   return (
     <Popover
@@ -76,30 +107,35 @@ export const DisplaySettingsButton = (props: DisplaySettingsButtonProps) => {
       open={open}
       onOpenChange={setOpen}
       content={
-        <div className='flex flex-col gap-2.5'>
-          {settings.map(({ key, label }) => (
-            <SettingSwitch
-              key={key}
-              label={label}
-              checked={checked[key]}
-              onChange={(checked) => setPreferredFilter({ ...preferredFilter, [key]: checked })}
-            />
-          ))}
+        <div className='flex flex-col'>
+          {/* the graph's Stages show freight too, so these change both views */}
+          <SettingsSection>
+            {settingSwitch('showAlias', 'Alias')}
+            {settingSwitch('showColors', 'Colors')}
+          </SettingsSection>
 
-          <div className='flex items-center justify-between gap-6 text-xs'>
-            Group stages
-            <Button
-              size='small'
-              aria-label='Group stages'
-              icon={<FontAwesomeIcon icon={faObjectGroup} />}
-              onClick={() => {
-                setPreferredFilter({ ...preferredFilter, stackedNodesParents });
-                // Close so the regrouped graph is not hidden behind the dropdown.
-                setOpen(false);
-              }}
-              disabled={stackedNodesParents.length < 1 || props.pipelineView !== 'graph'}
-            />
-          </div>
+          <SettingsSection title='Freight timeline'>
+            {settingSwitch('showSubscriptionNames', 'Subscription names')}
+          </SettingsSection>
+
+          <SettingsSection title='Graph'>
+            {settingSwitch('showSubscriptions', 'Subscriptions', !isGraphView)}
+
+            <div className='flex items-center justify-between gap-6 text-xs'>
+              Group stages
+              <Button
+                size='small'
+                aria-label='Group stages'
+                icon={<FontAwesomeIcon icon={faObjectGroup} />}
+                onClick={() => {
+                  setPreferredFilter({ ...preferredFilter, stackedNodesParents });
+                  // Close so the regrouped graph is not hidden behind the dropdown.
+                  setOpen(false);
+                }}
+                disabled={stackedNodesParents.length < 1 || !isGraphView}
+              />
+            </div>
+          </SettingsSection>
         </div>
       }
     >

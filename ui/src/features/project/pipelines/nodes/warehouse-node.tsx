@@ -1,4 +1,4 @@
-import { faMinus, faPlus, faRefresh } from '@fortawesome/free-solid-svg-icons';
+import { faRefresh } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Card } from 'antd';
 import classNames from 'classnames';
@@ -10,7 +10,6 @@ import { paths } from '@ui/config/paths';
 import { ColorContext } from '@ui/context/colors';
 import { WarehouseExpanded } from '@ui/extend/types';
 import { useControllerStatus } from '@ui/features/common/controller-status/use-controller-status';
-import { useFreightTimelineControllerContext } from '@ui/features/project/pipelines/context/freight-timeline-controller-context';
 import { useRefreshWarehouse } from '@ui/gen/api/v2/core/core';
 
 import { useGraphContext } from '../context/graph-context';
@@ -22,8 +21,6 @@ import { getWarehouseState } from './warehouse-state';
 
 export const WarehouseNode = (props: { warehouse: WarehouseExpanded }) => {
   const colorContext = useContext(ColorContext);
-
-  const freightTimelineControllerContext = useFreightTimelineControllerContext();
 
   const warehouseName = props.warehouse?.metadata?.name || '';
   const projectName = props.warehouse?.metadata?.namespace || '';
@@ -59,9 +56,6 @@ export const WarehouseNode = (props: { warehouse: WarehouseExpanded }) => {
   // grey rather than borrowing one.
   const color = colorContext?.warehouseColorMap?.[warehouseName];
 
-  const isSubscriptionHidden =
-    freightTimelineControllerContext?.preferredFilter?.hideSubscriptions?.[warehouseName];
-
   const detailsPath = generatePath(paths.warehouse, { name: projectName, warehouseName });
 
   return (
@@ -76,32 +70,6 @@ export const WarehouseNode = (props: { warehouse: WarehouseExpanded }) => {
         [warehouseStyles.failed]: failed
       })}
     >
-      <Button
-        size='small'
-        style={{ width: 16, height: 16 }}
-        aria-label={isSubscriptionHidden ? 'Show subscriptions' : 'Hide subscriptions'}
-        icon={<FontAwesomeIcon icon={isSubscriptionHidden ? faPlus : faMinus} />}
-        className='absolute left-0 top-[50%] translate-x-[-50%] translate-y-[-50%] text-[8px] z-10'
-        onClick={(e) => {
-          e.stopPropagation();
-
-          const hiddenSubscriptions = {
-            ...freightTimelineControllerContext?.preferredFilter.hideSubscriptions
-          };
-
-          if (isSubscriptionHidden) {
-            delete hiddenSubscriptions[warehouseName];
-          } else {
-            hiddenSubscriptions[warehouseName] = true;
-          }
-
-          freightTimelineControllerContext?.setPreferredFilter({
-            ...freightTimelineControllerContext?.preferredFilter,
-            hideSubscriptions: hiddenSubscriptions
-          });
-        }}
-      />
-
       <div className={warehouseStyles.header}>
         {/* everything up to the refresh button opens the Warehouse */}
         <Link to={detailsPath} className={warehouseStyles.title}>

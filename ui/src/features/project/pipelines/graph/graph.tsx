@@ -97,6 +97,8 @@ export const Graph = (props: GraphProps) => {
     return () => clearTimeout(timer);
   }, []);
 
+  const hideSubscriptions = filterContext?.preferredFilter?.showSubscriptions === false;
+
   const graph = useReactFlowPipelineGraph(
     props.stages,
     props.warehouses,
@@ -105,7 +107,7 @@ export const Graph = (props: GraphProps) => {
     {
       afterNodes: stackedNodesParents
     },
-    filterContext?.preferredFilter?.hideSubscriptions
+    hideSubscriptions
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
@@ -355,11 +357,18 @@ export const Graph = (props: GraphProps) => {
     [fitNodesKey, fitViewPadding]
   );
 
+  // Showing or hiding subscriptions moves every node, so the view is fitted
+  // again. The fit waits for the new layout: that is computed in an effect
+  // after the setting changes, so a fit asked for at once lands on the layout
+  // it replaces.
+  const fittedHideSubscriptions = useRef(hideSubscriptions);
   useEffect(() => {
-    requestAnimationFrame(() => {
-      reactFlowInstance.current?.fitView({ padding: fitViewPadding });
-    });
-  }, [filterContext?.preferredFilter?.hideSubscriptions]);
+    if (fittedHideSubscriptions.current === hideSubscriptions) {
+      return;
+    }
+    fittedHideSubscriptions.current = hideSubscriptions;
+    reactFlowInstance.current?.fitView({ padding: fitViewPadding });
+  }, [graph.nodes]);
 
   const stageSearch = filterContext?.stageSearch || '';
   const matchedStageIndices = useMemo(() => {

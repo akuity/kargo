@@ -20,7 +20,7 @@ export const useFreightTimelineControllerStore = (project: string) => {
       hideUnusedFreights: false,
       freightTimelineWarehouse: '',
       stackedNodesParents: [],
-      hideSubscriptions: {},
+      showSubscriptions: true,
       images: false,
       view: 'graph',
       showMinimap: true,
@@ -101,13 +101,9 @@ export const useFreightTimelineControllerStore = (project: string) => {
       filters.images = imagesParam === 'true';
     }
 
-    const hideSubscriptionsParam = searchParams.getAll('hideSubscriptions');
-    if (hideSubscriptionsParam && hideSubscriptionsParam.length > 0) {
-      for (const hideSubscriptionOf of hideSubscriptionsParam) {
-        filters.hideSubscriptions[hideSubscriptionOf] = true;
-      }
-    } else {
-      filters.hideSubscriptions = {};
+    const showSubscriptionsParam = searchParams.get('showSubscriptions');
+    if (showSubscriptionsParam && showSubscriptionsParam !== '') {
+      filters.showSubscriptions = showSubscriptionsParam === 'true';
     }
 
     return { ...getFreightTimelineFiltersLocalStorage(project), ...filters };
@@ -172,15 +168,9 @@ export const useFreightTimelineControllerStore = (project: string) => {
 
         currentSearchParams.set('images', `${nextPartial.images}`);
 
-        const hideSubscriptionEntries = Object.entries(nextPartial.hideSubscriptions || {});
+        currentSearchParams.set('showSubscriptions', `${nextPartial.showSubscriptions}`);
+        // left in links from when subscriptions were hidden per Warehouse
         currentSearchParams.delete('hideSubscriptions');
-        if (hideSubscriptionEntries.length > 0) {
-          for (const [name, hideSubscription] of hideSubscriptionEntries) {
-            if (hideSubscription) {
-              currentSearchParams.append('hideSubscriptions', name);
-            }
-          }
-        }
 
         setSearchParams(currentSearchParams);
       },

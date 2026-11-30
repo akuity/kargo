@@ -37,7 +37,7 @@ export const useReactFlowPipelineGraph = (
   stack?: {
     afterNodes?: string[];
   },
-  hideSubscriptions?: Record<string, boolean>
+  hideSubscriptions?: boolean
 ) => {
   const { warehouseColorMap } = useContext(ColorContext);
 
@@ -47,10 +47,13 @@ export const useReactFlowPipelineGraph = (
   });
   const lastRunRef = useRef(0);
   const functionCalled = useRef(false);
+  // what the current layout was computed with
+  const laidOutHideSubscriptions = useRef(hideSubscriptions);
 
   useEffect(() => {
     const compute = () => {
       lastRunRef.current = Date.now();
+      laidOutHideSubscriptions.current = hideSubscriptions;
 
       // eslint-disable-next-line prefer-const
       let { graph, stageByName, maxStageHeight } = layoutGraph(
@@ -171,12 +174,14 @@ export const useReactFlowPipelineGraph = (
             subscription: dagreEdge.subscription,
             subscriptionWarehouse: dagreEdge.subscriptionWarehouse
           },
+          // the arrow scales with the edge's stroke, so a subscription's thinner
+          // edge is given a larger one, outlined more lightly
           markerEnd: {
             type: MarkerType.ArrowClosed,
             color: '#777',
-            width: 6,
-            height: 6,
-            strokeWidth: 2
+            width: dagreEdge.subscription ? 10 : 6,
+            height: dagreEdge.subscription ? 10 : 6,
+            strokeWidth: dagreEdge.subscription ? 1 : 2
           },
           style: {
             // a subscription only feeds its Warehouse, so its edge is drawn
@@ -192,12 +197,14 @@ export const useReactFlowPipelineGraph = (
       setResult({ nodes: reactFlowNodes, edges: reactFlowEdges });
     };
 
-    // Run the first layout immediately so the graph paints without delay.
+    // Run the first layout immediately so the graph paints without delay, and
+    // likewise one that shows or hides subscriptions, which the user has just
+    // asked for and is waiting on.
     // Subsequent recomputes are throttled to at most once per 3s, since layout
     // is expensive and watch-driven redraws can fire frequently. The watch
     // hooks coalesce their event bursts (see watch-utils debounce), which keeps
     // this throttle from being starved by a constant stream of redraw triggers.
-    if (!functionCalled.current) {
+    if (!functionCalled.current || laidOutHideSubscriptions.current !== hideSubscriptions) {
       functionCalled.current = true;
       compute();
       return;

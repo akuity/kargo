@@ -24,7 +24,8 @@ export type FreightTimelineControllerContextType = {
     // Warehouse. Unlike `warehouses`, it leaves the graph alone.
     freightTimelineWarehouse: string;
     stackedNodesParents: string[];
-    hideSubscriptions: Record<string, boolean>;
+    // whether the graph draws each Warehouse's subscriptions
+    showSubscriptions: boolean;
     images: boolean;
     view: 'graph' | 'list';
     showMinimap: boolean;
