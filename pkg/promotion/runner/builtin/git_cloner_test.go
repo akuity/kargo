@@ -921,6 +921,96 @@ func Test_gitCloner_run_with_branch_create(t *testing.T) {
 	}
 }
 
+func Test_gitCloner_run_with_ambiguous_tag(t *testing.T) {
+	service := gitkit.New(
+		gitkit.Config{
+			Dir:        t.TempDir(),
+			AutoCreate: true,
+		},
+	)
+	require.NoError(t, service.Setup())
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+
+	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
+
+	repo, err := git.Clone(t.Context(), testRepoURL, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, repo.Close(context.Background()))
+	})
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repo.Dir(), "test.txt"),
+		[]byte("commit 0"),
+		0o600,
+	))
+	require.NoError(t, repo.AddAllAndCommit(t.Context(), "commit 0", nil))
+	tagCommit, err := repo.LastCommitID(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, repo.Push(t.Context(), nil))
+
+	require.NoError(t, repo.CreateChildBranch(t.Context(), "release"))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repo.Dir(), "test.txt"),
+		[]byte("branch commit"),
+		0o600,
+	))
+	require.NoError(t, repo.AddAllAndCommit(t.Context(), "branch commit", nil))
+	branchCommit, err := repo.LastCommitID(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, repo.Push(t.Context(), nil))
+
+	require.NoError(t, repo.Checkout(t.Context(), "main"))
+	require.NoError(t, repo.CreateTag(t.Context(), "release", "release tag", nil))
+	require.NoError(t, repo.Push(t.Context(), &git.PushOptions{Tag: "release"}))
+
+	r := newGitCloner(promotion.StepRunnerCapabilities{
+		CredsDB:         &credentials.FakeDB{},
+		GitUserResolver: &fakeGitUserResolver{},
+	})
+	runner, ok := r.(*gitCloner)
+	require.True(t, ok)
+
+	gitOut := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, cmdErr := cmd.CombinedOutput()
+		require.NoErrorf(t, cmdErr, "git %v failed: %s", args, out)
+		return strings.TrimSpace(string(out))
+	}
+
+	stepCtx := newTestStepContext(t, t.TempDir())
+	res, err := runner.run(
+		t.Context(),
+		stepCtx,
+		stepconfig.GitCloneConfig{
+			RepoURL: testRepoURL,
+			Checkout: []stepconfig.Checkout{
+				{Branch: "release", Path: "branch"},
+				{Tag: "release", Path: "tag"},
+			},
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	require.Equal(
+		t,
+		map[string]any{"branch": branchCommit, "tag": tagCommit},
+		res.Output["commits"],
+	)
+	require.Equal(
+		t,
+		"release",
+		gitOut(t, filepath.Join(stepCtx.WorkDir, "branch"), "branch", "--show-current"),
+	)
+	require.Empty(
+		t,
+		gitOut(t, filepath.Join(stepCtx.WorkDir, "tag"), "branch", "--show-current"),
+	)
+}
+
 func Test_gitCloner_run_with_submodules(t *testing.T) {
 	// Set up a test Git server in-process
 	service := gitkit.New(

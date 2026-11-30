@@ -175,7 +175,7 @@ func (g *gitCloner) run(
 		case checkout.Commit != "":
 			ref = checkout.Commit
 		case checkout.Tag != "":
-			ref = checkout.Tag
+			ref = "refs/tags/" + checkout.Tag
 		}
 		path, err := promotion.ExternalPath(stepCtx, checkout.Path)
 		if err != nil {
