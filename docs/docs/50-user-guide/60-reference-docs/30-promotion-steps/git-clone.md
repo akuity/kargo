@@ -32,7 +32,7 @@ system to access the git repos.
 | `repoURL` | `string` | Y | The URL of a remote Git repository to clone. Only HTTP(S) URLs are supported. |
 | `insecureSkipTLSVerify` | `boolean` | N | Whether to bypass TLS certificate verification when cloning (and for all subsequent operations involving this clone). Setting this to `true` is highly discouraged in production. |
 | `blobless` | `boolean` | N | Whether to perform a [blobless clone][] (`--filter=blob:none`). Defaults to `false`. Useful for large repositories, especially when combined with sparse checkouts. Requires that the Git server support partial clones; the clone will fail if it does not. |
-| `depth` | `integer` | N | Limits the clone to the specified number of commits for each fetched ref (a [shallow clone][]). Must be at least `1`. If unset, the full history of each fetched ref is cloned. Useful for repositories with a very long history, see [Shallow Clone](#shallow-clone). |
+| `depth` | `integer` | N | Limits the clone to the specified number of commits for each fetched ref (a [shallow clone][]). Must be at least `1`. If unset, the full history of each fetched ref is cloned. Useful for repositories with a very long history. See [Shallow Clone](#shallow-clone). |
 | `recurseSubmodules` | `boolean` | N | Whether to recursively initialize and update [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules) for every checkout. Defaults to `false`. When `true`, the equivalent of `git submodule update --init --recursive` is run for each working tree. Any credentials provided for `repoURL` must also be valid for all submodule repositories, or the step will fail. |
 | `author` | `[]object` | N | Default authorship information for any commits made to the cloned repository. If provided, this overrides any system-level defaults. |
 | `author.name` | `string` | Y | The committer's name. |
@@ -50,9 +50,9 @@ system to access the git repos.
 :::note
 
 Kargo limits the clone to the branches, tags, and commits specified in
-`checkout` (or the default branch if none of these are specified). Other 
-branches and tags are fetched locally only as a fallback when a specified 
-commit is not at the tip of any branch or tag.
+`checkout` (or the default branch if none of these are specified). Other
+branches and tags are fetched only as a fallback when a specified commit is not
+already present in the fetched refs.
 
 :::
 
@@ -218,12 +218,13 @@ Keep the following in mind when choosing a value for `depth`:
 * Choosing a `depth` large enough to cover typical divergence (such as `100`
   rather than `1`) avoids extra deepening fetches.
 
-* If a checked-out commit is not at the tip of any branch or tag, Kargo fetches
+* If a checked-out commit is not at the tip of any branch or tag and is not
+  already within the fetched history of another checked-out ref, Kargo fetches
   all branches and tags and deepens the clone until the commit is found.
 
-* If the fetched refs share history, the shared commits count toward each
-  ref's `depth`, so a ref can end up with more than `depth` commits in the
-  clone.
+* Each fetched ref is limited to `depth` commits from its own tip. When fetched
+  refs share history, the overlapping commit ranges can leave a ref with more
+  than `depth` commits locally.
 
 :::
 
