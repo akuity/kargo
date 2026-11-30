@@ -564,9 +564,18 @@ func Test_cloneRefs(t *testing.T) {
 
 func Test_gitCloner_run_with_depth_and_ref_limiting(t *testing.T) {
 	// Set up a test Git server in-process
+	serviceDir := t.TempDir()
+	initCmd := exec.CommandContext(
+		t.Context(),
+		"git", "init", "--bare", "--initial-branch=main",
+		filepath.Join(serviceDir, "test.git"),
+	)
+	out, err := initCmd.CombinedOutput()
+	require.NoErrorf(t, err, "git init failed: %s", out)
+
 	service := gitkit.New(
 		gitkit.Config{
-			Dir:        t.TempDir(),
+			Dir:        serviceDir,
 			AutoCreate: true,
 		},
 	)
