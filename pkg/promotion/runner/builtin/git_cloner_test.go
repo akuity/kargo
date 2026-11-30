@@ -21,6 +21,8 @@ import (
 )
 
 func Test_gitCloner_convert(t *testing.T) {
+	fakeSHA1 := strings.Repeat("a", 40)
+	fakeSHA256 := strings.Repeat("b", 64)
 	tests := []validationTestCase{
 		{
 			name:   "repoURL not specified",
@@ -98,7 +100,7 @@ func Test_gitCloner_convert(t *testing.T) {
 			config: promotion.Config{
 				"checkout": []promotion.Config{{
 					"branch": "fake-branch",
-					"commit": "fake-commit",
+					"commit": fakeSHA1,
 				}},
 			},
 			expectedProblems: []string{
@@ -123,12 +125,38 @@ func Test_gitCloner_convert(t *testing.T) {
 			// These are meant to be mutually exclusive.
 			config: promotion.Config{
 				"checkout": []promotion.Config{{
-					"commit": "fake-commit",
+					"commit": fakeSHA1,
 					"tag":    "fake-tag",
 				}},
 			},
 			expectedProblems: []string{
 				"checkout.0: Must validate one and only one schema",
+			},
+		},
+		{
+			name: "commit is an abbreviated SHA",
+			config: promotion.Config{
+				"repoURL": "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{
+					"commit": "abc1234",
+					"path":   "/fake/path/0",
+				}},
+			},
+			expectedProblems: []string{
+				"checkout.0.commit: Does not match pattern '^$|^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'",
+			},
+		},
+		{
+			name: "commit is not a valid hex SHA",
+			config: promotion.Config{
+				"repoURL": "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{
+					"commit": strings.Repeat("g", 40),
+					"path":   "/fake/path/0",
+				}},
+			},
+			expectedProblems: []string{
+				"checkout.0.commit: Does not match pattern '^$|^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'",
 			},
 		},
 		{
@@ -297,7 +325,7 @@ func Test_gitCloner_convert(t *testing.T) {
 				"checkout": []promotion.Config{
 					{"branch": "main", "path": "/fake/path/0"},
 					{"tag": "v1.0.0", "path": "/fake/path/1"},
-					{"commit": "fake-commit", "path": "/fake/path/2"},
+					{"commit": fakeSHA1, "path": "/fake/path/2"},
 					{"path": "/fake/path/3"},
 				},
 			},
@@ -327,12 +355,12 @@ func Test_gitCloner_convert(t *testing.T) {
 						"path":   "/fake/path/3",
 					},
 					{
-						"commit": "fake-commit",
+						"commit": fakeSHA1,
 						"path":   "/fake/path/4",
 					},
 					{
 						"branch": "",
-						"commit": "fake-commit",
+						"commit": fakeSHA256,
 						"tag":    "",
 						"path":   "/fake/path/5",
 					},

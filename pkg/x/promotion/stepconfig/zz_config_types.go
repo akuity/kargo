@@ -223,8 +223,8 @@ type Checkout struct {
 	// The branch to checkout. Mutually exclusive with 'commit' and 'tag'. If none of these are
 	// specified, the default branch is checked out.
 	Branch string `json:"branch,omitempty"`
-	// The commit to checkout. Mutually exclusive with 'branch' and 'tag''. If none of these are
-	// specified, the default branch is checked out.
+	// The full commit ID (SHA-1 or SHA-256) to checkout. Mutually exclusive with 'branch' and
+	// 'tag'. If none of these are specified, the default branch is checked out.
 	Commit string `json:"commit,omitempty"`
 	// Indicates whether a new, empty orphan branch should be created if the branch does not
 	// already exist. Default is false.
