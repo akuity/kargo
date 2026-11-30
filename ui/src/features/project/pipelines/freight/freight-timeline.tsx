@@ -2,17 +2,24 @@ import { useDndContext } from '@dnd-kit/core';
 import { faArrowLeft, faChevronLeft, faChevronRight } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import classNames from 'classnames';
-import { CSSProperties, useContext, useState } from 'react';
+import { CSSProperties, useContext, useMemo, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
 import { ColorContext } from '@ui/context/colors';
+import { WarehouseExpanded } from '@ui/extend/types';
 import { BaseHeader } from '@ui/features/common/layout/base-header';
 import { IAction, useActionContext } from '@ui/features/project/pipelines/context/action-context';
 import { useDictionaryContext } from '@ui/features/project/pipelines/context/dictionary-context';
 import { useFreightTimelineControllerContext } from '@ui/features/project/pipelines/context/freight-timeline-controller-context';
+import {
+  floatingSurfaceBorderColor,
+  floatingSurfaceClassName,
+  solidSurfaceClassName
+} from '@ui/features/project/pipelines/floating-surface';
 import { Freight } from '@ui/gen/api/v2/models';
 
+import { getPreviousFreight } from './freight-artifact-changes-utils';
 import { FreightCard } from './freight-card';
 import { FreightExpandTile } from './freight-expand-tile';
 import { FreightTimelineEmpty } from './freight-timeline-empty';
@@ -23,14 +30,13 @@ import {
   takeFreight
 } from './freight-warehouse-group-utils';
 import { PromotionModeHeader } from './promotion-mode-header';
+import { getShowSubscriptionNames } from './subscription-label-utils';
 import { FilteredFreight, useFilteredFreights } from './use-filtered-freights';
-import { useFreightCarousel } from './use-freight-carousel';
+import { ARROW_BUTTON_WIDTH, useFreightCarousel } from './use-freight-carousel';
 import { usePromotionEligibleFreight } from './use-promotion-eligible-freight';
 import { useSoakTime } from './use-soak-time';
 
 import './freight-timeline.less';
-
-const ARROW_BUTTON_WIDTH = 28;
 
 // Sits left of the viewport, as far from the Warehouse header's icon as the
 // header's own gap (6px), over the left scroll arrow's column.
@@ -40,8 +46,8 @@ const backButtonClassName =
 export const FreightTimeline = (props: {
   freights: Freight[];
   project: string;
-  // how many Warehouses the project has
-  warehouseCount: number;
+  warehouses: WarehouseExpanded[];
+  hasWarehouseController: boolean;
 }) => {
   const navigate = useNavigate();
 
@@ -75,6 +81,28 @@ export const FreightTimeline = (props: {
 
   const soakTime = useSoakTime(props.freights);
 
+  // From every piece of freight rather than the filtered ones, so filtering
+  // the timeline does not change what a card's artifacts are compared with.
+  const previousFreight = useMemo(() => getPreviousFreight(props.freights), [props.freights]);
+
+  // A Map rather than an object: freight from a deleted Warehouse named, say,
+  // "constructor" would otherwise read what objects inherit.
+  const subscriptionsByWarehouse = useMemo(
+    () =>
+      new Map(
+        props.warehouses.map((warehouse) => [
+          warehouse?.metadata?.name || '',
+          warehouse?.spec?.subscriptions || []
+        ])
+      ),
+    [props.warehouses]
+  );
+
+  const showSubscriptionNames = getShowSubscriptionNames(
+    preferredFilter.showSubscriptionNames,
+    props.warehouses
+  );
+
   const [viewingFreight, setViewingFreight] = useState<Freight | null>(null);
 
   const filteredFreights = useFilteredFreights(props.freights, preferredFilter);
@@ -99,7 +127,7 @@ export const FreightTimeline = (props: {
   // Name each Warehouse above its freight only when there is more than one.
   // A project with a single Warehouse can still hold freight left by a
   // deleted one, which then needs its name too.
-  const withHeader = props.warehouseCount > 1 || groups.length > 1;
+  const withHeader = props.warehouses.length > 1 || groups.length > 1;
 
   const filtersActive =
     preferredFilter.sources.length > 0 ||
@@ -150,6 +178,9 @@ export const FreightTimeline = (props: {
           );
         }}
         soakTime={freightSoakTime}
+        previousFreight={previousFreight[freight?.metadata?.name || '']}
+        showSubscriptionNames={showSubscriptionNames}
+        subscriptions={subscriptionsByWarehouse.get(freight?.origin?.name || '')}
       />
     );
   };
@@ -174,9 +205,12 @@ export const FreightTimeline = (props: {
       <div
         className={classNames(
           'freightTimeline',
-          'bg-[var(--kargo-topbar-bg)] py-2 flex relative z-20'
+          // promote mode dims the page under the timeline but not the
+          // timeline itself
+          isPromotionMode ? solidSurfaceClassName : floatingSurfaceClassName,
+          'py-2 flex relative z-20'
         )}
-        style={{ borderBottom: '2px solid var(--kargo-color-border-secondary, rgba(0,0,0,.05))' }}
+        style={{ borderBottom: `1px solid ${floatingSurfaceBorderColor}` }}
       >
         {isEmpty && isFocused && (
           // room for the back arrow, where the left scroll arrow would be
@@ -223,7 +257,8 @@ export const FreightTimeline = (props: {
             {isEmpty && (
               <FreightTimelineEmpty
                 filtered={filtersActive}
-                hasWarehouses={props.warehouseCount > 0}
+                hasWarehouses={props.warehouses.length > 0}
+                hasWarehouseController={props.hasWarehouseController}
                 promotionMode={isPromotionMode}
               />
             )}

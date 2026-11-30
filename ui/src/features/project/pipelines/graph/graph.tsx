@@ -11,10 +11,15 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { RepoSubscription, WarehouseExpanded } from '@ui/extend/types';
+import {
+  ControllerStatus,
+  getControllerStatus
+} from '@ui/features/common/controller-status/controller-status';
 import { useTheme } from '@ui/features/common/theme/use-theme';
 import { queryCache } from '@ui/features/utils/cache';
 import { Stage } from '@ui/gen/api/v2/models';
 
+import { useDictionaryContext } from '../context/dictionary-context';
 import { useFreightTimelineControllerContext } from '../context/freight-timeline-controller-context';
 import { GraphContext } from '../context/graph-context';
 import { StackedNodes } from '../nodes/stacked-nodes';
@@ -36,6 +41,8 @@ type GraphProps = {
   warehouses: WarehouseExpanded[];
   stages: Stage[];
   project: string;
+  // height of the freight timeline floating over the top of the graph
+  topInset?: number;
 };
 
 const nodeTypes = {
@@ -45,14 +52,19 @@ const nodeTypes = {
   [reactFlowNodeConstants.CUSTOM_REPO_SUBSCRIPTION_NODE]: CustomRepoSubscriptionNode
 };
 
-// Keep fitted nodes clear of the filters and buttons floating over the top of
-// the graph. Horizontal padding matches React Flow's default.
-const fitViewPadding = { top: '80px', bottom: '60px', x: 0.1 } as const;
+// Keep fitted nodes clear of the freight timeline, filters and buttons
+// floating over the top of the graph. The canvas runs as far past the bottom
+// edge as the timeline covers at the top (see below), so the bottom padding
+// takes that in too. Horizontal padding matches React Flow's default.
+const getFitViewPadding = (topInset: number) =>
+  ({ top: `${80 + topInset}px`, bottom: `${40 + topInset}px`, x: 0.1 }) as const;
 
 export const Graph = (props: GraphProps) => {
   const { isDark } = useTheme();
   const reactFlowInstance = useRef<ReactFlowInstance | null>(null);
   const filterContext = useFreightTimelineControllerContext();
+  const topInset = props.topInset || 0;
+  const fitViewPadding = useMemo(() => getFitViewPadding(topInset), [topInset]);
 
   const stackedNodesParents = filterContext?.preferredFilter?.stackedNodesParents || [];
 
@@ -195,17 +207,58 @@ export const Graph = (props: GraphProps) => {
     shownWarehouses.current = warehouseByName;
   }, [warehouseByName]);
 
+  const dictionaryContext = useDictionaryContext();
+  const heartbeatsByController = dictionaryContext?.heartbeatsByController;
+  const defaultControllerName = dictionaryContext?.defaultControllerName;
+
+  // The controller responsible for each Warehouse, and the state the
+  // Warehouse is in given it: a Warehouse with no controller has failed,
+  // whatever discovery, refresh or failure it last reported.
+  const controllerByWarehouse = useMemo(() => {
+    const controllers: Record<string, ControllerStatus> = {};
+
+    for (const [name, warehouse] of Object.entries(warehouseByName)) {
+      controllers[name] = getControllerStatus(
+        warehouse?.spec?.shard,
+        heartbeatsByController,
+        defaultControllerName
+      );
+    }
+
+    return controllers;
+  }, [warehouseByName, heartbeatsByController, defaultControllerName]);
+
+  const stateByWarehouse = useMemo(() => {
+    const states: Record<string, WarehouseState> = {};
+
+    for (const [name, warehouse] of Object.entries(warehouseByName)) {
+      states[name] = getWarehouseState(warehouse, controllerByWarehouse[name]);
+    }
+
+    return states;
+  }, [warehouseByName, controllerByWarehouse]);
+
   const discoveringNow = useMemo(
     () =>
-      Object.keys(warehouseByName).filter(
-        (name) => getWarehouseState(warehouseByName[name]).phase === 'discovering'
+      Object.keys(stateByWarehouse).filter(
+        (name) => stateByWarehouse[name].phase === 'discovering'
       ),
-    [warehouseByName]
+    [stateByWarehouse]
   );
 
   // held a moment past a quick discovery, so that its loader and edge
   // animation do not blink
-  const discoveringWarehouses = useHeldDiscovering(discoveringNow);
+  const heldDiscovering = useHeldDiscovering(discoveringNow);
+
+  // The hold outlasts a discovery, not the controller: a Warehouse whose
+  // controller is gone stops discovering at once.
+  const discoveringWarehouses = useMemo(
+    () =>
+      new Set(
+        [...heldDiscovering].filter((name) => !controllerByWarehouse[name]?.isControllerDead)
+      ),
+    [heldDiscovering, controllerByWarehouse]
+  );
 
   const [hoveredWarehouseName, setHoveredWarehouseName] = useState<string | null>(null);
 
@@ -227,8 +280,6 @@ export const Graph = (props: GraphProps) => {
   // edges into a Warehouse are drawn by its state here, from the live
   // Warehouse, rather than baked in with the layout.
   const discoveryEdges = useMemo(() => {
-    const stateByWarehouse: Record<string, WarehouseState> = {};
-
     return typedEdges.map((edge) => {
       const warehouseName = edge.data?.subscriptionWarehouse as string | undefined;
       const subscription = edge.data?.subscription as RepoSubscription | undefined;
@@ -237,8 +288,7 @@ export const Graph = (props: GraphProps) => {
         return edge;
       }
 
-      stateByWarehouse[warehouseName] ??= getWarehouseState(warehouseByName[warehouseName]);
-      const state = stateByWarehouse[warehouseName];
+      const state = stateByWarehouse[warehouseName] ?? getWarehouseState(undefined);
 
       if (discoveringWarehouses.has(warehouseName)) {
         return {
@@ -258,7 +308,7 @@ export const Graph = (props: GraphProps) => {
 
       return edge;
     });
-  }, [typedEdges, warehouseByName, discoveringWarehouses]);
+  }, [typedEdges, stateByWarehouse, discoveringWarehouses]);
 
   const edges = useMemo(() => {
     if (!hoveredWarehouseName || distinctEdgeWarehouses < 2) {
@@ -327,13 +377,13 @@ export const Graph = (props: GraphProps) => {
         reactFlowInstance.current?.fitView({
           nodes: nodesToFit,
           duration: 400,
-          padding: 0.3,
+          padding: { ...fitViewPadding, x: 0.3 },
           maxZoom: 1
         });
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [matchedStageIndices, nodes]);
+  }, [matchedStageIndices, nodes, fitViewPadding]);
 
   const loggedRef = useRef(false);
   const mountTimeRef = useRef(performance.now());
@@ -364,73 +414,94 @@ export const Graph = (props: GraphProps) => {
         matchedStageIndices
       }}
     >
-      <ReactFlow
-        className='kargo-pipeline-graph'
-        colorMode={isDark ? 'dark' : 'light'}
-        nodes={nodes}
-        // Sizes only, so that a node replaced by a watch event keeps them.
-        // Without them React Flow drops the node's handles, and its edges are
-        // drawn afresh, restarting their animation.
-        onNodesChange={(changes) => onNodesChange(changes.filter((c) => c.type === 'dimensions'))}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{
-          nodes: nodesExcludingSubscriptionNodes,
-          padding: fitViewPadding
-        }}
-        proOptions={{ hideAttribution: true }}
-        minZoom={nodes.length > 100 ? 0.4 : 0.2}
-        maxZoom={1.4}
-        onlyRenderVisibleElements
-        panOnDrag
-        onInit={(inst) => (reactFlowInstance.current = inst)}
-      >
-        {filterContext?.preferredFilter?.showMinimap && (
-          <MiniMap
-            style={{
-              width: 140,
-              height: 100,
-              background: 'var(--kargo-color-bg-container, white)',
-              border: '1px solid var(--kargo-color-border, lightblue)',
-              borderRadius: '5px'
+      {/* React Flow centers the graph on its canvas, which runs under the
+          freight timeline. Running it as far past the bottom edge, where it
+          is cut off, puts the canvas's middle in the middle of what is in
+          view, so fitting and zooming center there. The graph clips the
+          part past the edge itself, so that the page around it still
+          scrolls, e.g. to a tall images panel. Clip rather than hide: a
+          hidden overflow still scrolls to show a focused element, such as a
+          node in the part cut off. */}
+      <div className='h-full overflow-clip'>
+        {/* React Flow overrides a height set on itself, so it fills this. */}
+        <div style={{ height: `calc(100% + ${topInset}px)` }}>
+          <ReactFlow
+            className='kargo-pipeline-graph'
+            colorMode={isDark ? 'dark' : 'light'}
+            nodes={nodes}
+            // Sizes only, so that a node replaced by a watch event keeps them.
+            // Without them React Flow drops the node's handles, and its edges are
+            // drawn afresh, restarting their animation.
+            onNodesChange={(changes) =>
+              onNodesChange(changes.filter((c) => c.type === 'dimensions'))
+            }
+            edges={edges}
+            nodeTypes={nodeTypes}
+            fitView
+            fitViewOptions={{
+              nodes: nodesExcludingSubscriptionNodes,
+              padding: fitViewPadding
             }}
-            pannable
-          />
-        )}
-        <Controls
-          showInteractive={false}
-          fitViewOptions={{ padding: fitViewPadding }}
-          onFitView={() => {
-            setRedraw(!redraw);
-          }}
-        >
-          <ControlButton
-            title={filterContext?.preferredFilter?.showMinimap ? 'Hide Minimap' : 'Show Minimap'}
-            onClick={() =>
-              filterContext?.setPreferredFilter({
-                ...filterContext?.preferredFilter,
-                showMinimap: !filterContext?.preferredFilter?.showMinimap
-              })
-            }
+            proOptions={{ hideAttribution: true }}
+            minZoom={nodes.length > 100 ? 0.4 : 0.2}
+            maxZoom={1.4}
+            onlyRenderVisibleElements
+            panOnDrag
+            onInit={(inst) => (reactFlowInstance.current = inst)}
           >
-            <FontAwesomeIcon icon={faMap} />
-          </ControlButton>
-          <ControlButton
-            title={
-              filterContext?.preferredFilter?.stepEdges ? 'Use Curved Edges' : 'Use Step Edges'
-            }
-            onClick={() =>
-              filterContext?.setPreferredFilter({
-                ...filterContext?.preferredFilter,
-                stepEdges: !filterContext?.preferredFilter?.stepEdges
-              })
-            }
-          >
-            <FontAwesomeIcon icon={faShareNodes} />
-          </ControlButton>
-        </Controls>
-      </ReactFlow>
+            {filterContext?.preferredFilter?.showMinimap && (
+              <MiniMap
+                style={{
+                  width: 140,
+                  height: 100,
+                  background: 'var(--kargo-color-bg-container, white)',
+                  border: '1px solid var(--kargo-color-border, lightblue)',
+                  borderRadius: '5px',
+                  // above the part of the canvas past the bottom edge
+                  bottom: topInset
+                }}
+                pannable
+              />
+            )}
+            <Controls
+              // above the part of the canvas past the bottom edge
+              style={{ bottom: topInset }}
+              showInteractive={false}
+              fitViewOptions={{ padding: fitViewPadding }}
+              onFitView={() => {
+                setRedraw(!redraw);
+              }}
+            >
+              <ControlButton
+                title={
+                  filterContext?.preferredFilter?.showMinimap ? 'Hide Minimap' : 'Show Minimap'
+                }
+                onClick={() =>
+                  filterContext?.setPreferredFilter({
+                    ...filterContext?.preferredFilter,
+                    showMinimap: !filterContext?.preferredFilter?.showMinimap
+                  })
+                }
+              >
+                <FontAwesomeIcon icon={faMap} />
+              </ControlButton>
+              <ControlButton
+                title={
+                  filterContext?.preferredFilter?.stepEdges ? 'Use Curved Edges' : 'Use Step Edges'
+                }
+                onClick={() =>
+                  filterContext?.setPreferredFilter({
+                    ...filterContext?.preferredFilter,
+                    stepEdges: !filterContext?.preferredFilter?.stepEdges
+                  })
+                }
+              >
+                <FontAwesomeIcon icon={faShareNodes} />
+              </ControlButton>
+            </Controls>
+          </ReactFlow>
+        </div>
+      </div>
     </GraphContext.Provider>
   );
 };

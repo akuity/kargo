@@ -12,6 +12,89 @@ import (
 	"github.com/google/uuid"
 )
 
+const abortPromotionRollout = `-- name: AbortPromotionRollout :one
+UPDATE promotion_rollouts SET
+    abort_requested_at = COALESCE(abort_requested_at, clock_timestamp()),
+    abort_requested_by = CASE
+        WHEN abort_requested_at IS NULL THEN $1::text
+        ELSE abort_requested_by
+    END,
+    status_phase = CASE
+        WHEN status_phase = 'Pending' THEN 'Aborted'
+        ELSE status_phase
+    END,
+    status_reason = CASE
+        WHEN status_phase = 'Pending' THEN $2::text
+        ELSE status_reason
+    END,
+    status_message = CASE
+        WHEN status_phase = 'Pending' THEN $3::text
+        ELSE status_message
+    END,
+    status_finished_at = CASE
+        WHEN status_phase = 'Pending' THEN clock_timestamp()
+        ELSE status_finished_at
+    END,
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE project_name = $4
+    AND stage_name = $5
+    AND number = $6
+    AND status_phase IN ('Pending', 'Running')
+RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by
+`
+
+type AbortPromotionRolloutParams struct {
+	RequestedBy   string
+	StatusReason  string
+	StatusMessage string
+	ProjectName   string
+	StageName     string
+	Number        int64
+}
+
+// Records a request to abort one of a Stage's rollouts, by its number, and
+// returns the row as it now stands. Only a rollout that has not finished can
+// be aborted; one that has is left alone and nothing is returned. The first
+// request is kept: a second leaves who asked and when as they were.
+//
+// A Pending rollout has created no Promotions, so it ends here, as Aborted
+// with the given reason and message, never having started. A Running one
+// keeps its status, which the reconciler owns: it acts on the request. Every
+// SET expression reads the row as it was before the update.
+func (q *Queries) AbortPromotionRollout(ctx context.Context, arg AbortPromotionRolloutParams) (PromotionRolloutRow, error) {
+	row := q.db.QueryRow(ctx, abortPromotionRollout,
+		arg.RequestedBy,
+		arg.StatusReason,
+		arg.StatusMessage,
+		arg.ProjectName,
+		arg.StageName,
+		arg.Number,
+	)
+	var i PromotionRolloutRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectName,
+		&i.Name,
+		&i.StageName,
+		&i.Number,
+		&i.FreightName,
+		&i.MaxConcurrent,
+		&i.MaxFailures,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StatusPhase,
+		&i.StatusReason,
+		&i.StatusMessage,
+		&i.StatusStartedAt,
+		&i.StatusFinishedAt,
+		&i.StageID,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
+	)
+	return i, err
+}
+
 const createPromotionRollout = `-- name: CreatePromotionRollout :one
 
 WITH stage AS (
@@ -42,12 +125,12 @@ WITH stage AS (
         $6::bigint,
         $7::text
     FROM stage
-    RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id
+    RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by
 ), targets AS (
     INSERT INTO promotion_rollout_targets (promotion_rollout_id, target_id)
     SELECT rollout.id, unnest($8::uuid[]) FROM rollout
 )
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM rollout
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM rollout
 `
 
 type CreatePromotionRolloutParams struct {
@@ -79,6 +162,8 @@ type CreatePromotionRolloutRow struct {
 	StatusStartedAt  *time.Time
 	StatusFinishedAt *time.Time
 	StageID          string
+	AbortRequestedAt *time.Time
+	AbortRequestedBy string
 }
 
 // PromotionRollouts are addressed by Project name and rollout name
@@ -126,12 +211,14 @@ func (q *Queries) CreatePromotionRollout(ctx context.Context, arg CreatePromotio
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
 		&i.StageID,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }
 
 const getPromotionRollout = `-- name: GetPromotionRollout :one
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE project_name = $1 AND name = $2
 `
 
@@ -161,12 +248,14 @@ func (q *Queries) GetPromotionRollout(ctx context.Context, arg GetPromotionRollo
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
 		&i.StageID,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }
 
 const getPromotionRolloutByNumber = `-- name: GetPromotionRolloutByNumber :one
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE project_name = $1
     AND stage_name = $2
     AND number = $3
@@ -200,16 +289,18 @@ func (q *Queries) GetPromotionRolloutByNumber(ctx context.Context, arg GetPromot
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
 		&i.StageID,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }
 
 const listLatestPromotionRollouts = `-- name: ListLatestPromotionRollouts :many
-SELECT latest.id, latest.project_name, latest.name, latest.stage_name, latest.number, latest.freight_name, latest.max_concurrent, latest.max_failures, latest.created_by, latest.created_at, latest.updated_at, latest.status_phase, latest.status_reason, latest.status_message, latest.status_started_at, latest.status_finished_at, latest.stage_id
+SELECT latest.id, latest.project_name, latest.name, latest.stage_name, latest.number, latest.freight_name, latest.max_concurrent, latest.max_failures, latest.created_by, latest.created_at, latest.updated_at, latest.status_phase, latest.status_reason, latest.status_message, latest.status_started_at, latest.status_finished_at, latest.stage_id, latest.abort_requested_at, latest.abort_requested_by
 FROM stages
 CROSS JOIN LATERAL (
     (
-        SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+        SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
         WHERE promotion_rollouts.stage_id = stages.id
             AND promotion_rollouts.status_phase IN ('Pending', 'Running')
         ORDER BY promotion_rollouts.status_phase = 'Running' DESC, promotion_rollouts.number
@@ -217,7 +308,7 @@ CROSS JOIN LATERAL (
     )
     UNION ALL
     (
-        SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+        SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
         WHERE promotion_rollouts.stage_id = stages.id
             AND promotion_rollouts.status_phase NOT IN ('Pending', 'Running')
         ORDER BY promotion_rollouts.number DESC
@@ -268,6 +359,8 @@ func (q *Queries) ListLatestPromotionRollouts(ctx context.Context, arg ListLates
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
 			&i.StageID,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -315,7 +408,7 @@ func (q *Queries) ListOpenPromotionRollouts(ctx context.Context) ([]ListOpenProm
 
 const listProjectPromotionRollouts = `-- name: ListProjectPromotionRollouts :many
 
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE project_name = $1
     AND (created_at, id) < (
         COALESCE($2::timestamptz, 'infinity'::timestamptz),
@@ -373,6 +466,42 @@ func (q *Queries) ListProjectPromotionRollouts(ctx context.Context, arg ListProj
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
 			&i.StageID,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPromotionRolloutFreight = `-- name: ListPromotionRolloutFreight :many
+SELECT promotion_rollout_id, origin_kind, origin_name, freight_name, reference FROM promotion_rollout_freight
+WHERE promotion_rollout_id = $1
+ORDER BY origin_kind, origin_name
+`
+
+// A rollout's FreightCollection, one row per origin, in origin order. A
+// rollout started before collections were recorded has no rows.
+func (q *Queries) ListPromotionRolloutFreight(ctx context.Context, promotionRolloutID uuid.UUID) ([]PromotionRolloutFreightRow, error) {
+	rows, err := q.db.Query(ctx, listPromotionRolloutFreight, promotionRolloutID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PromotionRolloutFreightRow
+	for rows.Next() {
+		var i PromotionRolloutFreightRow
+		if err := rows.Scan(
+			&i.PromotionRolloutID,
+			&i.OriginKind,
+			&i.OriginName,
+			&i.FreightName,
+			&i.Reference,
 		); err != nil {
 			return nil, err
 		}
@@ -477,7 +606,7 @@ func (q *Queries) ListPromotionRolloutTargets(ctx context.Context, ids []uuid.UU
 }
 
 const listPromotionRolloutsByName = `-- name: ListPromotionRolloutsByName :many
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE project_name = $1
     AND name = ANY($2::text[])
 ORDER BY name
@@ -517,6 +646,8 @@ func (q *Queries) ListPromotionRolloutsByName(ctx context.Context, arg ListPromo
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
 			&i.StageID,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -529,7 +660,7 @@ func (q *Queries) ListPromotionRolloutsByName(ctx context.Context, arg ListPromo
 }
 
 const listStagePromotionRollouts = `-- name: ListStagePromotionRollouts :many
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -581,6 +712,8 @@ func (q *Queries) ListStagePromotionRollouts(ctx context.Context, arg ListStageP
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
 			&i.StageID,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -593,7 +726,7 @@ func (q *Queries) ListStagePromotionRollouts(ctx context.Context, arg ListStageP
 }
 
 const listStagePromotionRolloutsAfter = `-- name: ListStagePromotionRolloutsAfter :many
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -644,6 +777,8 @@ func (q *Queries) ListStagePromotionRolloutsAfter(ctx context.Context, arg ListS
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
 			&i.StageID,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -656,7 +791,7 @@ func (q *Queries) ListStagePromotionRolloutsAfter(ctx context.Context, arg ListS
 }
 
 const listStagePromotionRolloutsOfFreight = `-- name: ListStagePromotionRolloutsOfFreight :many
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM promotion_rollouts
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -711,6 +846,8 @@ func (q *Queries) ListStagePromotionRolloutsOfFreight(ctx context.Context, arg L
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
 			&i.StageID,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -720,6 +857,186 @@ func (q *Queries) ListStagePromotionRolloutsOfFreight(ctx context.Context, arg L
 		return nil, err
 	}
 	return items, nil
+}
+
+const startPromotionRollout = `-- name: StartPromotionRollout :one
+WITH rollout AS (
+    UPDATE promotion_rollouts SET
+        status_phase = 'Running',
+        status_reason = $1::text,
+        status_message = $2::text,
+        status_started_at = $3::timestamptz,
+        status_finished_at = $4::timestamptz,
+        updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+    WHERE promotion_rollouts.project_name = $5
+        AND promotion_rollouts.name = $6
+        AND ($7::uuid IS NULL OR promotion_rollouts.id = $7)
+        AND (
+            $8::timestamptz IS NULL
+            OR promotion_rollouts.updated_at = $8
+        )
+        AND promotion_rollouts.status_phase = 'Pending'
+        AND promotion_rollouts.freight_name = $9::text
+    RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by
+), previous AS (
+    SELECT earlier.id
+    FROM rollout
+    JOIN promotion_rollouts AS earlier ON earlier.stage_id = rollout.stage_id
+    WHERE earlier.number < rollout.number
+        AND EXISTS (
+            SELECT 1 FROM promotion_rollout_freight AS recorded
+            WHERE recorded.promotion_rollout_id = earlier.id
+        )
+    ORDER BY earlier.number DESC
+    LIMIT 1
+), freight AS (
+    INSERT INTO promotion_rollout_freight (
+        promotion_rollout_id,
+        origin_kind,
+        origin_name,
+        freight_name,
+        reference
+    )
+    SELECT
+        rollout.id,
+        collected.origin_kind,
+        collected.origin_name,
+        collected.freight_name,
+        collected.reference
+    FROM rollout
+    CROSS JOIN LATERAL (
+        SELECT
+            $10::text AS origin_kind,
+            $11::text AS origin_name,
+            $9::text AS freight_name,
+            $12::json AS reference
+        UNION ALL
+        SELECT
+            carried.origin_kind,
+            carried.origin_name,
+            carried.freight_name,
+            carried.reference
+        FROM promotion_rollout_freight AS carried
+        WHERE carried.promotion_rollout_id = (SELECT previous.id FROM previous)
+            -- Set-returning functions in one select list advance together,
+            -- which zips the arrays.
+            AND (carried.origin_kind, carried.origin_name) IN (
+                SELECT
+                    unnest($13::text[]),
+                    unnest($14::text[])
+            )
+            AND (carried.origin_kind, carried.origin_name)
+                <> ($10::text, $11::text)
+    ) AS collected
+    WHERE NOT EXISTS (
+        SELECT 1 FROM promotion_rollout_freight AS existing
+        WHERE existing.promotion_rollout_id = rollout.id
+    )
+)
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM rollout
+`
+
+type StartPromotionRolloutParams struct {
+	StatusReason         string
+	StatusMessage        string
+	StatusStartedAt      *time.Time
+	StatusFinishedAt     *time.Time
+	ProjectName          string
+	Name                 string
+	ID                   *uuid.UUID
+	UpdatedAt            *time.Time
+	FreightName          string
+	OriginKind           string
+	OriginName           string
+	Reference            []byte
+	RequestedOriginKinds []string
+	RequestedOriginNames []string
+}
+
+type StartPromotionRolloutRow struct {
+	ID               uuid.UUID
+	ProjectName      string
+	Name             string
+	StageName        string
+	Number           int64
+	FreightName      string
+	MaxConcurrent    int64
+	MaxFailures      int64
+	CreatedBy        string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	StatusPhase      string
+	StatusReason     string
+	StatusMessage    string
+	StatusStartedAt  *time.Time
+	StatusFinishedAt *time.Time
+	StageID          string
+	AbortRequestedAt *time.Time
+	AbortRequestedBy string
+}
+
+// Starts a rollout: moves it from Pending to Running and records its
+// FreightCollection in promotion_rollout_freight. Both happen in one
+// statement, so a rollout never starts without its collection.
+//
+// The rollout must be Pending and must promote the Freight given. id and
+// updated_at are preconditions as in UpdatePromotionRolloutStatus. If any of
+// these fails, nothing is written and nothing is returned.
+//
+// The collection gets one row per origin:
+//   - the Freight being promoted, from the arguments;
+//   - for each other requested origin, a copy of the previous rollout's row.
+//
+// The requested origins are the ones the Stage requests Freight from now.
+// The database does not know them, so the caller passes them as two arrays
+// of equal length, kinds and names.
+//
+// The previous rollout is the Stage's newest lower-numbered rollout that has
+// collection rows, whatever phase it ended in. Rollouts without rows are
+// skipped: they were aborted before starting, or started before this table
+// existed, and stopping at one would drop every carried origin.
+//
+// A rollout that already has collection rows keeps them unchanged.
+func (q *Queries) StartPromotionRollout(ctx context.Context, arg StartPromotionRolloutParams) (StartPromotionRolloutRow, error) {
+	row := q.db.QueryRow(ctx, startPromotionRollout,
+		arg.StatusReason,
+		arg.StatusMessage,
+		arg.StatusStartedAt,
+		arg.StatusFinishedAt,
+		arg.ProjectName,
+		arg.Name,
+		arg.ID,
+		arg.UpdatedAt,
+		arg.FreightName,
+		arg.OriginKind,
+		arg.OriginName,
+		arg.Reference,
+		arg.RequestedOriginKinds,
+		arg.RequestedOriginNames,
+	)
+	var i StartPromotionRolloutRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectName,
+		&i.Name,
+		&i.StageName,
+		&i.Number,
+		&i.FreightName,
+		&i.MaxConcurrent,
+		&i.MaxFailures,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StatusPhase,
+		&i.StatusReason,
+		&i.StatusMessage,
+		&i.StatusStartedAt,
+		&i.StatusFinishedAt,
+		&i.StageID,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
+	)
+	return i, err
 }
 
 const updatePromotionRolloutStatus = `-- name: UpdatePromotionRolloutStatus :one
@@ -737,7 +1054,7 @@ WHERE project_name = $6
         $9::timestamptz IS NULL
         OR updated_at = $9
     )
-RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id
+RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by
 `
 
 type UpdatePromotionRolloutStatusParams struct {
@@ -787,6 +1104,8 @@ func (q *Queries) UpdatePromotionRolloutStatus(ctx context.Context, arg UpdatePr
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
 		&i.StageID,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }
