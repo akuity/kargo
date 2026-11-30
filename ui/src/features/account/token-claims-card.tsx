@@ -51,7 +51,9 @@ const ClaimValueView = ({ claim, now }: { claim: Claim; now: Date }) => {
       return value.items.length ? (
         <Flex gap={4} wrap>
           {value.items.map((item, i) => (
-            <Tag key={`${i}-${item}`} className='!m-0 font-mono'>
+            // AntD keeps a tag on one line; let a long item, such as an LDAP
+            // group's DN, break as the plain-text values do.
+            <Tag key={`${i}-${item}`} className='!m-0 font-mono !whitespace-normal break-all'>
               {item}
             </Tag>
           ))}
@@ -117,6 +119,8 @@ export const TokenClaimsCard = ({ claims }: { claims: Record<string, unknown> })
 
   return (
     <Card
+      // The table's last row has square corners; keep it inside the card's.
+      className='overflow-hidden'
       title={
         <>
           <div>Token claims</div>
