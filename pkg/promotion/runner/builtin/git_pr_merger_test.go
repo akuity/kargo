@@ -191,6 +191,57 @@ func Test_gitPRMerger_run(t *testing.T) {
 			},
 		},
 		{
+			// Without wait, a merge still in progress (e.g. one started by an
+			// earlier attempt whose response was lost) must leave the step's retry
+			// policy in charge instead of failing it terminally.
+			name: "merge in progress without wait is not terminal",
+			provider: &gitprovider.Fake{
+				MergePullRequestFn: func(
+					context.Context,
+					int64,
+					*gitprovider.MergePullRequestOpts,
+				) (*gitprovider.PullRequest, bool, error) {
+					return nil, false, fmt.Errorf(
+						"merge request 42 is locked: %w",
+						gitprovider.ErrMergeInProgress,
+					)
+				},
+			},
+			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			assertions: func(t *testing.T, res promotion.StepResult, err error) {
+				require.ErrorIs(t, err, gitprovider.ErrMergeInProgress)
+				require.False(t, promotion.IsTerminal(err))
+				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+			},
+		},
+		{
+			// With wait, a merge still in progress is polled like any other PR
+			// that is not ready yet.
+			name: "merge in progress with wait is running",
+			provider: &gitprovider.Fake{
+				MergePullRequestFn: func(
+					context.Context,
+					int64,
+					*gitprovider.MergePullRequestOpts,
+				) (*gitprovider.PullRequest, bool, error) {
+					return nil, false, fmt.Errorf(
+						"merge request 42 is locked: %w",
+						gitprovider.ErrMergeInProgress,
+					)
+				},
+			},
+			config: stepconfig.GitMergePRConfig{
+				PRNumber: 42,
+				Wait:     true,
+			},
+			assertions: func(t *testing.T, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusRunning, res.Status)
+				require.NotNil(t, res.RetryAfter)
+				require.Equal(t, gitMergePRPollIntervalDefault, *res.RetryAfter)
+			},
+		},
+		{
 			name: "PR not found",
 			provider: &gitprovider.Fake{
 				MergePullRequestFn: func(

@@ -132,6 +132,14 @@ func (g *gitPRMerger) run(
 		cfg.PRNumber,
 		&gitprovider.MergePullRequestOpts{MergeMethod: cfg.MergeMethod},
 	)
+	if cfg.Wait && errors.Is(err, gitprovider.ErrMergeInProgress) {
+		// The provider is still merging the PR, most likely on behalf of an
+		// earlier attempt whose response was lost. With wait enabled, poll for
+		// the outcome just as for any other PR that is not ready yet. Without
+		// wait, the error falls through as non-terminal below, so the step's
+		// retry policy decides whether to check again.
+		err = nil
+	}
 	if err != nil {
 		err = fmt.Errorf("error merging pull request %d: %w", cfg.PRNumber, err)
 		if isTerminalMergeError(err) {

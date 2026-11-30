@@ -256,9 +256,15 @@ func (p *provider) MergePullRequest(
 
 	case glMR.State == "locked":
 		// GitLab locks a merge request while a merge is in progress and unlocks it
-		// if the merge fails. Either way the state is transitional, so report
-		// not-ready and let a later read observe how it resolved.
-		return nil, false, nil
+		// if the merge fails. Either way the state is transitional. It is reported
+		// as an error rather than as not-ready because callers may treat not-ready
+		// as final, while a lock most often means an earlier attempt of ours is
+		// still being processed and a later read will observe how it resolved.
+		return nil, false, fmt.Errorf(
+			"merge request %d is locked: %w",
+			id,
+			gitprovider.ErrMergeInProgress,
+		)
 
 	case glMR.State != "opened":
 		return nil, false, gitprovider.ErrPullRequestClosedUnmerged

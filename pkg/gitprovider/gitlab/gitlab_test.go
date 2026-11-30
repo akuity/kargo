@@ -271,8 +271,8 @@ func TestMergePullRequest(t *testing.T) {
 		},
 		{
 			// GitLab locks an MR while a merge is in progress. That is not a
-			// closed MR, so it must be reported as not-ready, not as terminal.
-			name: "MR locked is not ready",
+			// closed MR, so it must be reported as a merge in progress.
+			name: "MR locked is merge in progress",
 			mockClient: &mockGitLabClient{
 				mr: &gitlab.MergeRequest{
 					BasicMergeRequest: gitlab.BasicMergeRequest{
@@ -281,9 +281,10 @@ func TestMergePullRequest(t *testing.T) {
 					},
 				},
 			},
-			id:           457,
-			expectMerged: false,
-			expectPR:     false,
+			id:          457,
+			expectErr:   true,
+			errContains: "merge request 457 is locked",
+			errorIs:     gitprovider.ErrMergeInProgress,
 		},
 		{
 			name: "MR not ready to merge",
@@ -493,8 +494,8 @@ func TestMergePullRequest(t *testing.T) {
 }
 
 // TestMergePullRequestLockedThenMerged covers a retry that lands while GitLab
-// is still merging: the first attempt observes the MR locked and reports
-// not-ready, and the next attempt observes the completed merge.
+// is still merging: the first attempt observes the MR locked and reports a
+// merge in progress, and the next attempt observes the completed merge.
 func TestMergePullRequestLockedThenMerged(t *testing.T) {
 	states := []string{"locked", "merged"}
 	var calls int
@@ -526,7 +527,7 @@ func TestMergePullRequestLockedThenMerged(t *testing.T) {
 	}
 
 	pr, merged, err := g.MergePullRequest(t.Context(), 789, nil)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, gitprovider.ErrMergeInProgress)
 	require.False(t, merged)
 	require.Nil(t, pr)
 

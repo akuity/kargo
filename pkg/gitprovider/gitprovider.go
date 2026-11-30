@@ -19,6 +19,11 @@ var (
 	// ErrUnsupportedMergeMethod is returned when the requested merge method is
 	// not supported by the provider.
 	ErrUnsupportedMergeMethod = errors.New("unsupported merge method")
+	// ErrMergeInProgress is returned when the provider is already merging the
+	// pull request, typically on behalf of an earlier attempt whose response
+	// was lost. The merge will either complete or be abandoned, so the outcome
+	// should be observed later rather than treated as final.
+	ErrMergeInProgress = errors.New("merge already in progress")
 )
 
 // PullRequestState represents the state of a pull request. e.g. Closed, Open,
@@ -77,7 +82,8 @@ type Interface interface {
 	//   ErrPullRequestClosedUnmerged, ErrPullRequestNotMergeable, or
 	//   ErrUnsupportedMergeMethod when retrying cannot succeed without human
 	//   intervention, so callers can tell those apart from errors that may be
-	//   transient.
+	//   transient. Implementations wrap ErrMergeInProgress when the provider is
+	//   already merging the PR and the outcome is not yet known.
 	MergePullRequest(context.Context, int64, *MergePullRequestOpts) (*PullRequest, bool, error)
 
 	// DeleteBranch deletes the named branch from the repository. Deleting a
