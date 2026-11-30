@@ -792,10 +792,11 @@ func TestMergePullRequest(t *testing.T) {
 						Mergeable: github.Ptr(true),
 						Head:      &github.PullRequestBranch{SHA: github.Ptr("head_sha")},
 						HTMLURL:   github.Ptr("https://github.com/akuity/kargo/pull/408"),
-					}, &github.Response{}, nil).Once()
+					}, &github.Response{}, nil).Twice()
 
 				// A 405 that is not recognizably transient, for a PR that was not
-				// blocked by policy, is permanent.
+				// blocked by policy, is permanent. The provider re-reads the PR (the
+				// second GET above) and finds nothing that may clear on its own.
 				m.On("MergePullRequest", mock.Anything, testRepoOwner, testRepoName, int(408), "",
 					mock.AnythingOfType("*github.PullRequestOptions")).
 					Return(nil, nil, &github.ErrorResponse{
@@ -806,6 +807,72 @@ func TestMergePullRequest(t *testing.T) {
 			expectError:   true,
 			errorContains: "Something unexpected",
 			errorIs:       gitprovider.ErrPullRequestNotMergeable,
+		},
+		{
+			// A required check can go back to pending between the read and the
+			// merge call. The rejection names the check, which is not a message the
+			// provider recognizes, but a re-read shows the PR is now blocked, so
+			// this is not-ready rather than terminal.
+			name:     "clean then 405 required check with refreshed blocked state is not ready",
+			prNumber: 409,
+			setupMock: func(m *mockGithubClient) {
+				m.On("GetPullRequests", mock.Anything, testRepoOwner, testRepoName, int(409)).
+					Return(&github.PullRequest{
+						Number:         github.Ptr(409),
+						State:          github.Ptr("open"),
+						Merged:         github.Ptr(false),
+						Mergeable:      github.Ptr(true),
+						MergeableState: github.Ptr("clean"),
+						Head:           &github.PullRequestBranch{SHA: github.Ptr("head_sha")},
+						HTMLURL:        github.Ptr("https://github.com/akuity/kargo/pull/409"),
+					}, &github.Response{}, nil).Once()
+				m.On("MergePullRequest", mock.Anything, testRepoOwner, testRepoName, int(409), "",
+					mock.AnythingOfType("*github.PullRequestOptions")).
+					Return(nil, nil, &github.ErrorResponse{
+						Response: &http.Response{StatusCode: http.StatusMethodNotAllowed},
+						Message:  `Required status check "ci" is expected.`,
+					}).Once()
+				m.On("GetPullRequests", mock.Anything, testRepoOwner, testRepoName, int(409)).
+					Return(&github.PullRequest{
+						Number:         github.Ptr(409),
+						State:          github.Ptr("open"),
+						Merged:         github.Ptr(false),
+						Mergeable:      github.Ptr(true),
+						MergeableState: github.Ptr("blocked"),
+						Head:           &github.PullRequestBranch{SHA: github.Ptr("new_head_sha")},
+						HTMLURL:        github.Ptr("https://github.com/akuity/kargo/pull/409"),
+					}, &github.Response{}, nil).Once()
+			},
+			expectedMerged: false,
+		},
+		{
+			// If the re-read itself fails, the rejection cannot be classified, so
+			// it is reported as an ordinary (retryable) error, not as terminal.
+			name:     "re-read fails after unrecognized 405 is not terminal",
+			prNumber: 410,
+			setupMock: func(m *mockGithubClient) {
+				m.On("GetPullRequests", mock.Anything, testRepoOwner, testRepoName, int(410)).
+					Return(&github.PullRequest{
+						Number:         github.Ptr(410),
+						State:          github.Ptr("open"),
+						Merged:         github.Ptr(false),
+						Mergeable:      github.Ptr(true),
+						MergeableState: github.Ptr("clean"),
+						Head:           &github.PullRequestBranch{SHA: github.Ptr("head_sha")},
+						HTMLURL:        github.Ptr("https://github.com/akuity/kargo/pull/410"),
+					}, &github.Response{}, nil).Once()
+				m.On("MergePullRequest", mock.Anything, testRepoOwner, testRepoName, int(410), "",
+					mock.AnythingOfType("*github.PullRequestOptions")).
+					Return(nil, nil, &github.ErrorResponse{
+						Response: &http.Response{StatusCode: http.StatusMethodNotAllowed},
+						Message:  `Required status check "ci" is expected.`,
+					}).Once()
+				m.On("GetPullRequests", mock.Anything, testRepoOwner, testRepoName, int(410)).
+					Return(nil, nil, errors.New("connection reset")).Once()
+			},
+			expectError:   true,
+			errorContains: "error re-reading pull request 410 after merge rejection",
+			notErrorIs:    gitprovider.ErrPullRequestNotMergeable,
 		},
 		{
 			name:     "merge call returns 405 not mergeable is not ready",
