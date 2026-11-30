@@ -9,14 +9,16 @@ import { getChangedArtifacts } from './freight-artifact-changes-utils';
 import {
   DEFAULT_MAX_ARTIFACTS,
   FreightArtifactItem,
-  getFreightArtifacts
+  getFreightArtifacts,
+  getShownArtifactCount
 } from './freight-artifact-list-utils';
 import { getSubscriptionLabel } from './subscription-label-utils';
 
 type FreightArtifactListProps = {
   freight?: Freight | FreightReference;
   // max is the number of artifacts to render before collapsing the rest into a
-  // "+N more" indicator.
+  // "+N more" indicator. A single artifact past it is rendered too, as "+1
+  // more" would take as much room.
   max?: number;
   // The piece of freight its Warehouse discovered before this one. When set,
   // artifacts the same as in it are muted, so the ones that differ stand out.
@@ -29,8 +31,8 @@ type FreightArtifactListProps = {
 };
 
 // FreightArtifactList renders up to `max` artifact tags for a piece of Freight,
-// collapsing any overflow into a "+N more" indicator that lists the hidden
-// artifacts on hover. Shared by the freight timeline card and the Stage
+// collapsing an overflow of two or more into a "+N more" indicator that lists
+// the hidden artifacts on hover. Shared by the freight timeline card and the Stage
 // drawer's current-freight panel. It renders a flat fragment so callers control
 // the surrounding layout.
 export const FreightArtifactList = ({
@@ -43,7 +45,8 @@ export const FreightArtifactList = ({
   const { token } = theme.useToken();
 
   const artifacts = getFreightArtifacts(freight);
-  const overflow = artifacts.length - max;
+  const shown = getShownArtifactCount(artifacts.length, max);
+  const overflow = artifacts.length - shown;
 
   const changedArtifacts = useMemo(
     () => (previousFreight ? getChangedArtifacts(freight, previousFreight) : undefined),
@@ -55,7 +58,7 @@ export const FreightArtifactList = ({
 
   return (
     <>
-      {artifacts.slice(0, max).map((artifact, i) => (
+      {artifacts.slice(0, shown).map((artifact, i) => (
         <FreightArtifact
           key={i}
           artifact={artifact}
@@ -73,7 +76,7 @@ export const FreightArtifactList = ({
             // a freight with dozens of artifacts scrolls rather than running
             // the tooltip off the screen
             <div className='flex flex-col gap-[2px] max-h-[60vh] overflow-y-auto'>
-              {artifacts.slice(max).map((artifact, i) => (
+              {artifacts.slice(shown).map((artifact, i) => (
                 <FreightArtifact
                   key={i}
                   artifact={artifact}

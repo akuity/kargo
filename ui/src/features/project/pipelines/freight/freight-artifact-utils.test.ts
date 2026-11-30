@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { Chart, GitCommit, Image } from '@ui/gen/api/v2/models';
 
-import { getArtifactDisplay } from './freight-artifact-utils';
+import { getArtifactDisplay, splitVersion } from './freight-artifact-utils';
 
 const commit = (c: Partial<GitCommit>): GitCommit => ({
   repoURL: 'https://github.com/akuity/kargo.git',
@@ -32,9 +32,9 @@ describe('getArtifactDisplay', () => {
     expect(getArtifactDisplay(commit({})).value).toBe('0123456');
   });
 
-  test('a long tag is shortened in the middle', () => {
+  test('a long tag is shown whole, for its tag to cut to the room it has', () => {
     expect(getArtifactDisplay(commit({ tag: 'release-2026-11-25-0123' })).value).toBe(
-      'releas...5-0123'
+      'release-2026-11-25-0123'
     );
   });
 
@@ -63,5 +63,19 @@ describe('getArtifactDisplay', () => {
 
   test('an image without a source links nowhere', () => {
     expect(getArtifactDisplay(image({})).url).toBe('');
+  });
+});
+
+describe('splitVersion', () => {
+  test('leaves a short version whole', () => {
+    expect(splitVersion('v1.0.0')).toEqual({ head: 'v1.0.0', tail: '' });
+    expect(splitVersion('v1.2.3-rc.10')).toEqual({ head: 'v1.2.3-rc.10', tail: '' });
+  });
+
+  test('keeps the last six characters of a long version apart', () => {
+    expect(splitVersion('efb1fe4a8c2d9e0f461894')).toEqual({
+      head: 'efb1fe4a8c2d9e0f',
+      tail: '461894'
+    });
   });
 });
