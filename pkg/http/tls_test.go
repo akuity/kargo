@@ -36,11 +36,28 @@ func TestServeTLS(t *testing.T) {
 		{
 			name: "serves a renewed certificate without a restart",
 			run: func(t *testing.T, certPath, keyPath string, addr string) {
+				// The handshake blocks until the server has loaded the
+				// original certificate, so the rotation below is a renewal.
+				require.NoError(t, dialTrusting(addr, readFile(t, certPath)))
 				newCertPEM := writeServingCert(t, certPath, keyPath)
 				require.Eventually(
 					t,
 					func() bool { return dialTrusting(addr, newCertPEM) == nil },
 					10*time.Second,
+					50*time.Millisecond,
+				)
+			},
+		},
+		{
+			name: "keeps serving the current certificate when the files become invalid",
+			run: func(t *testing.T, certPath, _ string, addr string) {
+				certPEM := readFile(t, certPath)
+				require.NoError(t, dialTrusting(addr, certPEM))
+				replaceFile(t, certPath, []byte("invalid"))
+				require.Never(
+					t,
+					func() bool { return dialTrusting(addr, certPEM) != nil },
+					time.Second,
 					50*time.Millisecond,
 				)
 			},
