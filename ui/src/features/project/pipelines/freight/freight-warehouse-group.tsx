@@ -4,6 +4,7 @@ import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { WarehouseIcon } from '../warehouse-icon';
 
 import { getHeaderShift } from './freight-warehouse-group-utils';
+import { OverflowText } from './overflow-text';
 
 type FreightWarehouseGroupProps = {
   warehouse: string;
@@ -52,7 +53,9 @@ export const FreightWarehouseGroup = (props: FreightWarehouseGroupProps) => {
   const title = (
     <>
       <WarehouseIcon color={props.color} />
-      <span className='truncate'>{props.warehouse}</span>
+      {/* a name too long for the header fades out; the header's tooltip
+          has all of it */}
+      <OverflowText text={props.warehouse} slideOnHover={false} className='min-w-0' />
     </>
   );
 
@@ -73,6 +76,9 @@ export const FreightWarehouseGroup = (props: FreightWarehouseGroupProps) => {
               // the width it may take moves with the header, so it never
               // runs into the next group's while sliding back
               'flex items-center gap-1.5 h-5 text-xs font-semibold transition-[transform,max-width] duration-300 ease-out',
+              // a name too long for the group fades out short of its edge,
+              // apart from the next group's header
+              'pr-1',
               props.focused
                 ? 'text-[color:var(--kargo-color-text)]'
                 : 'text-[color:var(--kargo-color-text-tertiary)]'

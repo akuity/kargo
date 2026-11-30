@@ -77,6 +77,10 @@ export const FreightCard = (props: FreightCardProps) => {
 
   const freightName = props.freight?.metadata?.name || '';
   const freightAlias = props.freight?.alias;
+  const showAlias = Boolean(props.preferredFilter?.showAlias && freightAlias);
+  // What hovering the card's name shows: its alias, or its full name when
+  // aliases are turned off or it has none.
+  const freightTitle = showAlias ? freightAlias : freightName;
 
   const deleteFreightModal = useModal();
 
@@ -181,15 +185,15 @@ export const FreightCard = (props: FreightCardProps) => {
             off. The Warehouse is named once above its run of freight, not on
             every card. */}
         <Flex align='center' gap={4} className='h-5 min-w-0'>
+          {/* a long alias fades out; hovering it names it whole */}
           <OverflowText
-            text={
-              (props.preferredFilter?.showAlias && freightAlias) ||
-              getShortFreightLabel(freightName)
-            }
-            title={freightName}
+            text={showAlias ? freightAlias || '' : getShortFreightLabel(freightName)}
+            title={freightTitle}
+            slideOnHover={false}
             className='flex-1 min-w-0 text-[12px] leading-5'
           />
           <Dropdown
+            trigger={['click']}
             menu={{
               items: [
                 {

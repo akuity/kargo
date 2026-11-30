@@ -4,14 +4,17 @@ import classNames from 'classnames';
 import { ArtifactReference, Chart, GitCommit, Image } from '@ui/gen/api/v2/models';
 
 import { ArtifactIcon } from './artifact-icon';
-import { getArtifactDisplay } from './freight-artifact-utils';
+import { getArtifactDisplay, splitVersion } from './freight-artifact-utils';
 import { OverflowText } from './overflow-text';
 
 // One blue for every artifact type: the value is a chip in it, and the icon
 // takes it too. Light values are AntD's geekblue shades (1 for fill, 7 for
 // text); dark values come from the freightline design.
 const iconClassName = 'shrink-0 w-3.5 mr-1.5 text-[#1d39c4] dark:text-[#8ab8ff]';
-const valueClassName = 'inline-block max-w-full truncate rounded px-1 text-[12px] leading-[18px]';
+// A flex box, so a version too long for it is cut in the middle: its head
+// gives way to an ellipsis and its tail stays (see splitVersion).
+const valueClassName =
+  'inline-flex max-w-full overflow-hidden whitespace-nowrap rounded px-1 text-[12px] leading-[18px]';
 const chipClassName = 'bg-[#f0f5ff] text-[#1d39c4] dark:bg-[#1b2d4a] dark:text-[#8ab8ff]';
 // Grey and without the fill, but in the same box, so muted values line up
 // with chips.
@@ -42,6 +45,7 @@ type FreightArtifactProps = {
 // the label follows the icon and the version sits on the right.
 export const FreightArtifact = (props: FreightArtifactProps) => {
   const { value, title, url } = getArtifactDisplay(props.artifact);
+  const { head, tail } = splitVersion(value);
   const hint = props.changed === undefined ? undefined : props.changed ? CHANGED_HINT : SAME_HINT;
 
   // Each part says its own thing on hover: the icon which artifact it is, the
@@ -57,7 +61,8 @@ export const FreightArtifact = (props: FreightArtifactProps) => {
       )}
       title={hint}
     >
-      {value}
+      <span className='truncate'>{head}</span>
+      {tail && <span className='shrink-0'>{tail}</span>}
       {hint && <span className='sr-only'>, {hint.toLowerCase()}</span>}
     </span>
   );
