@@ -42,6 +42,12 @@ describe('getSubscriptionLabel', () => {
     ).toBe('web-chart');
   });
 
+  test("matches only a subscription of the artifact's own kind", () => {
+    expect(
+      getSubscriptionLabel({ repoURL: 'ghcr.io/acme/guestbook', id: 'abc' }, subscriptions)
+    ).toBe('guestbook');
+  });
+
   test("falls back to the repository's short name, as the subscription node does", () => {
     expect(
       getSubscriptionLabel({ repoURL: 'ghcr.io/acme/unnamed', tag: 'v1' }, subscriptions)

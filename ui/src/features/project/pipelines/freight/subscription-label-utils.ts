@@ -1,23 +1,36 @@
 import { RepoSubscription, WarehouseExpanded } from '@ui/extend/types';
+import {
+  isArtifactChart,
+  isArtifactGitCommit
+} from '@ui/features/assemble-freight/artifact-type-guards';
 import { ArtifactReference, Chart, GitCommit, Image } from '@ui/gen/api/v2/models';
 
 import { humanComprehendableArtifact } from './artifact-parts-utils';
 
-// findSubscription finds the Warehouse subscription to an artifact's
-// repository. A classic Helm repository serves many charts from one URL, so a
-// chart must match the subscription's chart name too, where it has one.
+// findSubscription finds the Warehouse subscription an artifact came from:
+// the one of the artifact's own kind to its repository. A classic Helm
+// repository serves many charts from one URL, so a chart must match the
+// subscription's chart name too, where it has one. What is neither a commit
+// nor a chart is an image.
 const findSubscription = (
+  artifact: GitCommit | Chart | Image,
   repoURL: string,
-  chartName: string | undefined,
   subscriptions: RepoSubscription[]
-) =>
-  subscriptions.find(
-    (subscription) =>
-      subscription.git?.repoURL === repoURL ||
-      subscription.image?.repoURL === repoURL ||
-      (subscription.chart?.repoURL === repoURL &&
-        (!subscription.chart.name || subscription.chart.name === chartName))
-  );
+) => {
+  if (isArtifactGitCommit(artifact)) {
+    return subscriptions.find((subscription) => subscription.git?.repoURL === repoURL);
+  }
+
+  if (isArtifactChart(artifact)) {
+    return subscriptions.find(
+      (subscription) =>
+        subscription.chart?.repoURL === repoURL &&
+        (!subscription.chart.name || subscription.chart.name === artifact.name)
+    );
+  }
+
+  return subscriptions.find((subscription) => subscription.image?.repoURL === repoURL);
+};
 
 // getSubscriptionLabel names the Warehouse subscription an artifact came from
 // as the pipeline graph's subscription node does: the name recorded on the
@@ -32,15 +45,15 @@ export const getSubscriptionLabel = (
     return artifact.subscriptionName;
   }
 
+  // A generic artifact has no repository to look up, so it goes by its type.
   if (!('repoURL' in artifact) || !artifact.repoURL) {
     return ('artifactType' in artifact && artifact.artifactType) || '';
   }
 
   const { repoURL } = artifact;
-  const chartName = 'name' in artifact ? artifact.name : undefined;
 
   return (
-    findSubscription(repoURL, chartName, subscriptions)?.name ||
+    findSubscription(artifact, repoURL, subscriptions)?.name ||
     humanComprehendableArtifact({ repoURL }) ||
     repoURL
   );
