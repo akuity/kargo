@@ -1,5 +1,4 @@
-import { DndContext } from '@dnd-kit/core';
-import { notification } from 'antd';
+import { Announcements, DndContext, defaultAnnouncements } from '@dnd-kit/core';
 import React, { useEffect, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
 
@@ -7,6 +6,26 @@ import { paths } from '@ui/config/paths';
 import { useQueryFreightsRest } from '@ui/gen/api/v2/core/core';
 
 import { useManualApprovalModal } from '../use-manual-approval-modal';
+
+// The overlay shows why a Stage can't take the freight only on screen, so a
+// rejected drop says it to assistive technology too, in place of the error
+// toast that used to follow it. The checks run in the overlay's order.
+const announcements: Announcements = {
+  ...defaultAnnouncements,
+  onDragEnd: (args) => {
+    const originName = args.active.data.current?.originName;
+
+    if (args.over && !args.over.data.current?.requestedFreightNames?.includes(originName)) {
+      return `Can't promote here. Not connected to the ${originName} Warehouse.`;
+    }
+
+    if (args.over?.data.current?.promotionWindowClosed) {
+      return `Can't promote to ${args.over.id}. Its promotion window is closed.`;
+    }
+
+    return defaultAnnouncements.onDragEnd(args);
+  }
+};
 
 type Props = React.PropsWithChildren & {
   projectName: string;
@@ -73,6 +92,7 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
   return (
     <DndContext
       autoScroll={false}
+      accessibility={{ announcements }}
       onDragEnd={({ active, over }) => {
         // dropped outside of any stage -- nothing to do
         if (!over) {
@@ -91,20 +111,13 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
           return;
         }
 
-        // make sure that the freight can be promoted to this stage by checking the origin
+        // make sure that the freight can be promoted to this stage by checking
+        // the origin. The overlay already told the user why it can't while
+        // they hovered, so a rejected drop does nothing
         if (requestedFreightNames.includes(originName)) {
           setStage(stageName);
           setFreight(active.id as string);
-          return;
         }
-
-        notification.error({
-          message: `Can't promote to Stage "${stageName}"`,
-          description:
-            `This Stage isn't connected to the "${originName}" Warehouse. ` +
-            'Freight can only be promoted to Stages that request Freight from its Warehouse.',
-          placement: 'bottomRight'
-        });
       }}
     >
       {children}
