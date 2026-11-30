@@ -221,8 +221,9 @@ WHERE project_name = sqlc.arg(project_name)
 RETURNING *;
 
 -- Starts a rollout: moves it from Pending to Running and records its
--- FreightCollection in promotion_rollout_freight. Both happen in one
--- statement, so a rollout never starts without its collection.
+-- FreightCollection in promotion_rollout_freight. Both happen in one call
+-- to start_promotion_rollout, which is one statement, so a rollout never
+-- starts without its collection.
 --
 -- The rollout must be Pending and must promote the Freight given. id and
 -- updated_at are preconditions as in UpdatePromotionRolloutStatus. If any of
@@ -241,82 +242,34 @@ RETURNING *;
 -- skipped: they were aborted before starting, or started before this table
 -- existed, and stopping at one would drop every carried origin.
 --
+-- The previous rollout is chosen, and its rows copied, only after this
+-- rollout has become Running. No other rollout of the Stage can start from
+-- then until this start commits, so every start of the Stage that committed
+-- before this one is taken into account, even one that committed while this
+-- one waited for the rollout's row. That needs a statement of its own for
+-- the copy, which is why the two writes are in a function rather than here;
+-- see the migration that created it. It holds at Read Committed, the
+-- default: a caller that runs this in a transaction at a stricter isolation
+-- level gets the Stage's rollouts as that transaction first saw them.
+--
 -- A rollout that already has collection rows keeps them unchanged.
 -- name: StartPromotionRollout :one
-WITH rollout AS (
-    UPDATE promotion_rollouts SET
-        status_phase = 'Running',
-        status_reason = sqlc.arg(status_reason)::text,
-        status_message = sqlc.arg(status_message)::text,
-        status_started_at = sqlc.narg(status_started_at)::timestamptz,
-        status_finished_at = sqlc.narg(status_finished_at)::timestamptz,
-        updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-    WHERE promotion_rollouts.project_name = sqlc.arg(project_name)
-        AND promotion_rollouts.name = sqlc.arg(name)
-        AND (sqlc.narg(id)::uuid IS NULL OR promotion_rollouts.id = sqlc.narg(id))
-        AND (
-            sqlc.narg(updated_at)::timestamptz IS NULL
-            OR promotion_rollouts.updated_at = sqlc.narg(updated_at)
-        )
-        AND promotion_rollouts.status_phase = 'Pending'
-        AND promotion_rollouts.freight_name = sqlc.arg(freight_name)::text
-    RETURNING *
-), previous AS (
-    SELECT earlier.id
-    FROM rollout
-    JOIN promotion_rollouts AS earlier ON earlier.stage_id = rollout.stage_id
-    WHERE earlier.number < rollout.number
-        AND EXISTS (
-            SELECT 1 FROM promotion_rollout_freight AS recorded
-            WHERE recorded.promotion_rollout_id = earlier.id
-        )
-    ORDER BY earlier.number DESC
-    LIMIT 1
-), freight AS (
-    INSERT INTO promotion_rollout_freight (
-        promotion_rollout_id,
-        origin_kind,
-        origin_name,
-        freight_name,
-        reference
-    )
-    SELECT
-        rollout.id,
-        collected.origin_kind,
-        collected.origin_name,
-        collected.freight_name,
-        collected.reference
-    FROM rollout
-    CROSS JOIN LATERAL (
-        SELECT
-            sqlc.arg(origin_kind)::text AS origin_kind,
-            sqlc.arg(origin_name)::text AS origin_name,
-            sqlc.arg(freight_name)::text AS freight_name,
-            sqlc.arg(reference)::json AS reference
-        UNION ALL
-        SELECT
-            carried.origin_kind,
-            carried.origin_name,
-            carried.freight_name,
-            carried.reference
-        FROM promotion_rollout_freight AS carried
-        WHERE carried.promotion_rollout_id = (SELECT previous.id FROM previous)
-            -- Set-returning functions in one select list advance together,
-            -- which zips the arrays.
-            AND (carried.origin_kind, carried.origin_name) IN (
-                SELECT
-                    unnest(sqlc.arg(requested_origin_kinds)::text[]),
-                    unnest(sqlc.arg(requested_origin_names)::text[])
-            )
-            AND (carried.origin_kind, carried.origin_name)
-                <> (sqlc.arg(origin_kind)::text, sqlc.arg(origin_name)::text)
-    ) AS collected
-    WHERE NOT EXISTS (
-        SELECT 1 FROM promotion_rollout_freight AS existing
-        WHERE existing.promotion_rollout_id = rollout.id
-    )
-)
-SELECT * FROM rollout;
+SELECT * FROM start_promotion_rollout(
+    p_project_name => sqlc.arg(project_name)::text,
+    p_name => sqlc.arg(name)::text,
+    p_id => sqlc.narg(id)::uuid,
+    p_updated_at => sqlc.narg(updated_at)::timestamptz,
+    p_status_reason => sqlc.arg(status_reason)::text,
+    p_status_message => sqlc.arg(status_message)::text,
+    p_status_started_at => sqlc.narg(status_started_at)::timestamptz,
+    p_status_finished_at => sqlc.narg(status_finished_at)::timestamptz,
+    p_freight_name => sqlc.arg(freight_name)::text,
+    p_origin_kind => sqlc.arg(origin_kind)::text,
+    p_origin_name => sqlc.arg(origin_name)::text,
+    p_reference => sqlc.arg(reference)::json,
+    p_requested_origin_kinds => sqlc.arg(requested_origin_kinds)::text[],
+    p_requested_origin_names => sqlc.arg(requested_origin_names)::text[]
+);
 
 -- A rollout's FreightCollection, one row per origin, in origin order. A
 -- rollout started before collections were recorded has no rows.
