@@ -1,0 +1,160 @@
+package http
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestServeTLS(t *testing.T) {
+	testCases := []struct {
+		name string
+		run  func(t *testing.T, certPath, keyPath string, addr string)
+	}{
+		{
+			name: "serves the certificate on disk",
+			run: func(t *testing.T, certPath, _ string, addr string) {
+				certPEM := readFile(t, certPath)
+				require.NoError(t, dialTrusting(addr, certPEM))
+			},
+		},
+		{
+			name: "serves a renewed certificate without a restart",
+			run: func(t *testing.T, certPath, keyPath string, addr string) {
+				newCertPEM := writeServingCert(t, certPath, keyPath)
+				require.Eventually(
+					t,
+					func() bool { return dialTrusting(addr, newCertPEM) == nil },
+					10*time.Second,
+					50*time.Millisecond,
+				)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			certPath := filepath.Join(dir, "tls.crt")
+			keyPath := filepath.Join(dir, "tls.key")
+			writeServingCert(t, certPath, keyPath)
+
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			srv := &http.Server{
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusOK)
+				}),
+				ReadHeaderTimeout: time.Second,
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			errCh := make(chan error, 1)
+			go func() {
+				errCh <- serveTLS(ctx, srv, l, certPath, keyPath, 100*time.Millisecond)
+			}()
+			t.Cleanup(func() {
+				cancel()
+				require.NoError(t, srv.Shutdown(context.Background()))
+				require.ErrorIs(t, <-errCh, http.ErrServerClosed)
+			})
+
+			testCase.run(t, certPath, keyPath, l.Addr().String())
+		})
+	}
+}
+
+func TestServeTLS_MissingCertificate(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	err = ServeTLS(
+		t.Context(),
+		&http.Server{ReadHeaderTimeout: time.Second},
+		l,
+		filepath.Join(dir, "tls.crt"),
+		filepath.Join(dir, "tls.key"),
+	)
+	require.ErrorContains(t, err, "error loading TLS certificate")
+	require.False(t, errors.Is(err, http.ErrServerClosed))
+}
+
+// dialTrusting completes a TLS handshake with the server at addr, trusting
+// only the given PEM-encoded certificate. It returns an error if the server
+// presents any other certificate.
+func dialTrusting(addr string, certPEM []byte) error {
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(certPEM) {
+		return errors.New("invalid certificate")
+	}
+	conn, err := tls.Dial("tcp", addr, &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    pool,
+	})
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
+// writeServingCert writes a new self-signed certificate for 127.0.0.1 and its
+// key to the given paths, replacing any existing files the way the kubelet
+// does (by swapping in new files), and returns the certificate PEM-encoded.
+func writeServingCert(t *testing.T, certPath, keyPath string) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		Subject:      pkix.Name{CommonName: "kargo"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	certDER, err := x509.CreateCertificate(
+		rand.Reader,
+		template,
+		template,
+		&key.PublicKey,
+		key,
+	)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
+	replaceFile(t, keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
+	replaceFile(t, certPath, certPEM)
+	return certPEM
+}
+
+func replaceFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+	tmp := path + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, data, 0o600))
+	require.NoError(t, os.Rename(tmp, path))
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return data
+}
