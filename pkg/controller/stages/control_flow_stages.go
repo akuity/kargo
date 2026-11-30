@@ -465,6 +465,8 @@ func (r *ControlFlowStageReconciler) markFreightVerifiedForStage(
 				"failed to send Freight verification succeeded event",
 			)
 		}
+
+		emitFreightVerifiedInStage(ctx, r.eventSender, &f, stage.Name)
 	}
 
 	if failures > 0 {
