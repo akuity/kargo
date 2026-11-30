@@ -9,7 +9,7 @@ import { useManualApprovalModal } from '../use-manual-approval-modal';
 
 // The overlay shows why a Stage can't take the freight only on screen, so a
 // rejected drop says it to assistive technology too, in place of the error
-// toast that used to follow it.
+// toast that used to follow it. The checks run in the overlay's order.
 const announcements: Announcements = {
   ...defaultAnnouncements,
   onDragEnd: (args) => {
@@ -17,6 +17,10 @@ const announcements: Announcements = {
 
     if (args.over && !args.over.data.current?.requestedFreightNames?.includes(originName)) {
       return `Can't promote here. Not connected to the ${originName} Warehouse.`;
+    }
+
+    if (args.over?.data.current?.promotionWindowClosed) {
+      return `Can't promote to ${args.over.id}. Its promotion window is closed.`;
     }
 
     return defaultAnnouncements.onDragEnd(args);

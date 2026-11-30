@@ -69,6 +69,8 @@ export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
 
   return (
     <div
+      // Only faded out while hidden, so keep its text from screen readers too.
+      aria-hidden={!visible}
       className={classNames(
         'pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center',
         'gap-0.5 rounded-lg px-2.5 text-center',
@@ -95,7 +97,9 @@ export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
         {title}
       </span>
       {detail && (
-        <span className='max-w-full truncate text-[11px] leading-[14px] text-[color:var(--kargo-color-text-tertiary)]'>
+        // Wraps rather than truncates: a Warehouse name's end is often what
+        // tells it apart, and the overlay takes no pointer for a tooltip.
+        <span className='max-w-full break-words text-[11px] leading-[14px] text-[color:var(--kargo-color-text-tertiary)]'>
           {detail}
         </span>
       )}
