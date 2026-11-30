@@ -244,7 +244,7 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
                 <FreightTimeline
                   freights={freights}
                   project={projectName || ''}
-                  warehouseCount={warehouses.length}
+                  warehouses={warehouses}
                   hasWarehouseController={hasWarehouseController}
                 />
 
