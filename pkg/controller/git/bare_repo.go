@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -154,7 +155,8 @@ type AddWorkTreeOptions struct {
 	// orphaned branch. If true, the Ref field will be ignored.
 	Orphan bool
 	// Ref specifies the branch or commit to check out in the working tree. Will
-	// be ignored if Orphan is true.
+	// be ignored if Orphan is true. If empty, the repository's HEAD is checked
+	// out (or the branch it points to, if symbolic).
 	Ref string
 	// Sparse specifies directory patterns for sparse checkout using cone mode.
 	// When specified, only the listed directories (and their contents) will be
@@ -186,7 +188,13 @@ func (b *bareRepo) AddWorkTree(
 	if opts.Orphan {
 		args = append(args, "--orphan")
 	} else {
-		args = append(args, opts.Ref)
+		ref := opts.Ref
+		if ref == "" {
+			if ref, err = b.defaultWorkTreeRef(ctx); err != nil {
+				return nil, err
+			}
+		}
+		args = append(args, ref)
 	}
 	if _, err = libExec.Exec(b.buildGitCommand(ctx, args...)); err != nil {
 		return nil, fmt.Errorf("error adding working tree at %q: %w", path, err)
@@ -212,6 +220,27 @@ func (b *bareRepo) AddWorkTree(
 		}
 	}
 	return wt, nil
+}
+
+// defaultWorkTreeRef returns the short branch name that HEAD points to, or
+// "HEAD" if HEAD is detached.
+//
+// Equivalent to:
+//
+//	git symbolic-ref --short -q HEAD
+func (b *bareRepo) defaultWorkTreeRef(ctx context.Context) (string, error) {
+	res, err := libExec.Exec(b.buildGitCommand(
+		ctx, "symbolic-ref", "--short", "-q", headRef,
+	))
+	if err != nil {
+		var exitErr *libExec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode == 1 {
+			// HEAD is detached
+			return headRef, nil
+		}
+		return "", fmt.Errorf("error reading HEAD of repo %q: %w", b.url, err)
+	}
+	return strings.TrimSpace(string(res)), nil
 }
 
 func (b *bareRepo) Close(ctx context.Context) error {

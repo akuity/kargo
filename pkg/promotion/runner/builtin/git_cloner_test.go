@@ -575,7 +575,7 @@ func Test_gitCloner_run_with_depth_and_ref_limiting(t *testing.T) {
 	firstMainCommit := commit("commit 0")
 	v1Commit := commit("commit 1")
 	tag("v1.0.0")
-	commit("commit 2")
+	mainTip := commit("commit 2")
 	tag("v2.0.0")
 	require.NoError(t, repo.Push(t.Context(), nil))
 
@@ -739,6 +739,53 @@ func Test_gitCloner_run_with_depth_and_ref_limiting(t *testing.T) {
 					[]string{"v1.0.0"},
 					strings.Fields(gitOut(
 						t, outDir, "for-each-ref", "--format=%(refname:short)", "refs/tags",
+					)),
+				)
+			},
+		},
+		{
+			name:     "default branch checkout with depth",
+			depth:    &depth2,
+			checkout: []stepconfig.Checkout{{Path: "src"}},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				srcDir := filepath.Join(workDir, "src")
+				require.Equal(t, map[string]any{"src": mainTip}, res.Output["commits"])
+				require.Equal(t, "main", gitOut(t, srcDir, "branch", "--show-current"))
+				require.Equal(t, "2", gitOut(t, srcDir, "rev-list", "--count", "HEAD"))
+				require.Equal(
+					t,
+					[]string{"main"},
+					strings.Fields(gitOut(
+						t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
+					)),
+				)
+				require.Empty(t, gitOut(
+					t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/tags",
+				))
+			},
+		},
+		{
+			name:  "default branch checkout after another branch checkout with depth",
+			depth: &depth1,
+			checkout: []stepconfig.Checkout{
+				{Branch: "stage/dev", Path: "out"},
+				{Path: "src"},
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
+				outDir := filepath.Join(workDir, "out")
+				srcDir := filepath.Join(workDir, "src")
+				require.Equal(
+					t,
+					map[string]any{"out": stageDevTip, "src": mainTip},
+					res.Output["commits"],
+				)
+				require.Equal(t, "stage/dev", gitOut(t, outDir, "branch", "--show-current"))
+				require.Equal(t, "main", gitOut(t, srcDir, "branch", "--show-current"))
+				require.Equal(
+					t,
+					[]string{"main", "stage/dev"},
+					strings.Fields(gitOut(
+						t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
 					)),
 				)
 			},
