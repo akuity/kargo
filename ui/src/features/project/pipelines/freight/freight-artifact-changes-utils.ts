@@ -1,4 +1,11 @@
-import { Freight, FreightReference } from '@ui/gen/api/v2/models';
+import {
+  ArtifactReference,
+  Chart,
+  Freight,
+  FreightReference,
+  GitCommit,
+  Image
+} from '@ui/gen/api/v2/models';
 
 import { FreightArtifactItem, getFreightArtifacts } from './freight-artifact-list-utils';
 import { getFreightDiscoveredAt } from './get-freight-discovered-at';
@@ -30,16 +37,30 @@ export const getPreviousFreight = (freights: Freight[]): Record<string, Freight>
   return previous;
 };
 
-// Freight records each artifact as it was found, so the same artifact is the
-// same in every piece of freight that carries it, down to its last field.
-const identity = (artifact: FreightArtifactItem) => JSON.stringify(artifact);
+// Two artifacts are the same one when Kargo would not tell them apart: these
+// are the fields it names freight by (pkg/api/freight.go). Each kind of
+// artifact has only some of them, and the rest are left empty.
+const identity = (artifact: FreightArtifactItem) => {
+  const a = artifact as GitCommit & Chart & Image & ArtifactReference;
+
+  return [
+    a.artifactType,
+    a.subscriptionName,
+    a.repoURL,
+    a.name,
+    a.id,
+    a.tag,
+    a.digest,
+    a.version
+  ].join('|');
+};
 
 // getChangedArtifacts picks out the artifacts of a piece of freight that
-// differ from the previous one's: any artifact it did not carry exactly as it
-// is. Different is all it takes -- an older version counts as much as a newer
-// one, and so does another tag on the same image or commit, which Kargo makes
-// new freight for too. With no previous freight to compare with, every
-// artifact counts as changed.
+// differ from the previous one's: any artifact it did not carry. Different is
+// all it takes -- an older version counts as much as a newer one, and so does
+// another tag on the same image or commit, which Kargo makes new freight for
+// too. With no previous freight to compare with, every artifact counts as
+// changed.
 export const getChangedArtifacts = (
   freight?: Freight | FreightReference,
   previous?: Freight | FreightReference
