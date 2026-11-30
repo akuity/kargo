@@ -662,8 +662,9 @@ func Test_gitCloner_run_with_depth_and_ref_limiting(t *testing.T) {
 			name:     "tag checkout with depth limits history and cloned refs",
 			depth:    &depth2,
 			checkout: []stepconfig.Checkout{{Tag: "v2.0.0", Path: "src"}},
-			assert: func(t *testing.T, workDir string, _ promotion.StepResult) {
+			assert: func(t *testing.T, workDir string, res promotion.StepResult) {
 				srcDir := filepath.Join(workDir, "src")
+				require.Equal(t, map[string]any{"src": mainTip}, res.Output["commits"])
 				require.Equal(t, "2", gitOut(t, srcDir, "rev-list", "--count", "HEAD"))
 				require.Empty(t, gitOut(
 					t, srcDir, "for-each-ref", "--format=%(refname:short)", "refs/heads",
@@ -794,6 +795,7 @@ func Test_gitCloner_run_with_depth_and_ref_limiting(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 			stepCtx := newTestStepContext(t, t.TempDir())
 			res, runErr := runner.run(
 				t.Context(),
@@ -846,6 +848,7 @@ func Test_gitCloner_run_with_branch_create(t *testing.T) {
 	require.True(t, ok)
 
 	remoteHasBranch := func(t *testing.T, branch string) bool {
+		t.Helper()
 		cmd := exec.CommandContext(
 			t.Context(),
 			"git", "ls-remote", "--heads", testRepoURL, "refs/heads/"+branch,
