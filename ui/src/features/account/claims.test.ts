@@ -152,10 +152,12 @@ describe('isBuiltInAdmin', () => {
   test('is never a subject other than admin', () => {
     expect(isBuiltInAdmin({ ...admin, sub: 'jane' }, config)).toBe(false);
     expect(isBuiltInAdmin(null, config)).toBe(false);
+    expect(isBuiltInAdmin({ ...admin, sub: 'jane' })).toBe(false);
   });
 
-  test('goes by the subject alone until the config is in', () => {
-    expect(isBuiltInAdmin(sso)).toBe(true);
+  test('cannot tell a subject of admin until the config is in', () => {
+    expect(isBuiltInAdmin(admin)).toBeUndefined();
+    expect(isBuiltInAdmin(sso)).toBeUndefined();
   });
 
   test('is never anyone when there is no admin account', () => {

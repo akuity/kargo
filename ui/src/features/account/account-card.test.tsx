@@ -52,6 +52,18 @@ describe('AccountCard', () => {
     expect(text).toContain('via single sign-on (kargo.example.com)');
   });
 
+  test('does not say how a subject of admin signed in until the config is in', () => {
+    const text = render({ sub: 'admin', iss: 'https://kargo.example.com/dex' });
+    expect(text).not.toContain('Admin account');
+    expect(text).toContain('Signed in to kargo.example.com');
+    expect(text).not.toContain(' via ');
+  });
+
+  test('names single sign-on for anyone else before the config is in', () => {
+    const text = render({ sub: 'jane', iss: 'https://dex.example.com' });
+    expect(text).toContain('Signed in to kargo.example.com via single sign-on (dex.example.com)');
+  });
+
   test('shows the email beside the name', () => {
     const text = render(
       { sub: 'jane', iss: 'https://dex.example.com', name: 'Jane Doe', email: 'jane@example.com' },

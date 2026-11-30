@@ -113,13 +113,17 @@ const withoutTrailingSlash = (url: string) => (url.endsWith('/') ? url.slice(0, 
 // told; what it is told is whether there is an admin account at all, and
 // which issuer single sign-on uses. A subject of "admin" counts only where
 // both allow it, so an identity provider that calls a user "admin" is not
-// taken for it. Until the config is in, the subject alone decides.
-export const isBuiltInAdmin = (jwt?: JWTInfo | null, config?: PublicConfig) => {
+// taken for it. Until the config is in, a subject of "admin" could be either,
+// so the answer is undefined: unknown, not a guess that may be wrong.
+export const isBuiltInAdmin = (
+  jwt?: JWTInfo | null,
+  config?: PublicConfig
+): boolean | undefined => {
   if (!isAdmin(jwt)) {
     return false;
   }
   if (!config) {
-    return true;
+    return undefined;
   }
   if (!config.adminAccountEnabled) {
     return false;

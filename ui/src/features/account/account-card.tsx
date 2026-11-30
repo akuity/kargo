@@ -53,8 +53,9 @@ export const AccountCard = () => {
               Signed in to{' '}
               <Typography.Text className='font-mono text-[13px]'>
                 {window.location.host}
-              </Typography.Text>{' '}
-              via {signInMethod(JWTInfo, admin)}
+              </Typography.Text>
+              {/* Not known for a subject of "admin" until the config is in. */}
+              {admin !== undefined && ` via ${signInMethod(JWTInfo, admin)}`}
             </>
           }
         />
