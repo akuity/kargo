@@ -1141,7 +1141,7 @@ func SyncFreight(
 			)
 		}
 		if !alreadyIn {
-			emitFreightCurrentlyInStage(ctx, eventSender, f, stage.Name, verified)
+			emitFreightCurrentlyInStage(ctx, eventSender, f, stage.Name, f.IsVerifiedIn(stage.Name))
 		}
 		if newlyVerified {
 			observeVerificationLeadTime(f, verifiedAt)

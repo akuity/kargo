@@ -3486,8 +3486,8 @@ func TestRegularStageReconciler_syncFreight_writesPerPromotion(t *testing.T) {
 		r := &RegularStageReconciler{client: c}
 
 		require.NoError(t, r.syncFreight(t.Context(), newStage(kargoapi.HealthStateHealthy)))
-		// The Freight downstream Stages wait on is written first.
-		require.Equal(t, []string{"new-freight", "old-freight"}, patched)
+		// The clean is written first.
+		require.Equal(t, []string{"old-freight", "new-freight"}, patched)
 
 		f := getFreight(t, c, "new-freight")
 		require.Contains(t, f.Status.CurrentlyIn, "fake-stage")
@@ -3507,7 +3507,7 @@ func TestRegularStageReconciler_syncFreight_writesPerPromotion(t *testing.T) {
 		r := &RegularStageReconciler{client: c}
 
 		require.NoError(t, r.syncFreight(t.Context(), newStage(kargoapi.HealthStateProgressing)))
-		require.Equal(t, []string{"new-freight", "old-freight"}, patched)
+		require.Equal(t, []string{"old-freight", "new-freight"}, patched)
 		f := getFreight(t, c, "new-freight")
 		require.Contains(t, f.Status.CurrentlyIn, "fake-stage")
 		require.NotContains(t, f.Status.VerifiedIn, "fake-stage")
