@@ -1,4 +1,4 @@
-import { DndContext } from '@dnd-kit/core';
+import { Announcements, DndContext, defaultAnnouncements } from '@dnd-kit/core';
 import React, { useEffect, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
 
@@ -6,6 +6,22 @@ import { paths } from '@ui/config/paths';
 import { useQueryFreightsRest } from '@ui/gen/api/v2/core/core';
 
 import { useManualApprovalModal } from '../use-manual-approval-modal';
+
+// The overlay shows why a Stage can't take the freight only on screen, so a
+// rejected drop says it to assistive technology too, in place of the error
+// toast that used to follow it.
+const announcements: Announcements = {
+  ...defaultAnnouncements,
+  onDragEnd: (args) => {
+    const originName = args.active.data.current?.originName;
+
+    if (args.over && !args.over.data.current?.requestedFreightNames?.includes(originName)) {
+      return `Can't promote here. Not connected to the ${originName} Warehouse.`;
+    }
+
+    return defaultAnnouncements.onDragEnd(args);
+  }
+};
 
 type Props = React.PropsWithChildren & {
   projectName: string;
@@ -72,6 +88,7 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
   return (
     <DndContext
       autoScroll={false}
+      accessibility={{ announcements }}
       onDragEnd={({ active, over }) => {
         // dropped outside of any stage -- nothing to do
         if (!over) {
