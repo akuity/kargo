@@ -47,6 +47,9 @@ const (
 	// FreightCreatedKey is the attribute under which whether a create call
 	// made a new Freight is recorded.
 	FreightCreatedKey = attribute.Key("kargo.freight.created")
+	// LinkKey is the attribute under which a span link records what it points
+	// at: one of the Link* values in links.go.
+	LinkKey = attribute.Key("kargo.link")
 
 	// KindKey is the attribute under which the kind of a Kubernetes object a
 	// span concerns is recorded.

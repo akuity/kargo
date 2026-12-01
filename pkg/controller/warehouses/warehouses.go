@@ -201,6 +201,12 @@ func (r *reconciler) Reconcile(
 		return ctrl.Result{}, nil
 	}
 
+	// Link to the span that requested an unhandled refresh, e.g. a webhook's.
+	if token, ok := api.RefreshAnnotationValue(warehouse.GetAnnotations()); ok &&
+		token != warehouse.Status.LastHandledRefresh {
+		telemetry.LinkRefresh(ctx, warehouse)
+	}
+
 	newStatus, err := r.syncWarehouse(ctx, warehouse)
 	if err != nil {
 		logger.Error(err, "error syncing Warehouse")
@@ -487,8 +493,8 @@ func (r *reconciler) syncWarehouse(
 			// The ID includes the Origin; it must match the webhook's.
 			freight.Name = api.GenerateFreightID(freight)
 
-			// Attempt to create the Freight, as a span. Its attributes on the
-			// reconcile span are part of that span's work.
+			// Attempt to create the Freight, in a span the Freight records. Its
+			// attributes on the reconcile span are part of that span's work.
 			var createOpts []trace.SpanStartOption
 			if span := trace.SpanFromContext(ctx); span.IsRecording() &&
 				telemetry.CategoryEnabled(telemetry.CategoryDiscovery) {
@@ -506,6 +512,7 @@ func (r *reconciler) syncWarehouse(
 				"Create Freight",
 				createOpts...,
 			)
+			telemetry.SetTraceParentAnnotation(createCtx, freight)
 			err = r.createFreightFn(createCtx, freight)
 			createSpan.SetAttributes(telemetry.FreightCreatedKey.Bool(err == nil))
 			if !apierrors.IsAlreadyExists(err) {

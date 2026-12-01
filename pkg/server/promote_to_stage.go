@@ -19,6 +19,7 @@ import (
 	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/request"
 	"github.com/akuity/kargo/pkg/server/user"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 func (s *server) isFreightAvailable(
@@ -165,6 +166,7 @@ func (s *server) promoteToStage(c *gin.Context) {
 		if u, ok := user.IdentityFromContext(ctx); ok {
 			api.SetCreateActorAnnotation(promotion, u.Actor())
 		}
+		telemetry.SetTraceParentAnnotation(ctx, promotion)
 		if err = s.createPromotionFn(ctx, promotion); err != nil {
 			_ = c.Error(err)
 			return
@@ -216,6 +218,7 @@ func (s *server) promoteToStage(c *gin.Context) {
 		))
 		return
 	}
+	telemetry.LinkCreation(ctx, freight, telemetry.LinkFreightCreated)
 
 	// A Stage that selects Targets fans Freight out to them via a
 	// PromotionRollout, or a PromotionRequest on a server that does not
@@ -282,6 +285,8 @@ func (s *server) createPromotion(
 	if actor != "" {
 		api.SetCreateActorAnnotation(newPromo, actor)
 	}
+	// The Promotion records the request's span, for its own spans to link to.
+	telemetry.SetTraceParentAnnotation(ctx, newPromo)
 	// FIXME: resolve name conflict
 	if err := s.createPromotionFn(ctx, newPromo); err != nil {
 		return nil, err
@@ -332,6 +337,7 @@ func (s *server) createPromotionRequest(
 	if u, ok := user.IdentityFromContext(ctx); ok {
 		api.SetCreateActorAnnotation(newPromoReq, u.Actor())
 	}
+	telemetry.SetTraceParentAnnotation(ctx, newPromoReq)
 	if err = s.client.InternalClient().Create(ctx, newPromoReq); err != nil {
 		return nil, err
 	}

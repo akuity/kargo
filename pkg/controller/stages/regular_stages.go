@@ -1076,6 +1076,9 @@ func SyncFreight(ctx context.Context, cl client.Client, stage *kargoapi.Stage) e
 		if verified {
 			newStatus.AddVerifiedStage(stage.Name, verifiedAt)
 		}
+		if newlyVerified || !f.IsCurrentlyIn(stage.Name) {
+			telemetry.LinkCreation(ctx, f, telemetry.LinkFreightCreated)
+		}
 		if err = kubeclient.PatchStatus(ctx, cl, f, func(status *kargoapi.FreightStatus) {
 			*status = *newStatus
 		}); err != nil {
@@ -1097,6 +1100,7 @@ func SyncFreight(ctx context.Context, cl client.Client, stage *kargoapi.Stage) e
 	// Stage and, if they're not, patch their status to accurately reflect that.
 	for _, f := range freight {
 		if !curFreight.Includes(f.Name) {
+			telemetry.LinkCreation(ctx, &f, telemetry.LinkFreightCreated)
 			newStatus := f.Status.DeepCopy()
 			newStatus.RemoveCurrentStage(stage.Name)
 			if err := kubeclient.PatchStatus(ctx, cl, &f, func(status *kargoapi.FreightStatus) {
@@ -1339,6 +1343,7 @@ func (r *RegularStageReconciler) autoPromoteFreight(
 		}
 
 		freightLogger := logger.WithValues("origin", origin, "freight", candidate.Name)
+		telemetry.LinkCreation(ctx, &candidate, telemetry.LinkFreightCreated)
 
 		// Only proceed if the candidate Freight is not already current in the Stage.
 		if FreightCollectionHasFreight(currentFreight, origin, candidate.Name) {
@@ -1459,9 +1464,10 @@ func startSubReconcilerSpan(
 	return telemetry.StartSpan(ctx, tracer, "Stage: "+name)
 }
 
-// createAutoPromotion creates an auto-promotion in a span. An admission
-// webhook denial, which autoPromoteFreight handles, and a canceled context
-// are not the span's error.
+// createAutoPromotion creates an auto-promotion in a span linked to the
+// Freight's creation and recorded on the Promotion. An admission webhook
+// denial, which autoPromoteFreight handles, and a canceled context are not
+// the span's error.
 func (r *RegularStageReconciler) createAutoPromotion(
 	ctx context.Context,
 	promotion *kargoapi.Promotion,
@@ -1477,7 +1483,9 @@ func (r *RegularStageReconciler) createAutoPromotion(
 	if span.IsRecording() {
 		span.SetAttributes(telemetry.FreightKey.String(candidate.Name))
 		span.SetAttributes(telemetry.FreightDetailAttributes(candidate)...)
+		telemetry.LinkCreation(ctx, candidate, telemetry.LinkFreightCreated)
 	}
+	telemetry.SetTraceParentAnnotation(ctx, promotion)
 	if err = r.client.Create(ctx, promotion); err != nil {
 		return err
 	}

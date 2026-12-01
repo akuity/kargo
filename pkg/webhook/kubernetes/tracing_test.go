@@ -576,3 +576,59 @@ func TestAdmissionTracingHandler_generateName(t *testing.T) {
 		require.NotEqual(t, "", a.Value.String(), a.Key)
 	}
 }
+
+func TestAdmissionTracingHandler_creationLink(t *testing.T) {
+	meta := metav1.ObjectMeta{Namespace: "smoke", Name: "x"}
+	testCases := []struct {
+		kind string
+		obj  metav1.Object
+		// link is the expected kargo.link, or "" for none.
+		link string
+	}{
+		{kind: "Freight", obj: &kargoapi.Freight{ObjectMeta: meta}, link: telemetry.LinkFreightCreated},
+		{kind: "Promotion", obj: &kargoapi.Promotion{ObjectMeta: meta}, link: telemetry.LinkPromotionCreated},
+		{
+			kind: "PromotionRequest",
+			obj:  &kargoapi.PromotionRequest{ObjectMeta: meta},
+			link: telemetry.LinkPromotionRequestCreated,
+		},
+		// Only the kinds whose creation is recorded are linked.
+		{kind: "Stage", obj: &kargoapi.Stage{ObjectMeta: meta}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.kind, func(t *testing.T) {
+			// Not parallel: installs a global tracer provider.
+			ended := telemetrytest.RecordSpans(t)
+			// The object was created in a traced span.
+			createCtx, create := otel.Tracer("test").Start(t.Context(), "Create")
+			telemetry.SetTraceParentAnnotation(createCtx, testCase.obj)
+			create.End()
+			raw, err := json.Marshal(testCase.obj)
+			require.NoError(t, err)
+			allow := &admission.Webhook{
+				Handler: admission.HandlerFunc(func(context.Context, admission.Request) admission.Response {
+					return admission.Allowed("")
+				}),
+			}
+			serveReview(t, newTestHandler("/validate", allow), admissionv1.AdmissionReview{
+				Request: &admissionv1.AdmissionRequest{
+					UID:       "1",
+					Kind:      metav1.GroupVersionKind{Group: "kargo.akuity.io", Version: "v1alpha1", Kind: testCase.kind},
+					Namespace: "smoke",
+					Name:      "x",
+					Operation: admissionv1.Update,
+					Object:    runtime.RawExtension{Raw: raw},
+				},
+			})
+
+			links := telemetrytest.EndedSpan(t, ended(), "Validate "+testCase.kind).Links()
+			if testCase.link == "" {
+				require.Empty(t, links)
+				return
+			}
+			require.Len(t, links, 1)
+			require.Equal(t, create.SpanContext().SpanID(), links[0].SpanContext.SpanID())
+			require.Contains(t, links[0].Attributes, telemetry.LinkKey.String(testCase.link))
+		})
+	}
+}

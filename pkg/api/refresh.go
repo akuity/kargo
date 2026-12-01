@@ -7,6 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
@@ -21,7 +22,8 @@ var tracer = otel.Tracer("github.com/akuity/kargo/pkg/api")
 // the annotation value is the timestamp of the request, but in the future
 // may include additional metadata/context necessary for the request.
 //
-// Each call records a "Refresh <Kind>" span.
+// Each call records a "Refresh <Kind>" span, and its trace context under
+// kargoapi.AnnotationKeyRefreshTraceParent for the reconcile to link to.
 func RefreshObject(ctx context.Context, c client.Client, obj client.Object) error {
 	name := "Refresh"
 	if telemetry.CategoryEnabled(telemetry.CategoryRefresh) {
@@ -33,13 +35,14 @@ func RefreshObject(ctx context.Context, c client.Client, obj client.Object) erro
 	if span.IsRecording() {
 		span.SetAttributes(telemetry.ObjectAttributes(obj)...)
 	}
-	err := patchAnnotation(
-		ctx,
-		c,
-		obj,
-		kargoapi.AnnotationKeyRefresh,
-		time.Now().Format(time.RFC3339Nano),
-	)
+	token := time.Now().Format(time.RFC3339Nano)
+	kvs := map[string]*string{kargoapi.AnnotationKeyRefresh: ptr.To(token)}
+	// When the span isn't sampled, only the refresh annotation is set. A stale
+	// trace context is bound to an earlier token, so it is never linked to.
+	if tp := telemetry.RefreshTraceParent(ctx, token); tp != "" {
+		kvs[kargoapi.AnnotationKeyRefreshTraceParent] = ptr.To(tp)
+	}
+	err := patchAnnotations(ctx, c, obj, kvs)
 	// Callers report NotFound as a 404.
 	if !apierrors.IsNotFound(err) {
 		telemetry.RecordErrorCtx(ctx, span, err)

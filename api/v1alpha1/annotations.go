@@ -131,4 +131,14 @@ const (
 	// AnnotationKeyReplicatedAt is set on replicated resources to record the
 	// UTC timestamp of the most recent replication.
 	AnnotationKeyReplicatedAt = "kargo.akuity.io/replicated-at"
+
+	// AnnotationKeyTraceParent holds the W3C traceparent of the span that
+	// created a Freight, Promotion or PromotionRequest, for later spans to link
+	// to.
+	AnnotationKeyTraceParent = "kargo.akuity.io/traceparent"
+
+	// AnnotationKeyRefreshTraceParent holds "<traceparent>;refresh=<token>",
+	// set with AnnotationKeyRefresh, for the reconcile handling that refresh to
+	// link to. A value bound to another token is ignored.
+	AnnotationKeyRefreshTraceParent = "kargo.akuity.io/refresh-traceparent"
 )
