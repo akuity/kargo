@@ -492,6 +492,36 @@ func TestNewAPIClient(t *testing.T) {
 	require.ErrorContains(t, err, "invalid API server address")
 }
 
+func TestNewFromAPIClient(t *testing.T) {
+	t.Parallel()
+	var last lastRequest
+	server := newServer(t, serverFixtures{targets: map[string][]kargoapi.Target{
+		"demo": {{ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "us-east"}}},
+	}}, &last)
+	cp := newControlPlane(t, http.StatusOK)
+
+	api, err := NewAPIClient(t.Context(), validConfig(server.URL), cp.config())
+	require.NoError(t, err)
+	c := NewFromAPIClient(api)
+
+	// A request the Client wraps and one it does not share one identity
+	// check and one token.
+	listed, err := c.ListTargets(t.Context(), "demo")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "Bearer minted-1", last.auth)
+
+	_, resp, err := api.CoreAPI.GetTarget(t.Context(), "demo", "us-east").Execute()
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, "Bearer minted-1", last.auth)
+
+	require.Equal(t, []string{
+		"/apis/authentication.k8s.io/v1/selfsubjectreviews",
+		"/api/v1/namespaces/kargo/serviceaccounts/shard-eu/token",
+	}, cp.requests())
+}
+
 func TestResponseError(t *testing.T) {
 	t.Parallel()
 	var last lastRequest

@@ -91,13 +91,22 @@ func New(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, 
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api}, nil
+	return NewFromAPIClient(api), nil
+}
+
+// NewFromAPIClient returns a Client that makes its requests through api, a
+// generated client NewAPIClient returned. A component that makes requests
+// Client does not offer as well as those it does uses one generated client
+// for both, and so checks its identity and mints its tokens once.
+func NewFromAPIClient(api *kargogen.APIClient) *Client {
+	return &Client{api: api}
 }
 
 // NewAPIClient returns the generated API client, configured for the API
 // server the config locates and authenticated the way Client is, for a
 // component that makes requests Client does not offer. Wrap a request's
-// error with ResponseError to read what the API server said.
+// error with ResponseError to read what the API server said, and pass the
+// client to NewFromAPIClient for the requests Client does offer.
 //
 // The client acts as the ServiceAccount that restCfg, the component's
 // Kubernetes configuration for the control plane, authenticates as. It asks
