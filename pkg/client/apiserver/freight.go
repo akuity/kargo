@@ -11,6 +11,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
+	kargoexp "github.com/akuity/kargo/pkg/experimental/client/generated"
 )
 
 var _ freightclient.FreightClient = (*Client)(nil)
@@ -48,7 +49,7 @@ func (c *Client) getFreightReq(
 	nameOnly bool,
 	aliasOnly bool,
 ) (*kargoapi.Freight, error) {
-	model, resp, err := c.api.CoreAPI.GetFreight(ctx, project, name).
+	model, resp, err := c.exApi.CoreAPI.GetFreight(ctx, project, name).
 		NameOnly(nameOnly).
 		AliasOnly(aliasOnly).
 		Execute()
@@ -63,13 +64,7 @@ func (c *Client) getFreightReq(
 			"error getting Freight %q in Project %q: %w", name, project, ResponseError(err, resp),
 		)
 	}
-	freight := &kargoapi.Freight{}
-	if err = convert(model, freight); err != nil {
-		return nil, fmt.Errorf(
-			"error decoding Freight %q in Project %q: %w", name, project, err,
-		)
-	}
-	return freight, nil
+	return model, nil
 }
 
 // CreateFreight creates, through the API server, the given Freight in the
@@ -83,11 +78,7 @@ func (c *Client) CreateFreight(
 	metadata map[string]apiextensionsv1.JSON,
 ) (*kargoapi.Freight, bool, error) {
 	project := freight.Namespace
-	genFreight := &kargogen.Freight{}
-	if err := convert(freight, genFreight); err != nil {
-		return nil, false, fmt.Errorf("error encoding Freight for Project %q: %w", project, err)
-	}
-	body := kargogen.CreateFreightRequest{Freight: genFreight}
+	body := kargoexp.CreateFreightRequest{Freight: freight}
 	if len(metadata) > 0 {
 		md := map[string]any{}
 		if err := convert(metadata, &md); err != nil {
@@ -95,7 +86,7 @@ func (c *Client) CreateFreight(
 		}
 		body.Metadata = md
 	}
-	model, resp, err := c.api.CoreAPI.CreateFreight(ctx, project).Body(body).Execute()
+	model, resp, err := c.exApi.CoreAPI.CreateFreight(ctx, project).Body(body).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -104,14 +95,10 @@ func (c *Client) CreateFreight(
 			"error creating Freight in Project %q: %w", project, ResponseError(err, resp),
 		)
 	}
-	created := &kargoapi.Freight{}
-	if err = convert(model, created); err != nil {
-		return nil, false, fmt.Errorf("error decoding created Freight in Project %q: %w", project, err)
-	}
 	// The API server answers 201 for a genuinely new piece of Freight and 200 when
 	// it already existed.
 	isNew := resp != nil && resp.StatusCode == http.StatusCreated
-	return created, isNew, nil
+	return model, isNew, nil
 }
 
 // PatchFreightAlias sets, through the API server, the alias of the named

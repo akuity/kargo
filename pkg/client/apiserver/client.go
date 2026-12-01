@@ -46,6 +46,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
+	kargoexp "github.com/akuity/kargo/pkg/experimental/client/generated"
 )
 
 // ClientConfig locates the API server.
@@ -80,6 +81,7 @@ func ClientConfigFromEnv() ClientConfig {
 // Kargo API server, using the generated client that the CLI uses too.
 type Client struct {
 	api *kargogen.APIClient
+	exApi *kargoexp.APIClient
 }
 
 // New returns a Client for the API server the config locates, acting as the
@@ -91,7 +93,69 @@ func New(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, 
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api}, nil
+	exApi, err := NewExpermentalAPIClient(ctx, cfg, restCfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{api: api, exApi: exApi}, nil
+}
+
+func NewExpermentalAPIClient(
+	ctx context.Context,
+	cfg ClientConfig,
+	restCfg *rest.Config,
+) (*kargoexp.APIClient, error) {
+	parsed, err := url.Parse(cfg.Address)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("invalid API server address %q", cfg.Address)
+	}
+	if cfg.Timeout < 0 {
+		return nil, fmt.Errorf("invalid API server timeout %s", cfg.Timeout)
+	}
+	if cfg.TokenLifetime < minTokenLifetime {
+		return nil, fmt.Errorf(
+			"invalid API server token lifetime %s: Kubernetes requires at least %s",
+			cfg.TokenLifetime, minTokenLifetime,
+		)
+	}
+	base := cleanhttp.DefaultPooledTransport()
+	if cfg.CACertPath != "" {
+		pem, readErr := os.ReadFile(cfg.CACertPath)
+		if readErr != nil {
+			return nil, fmt.Errorf("error reading API server CA certificate: %w", readErr)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf(
+				"no certificates found in API server CA certificate file %q", cfg.CACertPath,
+			)
+		}
+		base.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	}
+	kube, err := kubernetes.NewForConfig(restCfg)
+	if err != nil {
+		return nil, fmt.Errorf("error configuring access to the control plane: %w", err)
+	}
+	namespace, name, err := identity(ctx, kube, cfg.Timeout)
+	if err != nil {
+		return nil, err
+	}
+	source := newTokenSource(
+		kube.CoreV1().ServiceAccounts(namespace),
+		name,
+		cfg.TokenLifetime,
+		cfg.Timeout,
+	)
+	rt := &tokenTransport{
+		base:   &oauth2.Transport{Source: source, Base: base},
+		source: source,
+	}
+	genCfg := kargoexp.NewConfiguration()
+	genCfg.Servers = kargoexp.ServerConfigurations{
+		{URL: strings.TrimSuffix(cfg.Address, "/")},
+	}
+	genCfg.HTTPClient = &http.Client{Transport: rt, Timeout: cfg.Timeout}
+	return kargoexp.NewAPIClient(genCfg), nil
 }
 
 // NewAPIClient returns the generated API client, configured for the API
