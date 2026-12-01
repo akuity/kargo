@@ -15,6 +15,7 @@ import { lastPromotionColumn } from './columns/last-promotion-column';
 import { phaseColumn } from './columns/phase-column';
 import { stageColumn } from './columns/stage-column';
 import { versionColumn } from './columns/version-column';
+import { warehouseColumn } from './columns/warehouse-column';
 
 type PipelineListViewProps = {
   stages: Stage[];
@@ -32,6 +33,15 @@ export const PipelineListView = (props: PipelineListViewProps) => {
     props.project,
     undefined,
     freightTimelineControllerContext?.preferredFilter?.warehouses || []
+  );
+
+  // live from the watch above, so a Warehouse's refresh item follows its
+  // discovery. A Map rather than an object: looked up on an object, a
+  // Warehouse named after one of its members, such as `constructor`, would
+  // find that member rather than nothing.
+  const warehouseByName = useMemo(
+    () => new Map(props.warehouses.map((warehouse) => [warehouse.metadata?.name || '', warehouse])),
+    [props.warehouses]
   );
 
   const filteredStages = useMemo(() => {
@@ -57,6 +67,19 @@ export const PipelineListView = (props: PipelineListViewProps) => {
     props.stages
   ]);
 
+  const columns = [
+    stageColumn(),
+    warehouseColumn(warehouseByName),
+    phaseColumn(),
+    healthColumn(),
+    versionColumn(),
+    lastPromotionColumn(),
+    actionColumn({
+      onPromote: (stage) => actionContext?.actPromote(IAction.PROMOTE, stage),
+      warehouseByName
+    })
+  ];
+
   return (
     <Card className={classNames(props.className, 'm-2')} size='small'>
       <Table
@@ -73,16 +96,7 @@ export const PipelineListView = (props: PipelineListViewProps) => {
             />
           )
         }}
-        columns={[
-          stageColumn(),
-          phaseColumn(),
-          healthColumn(),
-          versionColumn(),
-          lastPromotionColumn(),
-          actionColumn({
-            onPromote: (stage) => actionContext?.actPromote(IAction.PROMOTE, stage)
-          })
-        ]}
+        columns={columns}
       />
     </Card>
   );
