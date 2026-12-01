@@ -28,7 +28,6 @@ import { AutoPromotionStatusIcon } from '../promotion/auto-promotion-status-icon
 import { DropOverlay } from '../promotion/drag-and-drop/drop-overlay';
 import { isPromotionWindowClosed } from '../promotion/promotion-window';
 
-import { AnalysisRunLogsLink } from './analysis-run-logs-link';
 import style from './node-size-source-of-truth.module.less';
 import { useGetPromotionDropdownItems } from './promotion/use-get-promotion-dropdown-items';
 import { StageFreight } from './stage-freight';
@@ -40,10 +39,8 @@ import {
   useStageAccentColor
 } from './stage-meta-utils';
 import { StageNodeHealth } from './stage-node-health';
-import { StageNodePhase } from './stage-node-phase';
-import { StageNodeWaiting } from './stage-node-waiting';
+import { StageNodeStatus } from './stage-node-status';
 import styles from './stage-node.module.less';
-import { useStageWaiting } from './use-stage-waiting';
 
 export const StageNode = (props: { stage: Stage }) => {
   const stageName = props.stage?.metadata?.name || '';
@@ -118,14 +115,9 @@ export const StageNode = (props: { stage: Stage }) => {
 
   const currentPromotion = useCurrentPromotionRef(props.stage);
 
-  // What, if anything, has stopped this Stage's promotion and is waiting on a
-  // person to deal with it.
-  const waiting = useStageWaiting(props.stage);
-
   // A dead controller leaves the promotion it was running recorded on the
-  // Stage, so the Stage looks mid-promotion -- or parked on a step -- for good.
-  // Status reports it as Failed, and neither the glow nor a waiting label
-  // should say otherwise.
+  // Stage, so the Stage looks mid-promotion for good. Status reports it as
+  // Failed, and the glow should not say otherwise.
   const { isControllerDead } = useStageControllerStatus(props.stage);
 
   const isPromoting = Boolean(currentPromotion) && !isControllerDead;
@@ -248,30 +240,7 @@ export const StageNode = (props: { stage: Stage }) => {
           <div className={styles.statusGrid}>
             <div className={styles.statusCell}>
               <div className={styles.statusLabel}>Status</div>
-
-              {/* A promotion stopped on a step says so here rather than in a
-                  tag below: "Promoting" is true but useless once something is
-                  waiting on a person, and what they need is which thing, with
-                  the way to go and deal with it.
-
-                  The analysis run is how a Stage verifies and the phase is
-                  what reports the verifying, so its logs belong here too,
-                  rather than off with the other links. */}
-              {/* the gaps are the stylesheet's: a numeric `gap` here would be
-                  written inline and take the rows with it */}
-              <Flex align='center' wrap className={classNames(styles.statusLine, 'min-w-0')}>
-                {waiting && !isControllerDead ? (
-                  <StageNodeWaiting waiting={waiting} />
-                ) : (
-                  <>
-                    <StageNodePhase stage={props.stage} />
-
-                    {dictionaryContext?.hasAnalysisRunLogsUrlTemplate && (
-                      <AnalysisRunLogsLink stage={props.stage} />
-                    )}
-                  </>
-                )}
-              </Flex>
+              <StageNodeStatus stage={props.stage} />
             </div>
 
             <div className={styles.statusCell}>

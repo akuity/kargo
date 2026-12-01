@@ -1,24 +1,13 @@
-import { Flex } from 'antd';
 import { ColumnType } from 'antd/es/table';
 
-import { HealthStatusIcon } from '@ui/features/common/health-status/health-status-icon';
+import { isStageControlFlow } from '@ui/features/project/pipelines/nodes/stage-meta-utils';
+import { StageNodeHealth } from '@ui/features/project/pipelines/nodes/stage-node-health';
 import { Stage } from '@ui/gen/api/v2/models';
 
+// The Stage's health as its node in the graph states it. A control flow
+// Stage's node states none, so neither does its row.
 export const healthColumn = (): ColumnType<Stage> => ({
   title: 'Health',
   width: '10%',
-  render: (_, stage) => {
-    const stageHealth = stage?.status?.health;
-
-    if (stageHealth?.status) {
-      return (
-        <Flex gap={4} align='center'>
-          {stageHealth?.status}
-          <HealthStatusIcon noTooltip health={stageHealth} />
-        </Flex>
-      );
-    }
-
-    return '-';
-  }
+  render: (_, stage) => (isStageControlFlow(stage) ? '-' : <StageNodeHealth stage={stage} />)
 });
