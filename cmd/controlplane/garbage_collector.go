@@ -14,7 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/storage"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/garbage"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
@@ -26,6 +27,7 @@ import (
 )
 
 type garbageCollectorOptions struct {
+	Database   database.Config
 	KubeConfig string
 	QPS        float32
 	Burst      int
@@ -70,6 +72,7 @@ func newGarbageCollectorCommand() *cobra.Command {
 }
 
 func (o *garbageCollectorOptions) complete() {
+	o.Database = database.ConfigFromEnv()
 	o.KubeConfig = os.GetEnv("KUBECONFIG", "")
 	o.QPS = types.MustParseFloat32(os.GetEnv("KUBE_API_QPS", "50.0"))
 	o.Burst = types.MustParseInt(os.GetEnv("KUBE_API_BURST", "300"))
@@ -97,8 +100,20 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 		return fmt.Errorf("error setting up controller manager: %w", err)
 	}
 
+	var db *database.Queries
+	if o.Database.Configured() {
+		pool, poolErr := database.Open(ctx, o.Database, "kargo-webhooks")
+		if poolErr != nil {
+			return poolErr
+		}
+		defer pool.Close()
+		db = database.New(pool)
+	} else {
+		return fmt.Errorf("no database is configured")
+	}
+
 	// TODO: add DB access here
-	storageClient := storage.NewStorageClient(mgr.GetClient(), nil, nil)
+	storageClient := dbstorage.NewStorageClient(mgr.GetClient(), nil, db, nil)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -157,14 +172,14 @@ func (o *garbageCollectorOptions) setupManager(ctx context.Context) (manager.Man
 	}
 
 	// Index Freight by Warehouse
-	if err = mgr.GetFieldIndexer().IndexField(
-		ctx,
-		&kargoapi.Freight{},
-		indexer.FreightByWarehouseField,
-		indexer.FreightByWarehouse,
-	); err != nil {
-		return nil, fmt.Errorf("error indexing Freight by Warehouse: %w", err)
-	}
+	// if err = mgr.GetFieldIndexer().IndexField(
+	// 	ctx,
+	// 	&kargoapi.Freight{},
+	// 	indexer.FreightByWarehouseField,
+	// 	indexer.FreightByWarehouse,
+	// ); err != nil {
+	// 	return nil, fmt.Errorf("error indexing Freight by Warehouse: %w", err)
+	// }
 
 	// Index Stages by Freight
 	if err = mgr.GetFieldIndexer().IndexField(

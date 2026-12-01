@@ -106,6 +106,34 @@ func (q *Queries) AddFreightVerifiedStage(ctx context.Context, arg AddFreightVer
 	return result.RowsAffected(), nil
 }
 
+const clearFreightStage = `-- name: ClearFreightStage :exec
+WITH current_stages AS (
+    DELETE FROM freight_current_stages
+    WHERE freight_current_stages.project_name = $1
+        AND freight_current_stages.stage_name = $2
+), verified_stages AS (
+    DELETE FROM freight_verified_stages
+    WHERE freight_verified_stages.project_name = $1
+        AND freight_verified_stages.stage_name = $2
+)
+DELETE FROM freight_approved_stages
+WHERE freight_approved_stages.project_name = $1
+    AND freight_approved_stages.stage_name = $2
+`
+
+type ClearFreightStageParams struct {
+	ProjectName string
+	StageName   string
+}
+
+// Removes every record of a Stage from the Project's Freight: which of it is
+// in the Stage, verified in it, or approved for it. A data-modifying CTE
+// always runs, so all three are removed in the one statement.
+func (q *Queries) ClearFreightStage(ctx context.Context, arg ClearFreightStageParams) error {
+	_, err := q.db.Exec(ctx, clearFreightStage, arg.ProjectName, arg.StageName)
+	return err
+}
+
 const createFreight = `-- name: CreateFreight :one
 
 INSERT INTO freight (
@@ -115,7 +143,8 @@ INSERT INTO freight (
     origin_kind,
     origin_name,
     artifacts_data,
-    discovered_at
+    discovered_at,
+    metadata
 )
 VALUES (
     $1::text,
@@ -124,7 +153,8 @@ VALUES (
     $4::text,
     $5::text,
     $6::text,
-    $7::timestamptz
+    $7::timestamptz,
+    $8::jsonb
 )
 RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata
 `
@@ -137,6 +167,7 @@ type CreateFreightParams struct {
 	OriginName    string
 	ArtifactsData string
 	DiscoveredAt  time.Time
+	Metadata      []byte
 }
 
 // Freight is addressed by Project name and Freight name everywhere, in the
@@ -150,6 +181,7 @@ func (q *Queries) CreateFreight(ctx context.Context, arg CreateFreightParams) (F
 		arg.OriginName,
 		arg.ArtifactsData,
 		arg.DiscoveredAt,
+		arg.Metadata,
 	)
 	var i FreightRow
 	err := row.Scan(
@@ -240,6 +272,24 @@ func (q *Queries) GetFreightByAlias(ctx context.Context, arg GetFreightByAliasPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Metadata,
+	)
+	return i, err
+}
+
+const getProject = `-- name: GetProject :one
+SELECT id, name, created_at, synced_at FROM projects WHERE name = $1
+`
+
+// The mirrored Project of the given name, for writers that check it exists
+// before writing Freight to it.
+func (q *Queries) GetProject(ctx context.Context, name string) (ProjectRow, error) {
+	row := q.db.QueryRow(ctx, getProject, name)
+	var i ProjectRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.SyncedAt,
 	)
 	return i, err
 }
@@ -579,6 +629,50 @@ ORDER BY name
 
 func (q *Queries) ListProjectFreight(ctx context.Context, projectName string) ([]FreightRow, error) {
 	rows, err := q.db.Query(ctx, listProjectFreight, projectName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FreightRow
+	for rows.Next() {
+		var i FreightRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectName,
+			&i.Name,
+			&i.Alias,
+			&i.OriginKind,
+			&i.OriginName,
+			&i.ArtifactsData,
+			&i.DiscoveredAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Metadata,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectFreightNext = `-- name: ListProjectFreightNext :many
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
+WHERE project_name = $1
+    AND updated_at > $2
+ORDER BY name
+`
+
+type ListProjectFreightNextParams struct {
+	ProjectName   string
+	ContinueToken time.Time
+}
+
+func (q *Queries) ListProjectFreightNext(ctx context.Context, arg ListProjectFreightNextParams) ([]FreightRow, error) {
+	rows, err := q.db.Query(ctx, listProjectFreightNext, arg.ProjectName, arg.ContinueToken)
 	if err != nil {
 		return nil, err
 	}

@@ -1587,8 +1587,9 @@ webhooksServer:
     #   -----END CERTIFICATE-----
 
 ## @section Database
-## Kargo's API server and management controller use a PostgreSQL database:
-## Targets live in it and Project identities are mirrored into it. These
+## Kargo's API server, management controller, Kubernetes webhooks server, and
+## garbage collector use a PostgreSQL database: Targets live in it and Project
+## identities are mirrored into it. These
 ## settings provide that database, either the minimal PostgreSQL bundled with
 ## the chart or a reference to an external one, and point the components that
 ## use it at whichever is configured.

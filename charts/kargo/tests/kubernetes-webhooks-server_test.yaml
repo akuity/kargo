@@ -122,6 +122,49 @@ tests:
       - hasDocuments:
           count: 0
 
+  - it: points at the bundled PostgreSQL by default
+    template: templates/kubernetes-webhooks-server/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_HOST
+            value: kargo-postgres.NAMESPACE.svc
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: kargo-postgres
+                key: password
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_URL
+          any: true
+
+  - it: reads an external database connection string from its Secret
+    template: templates/kubernetes-webhooks-server/deployment.yaml
+    set:
+      database.postgres.enabled: false
+      database.external.secretName: my-database
+      database.external.secretKey: url
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: my-database
+                key: url
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_HOST
+          any: true
+
   - it: declares only the webhooks port by default
     template: templates/kubernetes-webhooks-server/deployment.yaml
     asserts:

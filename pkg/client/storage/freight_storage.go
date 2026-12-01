@@ -698,3 +698,25 @@ func (storage *Client) listFreightsByCurrentStage(
 	}
 	return freightList.Items, nil
 }
+
+func (storage *Client) ListFreightForWatchSeed(
+	ctx context.Context,
+	project string,
+) ([]kargoapi.Freight, string, error) {
+	objectList := &kargoapi.FreightList{}
+
+	err := storage.client.List(ctx, objectList, client.InNamespace(project))
+	if err != nil {
+		return nil, "", err
+	}
+	items := objectList.Items
+	resourceVersion := normalizeListResourceVersion(objectList.GetResourceVersion())
+	return items, resourceVersion, nil
+}
+
+func normalizeListResourceVersion(rv string) string {
+	if rv == "0" {
+		return ""
+	}
+	return rv
+}

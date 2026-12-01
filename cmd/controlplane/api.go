@@ -169,8 +169,6 @@ func (o *apiOptions) run(ctx context.Context) error {
 	internalEvents := reconcilernats.NewPublisher(natsConn, "api")
 	defer internalEvents.Shutdown()
 
-	// The database holds Targets. It is optional: without it, the endpoints
-	// that serve them respond 501.
 	var db *database.Queries
 	if o.Database.Configured() {
 		pool, poolErr := database.Open(ctx, o.Database, "kargo-api")
@@ -180,7 +178,7 @@ func (o *apiOptions) run(ctx context.Context) error {
 		defer pool.Close()
 		db = database.New(pool)
 	} else {
-		o.Logger.Info("no database is configured; Targets are unavailable")
+		return fmt.Errorf("no database is configured")
 	}
 
 	srv := server.NewServer(

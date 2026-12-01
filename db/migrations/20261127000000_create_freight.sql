@@ -1,15 +1,14 @@
 -- +goose Up
 
 -- Freight is authored in the database rather than mirrored from Kubernetes,
--- so it carries updated_at rather than synced_at. Like Targets and
--- PromotionRollouts, a piece of Freight belongs to the Project of that name;
--- no reference to the mirrored Project row is kept, and nothing here removes
--- a Project's Freight when the Project is deleted.
+-- so it carries updated_at rather than synced_at. A piece of Freight
+-- references the mirrored row of its Project, so it can only be written to
+-- a Project that exists, and deleting the Project deletes its Freight.
 --
 -- The name is derived from the Freight's contents, so it is unique within
 -- the Project, and fixed, like the origin and the artifacts, for the row's
--- lifetime. The alias is a second, human-friendly name, unique within the
--- Project too, and may change.
+-- lifetime. The alias is a second, human-friendly name, unique across all
+-- Projects, and may change.
 CREATE TABLE freight (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_name TEXT NOT NULL,
@@ -32,9 +31,15 @@ CREATE TABLE freight (
     -- Stages the Freight is in, verified in or approved for is recorded in
     -- the tables below.
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata) = 'object'),
+    CONSTRAINT freight_project_name_fkey
+        FOREIGN KEY (project_name) REFERENCES projects (name) ON DELETE CASCADE,
+    -- Keep this declared before the alias key. Unique constraints are checked
+    -- in the order they were created, and the first violated is the one
+    -- reported, so a row clashing on both is reported as a clash on its name:
+    -- the Freight already exists.
     CONSTRAINT freight_project_name_name_key UNIQUE (project_name, name),
     -- NULLs are distinct, so any number of pieces of Freight may have none.
-    CONSTRAINT freight_project_name_alias_key UNIQUE (project_name, alias),
+    CONSTRAINT freight_alias_key UNIQUE (alias),
     -- A foreign key must reference a unique key. The id alone is one, so
     -- this one adds nothing but the target of the references below, which
     -- hold each Stage record to its Freight's Project.

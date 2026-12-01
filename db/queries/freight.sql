@@ -9,7 +9,8 @@ INSERT INTO freight (
     origin_kind,
     origin_name,
     artifacts_data,
-    discovered_at
+    discovered_at,
+    metadata
 )
 VALUES (
     sqlc.arg(project_name)::text,
@@ -18,9 +19,15 @@ VALUES (
     sqlc.arg(origin_kind)::text,
     sqlc.arg(origin_name)::text,
     sqlc.arg(artifacts_data)::text,
-    sqlc.arg(discovered_at)::timestamptz
+    sqlc.arg(discovered_at)::timestamptz,
+    sqlc.arg(metadata)::jsonb
 )
 RETURNING *;
+
+-- The mirrored Project of the given name, for writers that check it exists
+-- before writing Freight to it.
+-- name: GetProject :one
+SELECT * FROM projects WHERE name = sqlc.arg(name);
 
 -- name: GetFreight :one
 SELECT * FROM freight
@@ -41,6 +48,12 @@ ORDER BY name;
 -- name: ListProjectFreight :many
 SELECT * FROM freight
 WHERE project_name = sqlc.arg(project_name)
+ORDER BY name;
+
+-- name: ListProjectFreightNext :many
+SELECT * FROM freight
+WHERE project_name = sqlc.arg(project_name)
+    AND updated_at > sqlc.arg(continue_token)
 ORDER BY name;
 
 -- The Freight that originated from one Warehouse, or other origin, newest
@@ -173,3 +186,20 @@ FROM freight
 WHERE freight.project_name = sqlc.arg(project_name)
     AND freight.name = sqlc.arg(name)
 ON CONFLICT (freight_id, stage_name) DO NOTHING;
+
+-- Removes every record of a Stage from the Project's Freight: which of it is
+-- in the Stage, verified in it, or approved for it. A data-modifying CTE
+-- always runs, so all three are removed in the one statement.
+-- name: ClearFreightStage :exec
+WITH current_stages AS (
+    DELETE FROM freight_current_stages
+    WHERE freight_current_stages.project_name = sqlc.arg(project_name)
+        AND freight_current_stages.stage_name = sqlc.arg(stage_name)
+), verified_stages AS (
+    DELETE FROM freight_verified_stages
+    WHERE freight_verified_stages.project_name = sqlc.arg(project_name)
+        AND freight_verified_stages.stage_name = sqlc.arg(stage_name)
+)
+DELETE FROM freight_approved_stages
+WHERE freight_approved_stages.project_name = sqlc.arg(project_name)
+    AND freight_approved_stages.stage_name = sqlc.arg(stage_name);

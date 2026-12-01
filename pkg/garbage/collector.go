@@ -14,7 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/storage"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 )
 
 // CollectorConfig is configuration for the garbage collector.
@@ -63,7 +63,7 @@ type Collector interface {
 type collector struct {
 	cfg CollectorConfig
 
-	storageClient *storage.Client
+	storageClient *dbstorage.Client
 
 	// The following behaviors are overridable for testing purposes:
 	cleanProjectsFn func(
@@ -139,7 +139,7 @@ type collector struct {
 func NewCollector(
 	kubeClient client.Client,
 	cfg CollectorConfig,
-	storageClient *storage.Client,
+	storageClient *dbstorage.Client,
 ) Collector {
 	c := &collector{
 		cfg:           cfg,

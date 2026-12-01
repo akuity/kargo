@@ -25,6 +25,7 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 	"github.com/akuity/kargo/pkg/client/storage"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
@@ -61,8 +62,7 @@ type server struct {
 	// in which case nothing is published.
 	events *nats.Publisher
 
-	storageClient         *storage.Client
-	storageClientInternal *storage.Client
+	storageClient         *dbstorage.Client
 
 	freightClientFn func() freightclient.FreightClient
 
@@ -154,11 +154,6 @@ func NewServer(
 		events:  events,
 	}
 
-	s.storageClient = storage.NewStorageClient(kubeClient, sender, db)
-	// TODO: this is temporary measure to pass InternalClient to approve_freight
-	// Once switched to DB, all auth needs to be made explicit and this client will be deleted
-	s.storageClientInternal = storage.NewStorageClient(kubeClient.InternalClient(), sender, db)
-
 	s.getStageFn = api.GetStage
 	s.createPromotionFn = kubeClient.Create
 	s.findDownstreamStagesFn = s.findDownstreamStages
@@ -184,6 +179,12 @@ func NewServer(
 }
 
 func (s *server) Serve(ctx context.Context, l net.Listener) error {
+	nameGenerator, err := dbstorage.NewFreightNameGenerator()
+	if err != nil {
+		return err
+	}
+	s.storageClient = dbstorage.NewStorageClient(s.client, s.sender, s.db, nameGenerator)
+
 	logger := logging.LoggerFromContext(ctx)
 	mux := http.NewServeMux()
 

@@ -4,11 +4,13 @@ package database
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"github.com/akuity/kargo/pkg/database/databasetest"
@@ -25,6 +27,7 @@ func TestFreightIntegration(t *testing.T) {
 			OriginName:    "wh",
 			ArtifactsData: `{"images":[{"repoURL":"nginx","tag":"1.0"}]}`,
 			DiscoveredAt:  discovered,
+			Metadata:      []byte(`{}`),
 		}
 	}
 	alias := func(a string) *string { return &a }
@@ -38,13 +41,14 @@ func TestFreightIntegration(t *testing.T) {
 				ctx := context.Background()
 				params := newFreight("demo", "abc")
 				params.Alias = alias("happy-cat")
+				params.Metadata = []byte(`{"k":"v"}`)
 				created, err := queries.CreateFreight(ctx, params)
 				require.NoError(t, err)
 				require.NotEqual(t, uuid.Nil, created.ID)
 				require.Equal(t, "happy-cat", *created.Alias)
 				// The rendering is kept exactly as written.
 				require.Equal(t, params.ArtifactsData, created.ArtifactsData)
-				require.JSONEq(t, `{}`, string(created.Metadata))
+				require.JSONEq(t, `{"k":"v"}`, string(created.Metadata))
 				require.True(t, created.DiscoveredAt.Equal(discovered))
 				got, err := queries.GetFreight(ctx, GetFreightParams{ProjectName: "demo", Name: "abc"})
 				require.NoError(t, err)
@@ -60,7 +64,7 @@ func TestFreightIntegration(t *testing.T) {
 			},
 		},
 		{
-			name: "names and aliases are unique within a Project only",
+			name: "names are unique within a Project, aliases across all Projects",
 			run: func(t *testing.T, queries *Queries) {
 				ctx := context.Background()
 				first := newFreight("demo", "abc")
@@ -76,12 +80,48 @@ func TestFreightIntegration(t *testing.T) {
 				other := newFreight("other", "abc")
 				other.Alias = alias("happy-cat")
 				_, err = queries.CreateFreight(ctx, other)
+				databasetest.RequirePGError(t, err, "23505")
+				other.Alias = alias("sad-dog")
+				_, err = queries.CreateFreight(ctx, other)
 				require.NoError(t, err)
 				// Any number of pieces of Freight may have no alias.
 				_, err = queries.CreateFreight(ctx, newFreight("demo", "ghi"))
 				require.NoError(t, err)
 				_, err = queries.CreateFreight(ctx, newFreight("demo", "jkl"))
 				require.NoError(t, err)
+			},
+		},
+		{
+			name: "a clash on both name and alias is reported as a clash on the name",
+			run: func(t *testing.T, queries *Queries) {
+				ctx := context.Background()
+				params := newFreight("demo", "abc")
+				params.Alias = alias("happy-cat")
+				_, err := queries.CreateFreight(ctx, params)
+				require.NoError(t, err)
+				_, err = queries.CreateFreight(ctx, params)
+				var pgErr *pgconn.PgError
+				require.True(t, errors.As(err, &pgErr), err)
+				require.Equal(t, "freight_project_name_name_key", pgErr.ConstraintName)
+			},
+		},
+		{
+			name: "a piece of Freight belongs to a Project that exists",
+			run: func(t *testing.T, queries *Queries) {
+				ctx := context.Background()
+				_, err := queries.CreateFreight(ctx, newFreight("missing", "abc"))
+				databasetest.RequirePGError(t, err, "23503")
+				_, err = queries.CreateFreight(ctx, newFreight("demo", "abc"))
+				require.NoError(t, err)
+				project, err := queries.GetProject(ctx, "demo")
+				require.NoError(t, err)
+				require.Equal(t, "demo", project.Name)
+				_, err = queries.GetProject(ctx, "missing")
+				require.ErrorIs(t, err, pgx.ErrNoRows)
+				// Deleting the Project deletes its Freight.
+				require.NoError(t, queries.DeleteProjectByName(ctx, "demo"))
+				_, err = queries.GetFreight(ctx, GetFreightParams{ProjectName: "demo", Name: "abc"})
+				require.ErrorIs(t, err, pgx.ErrNoRows)
 			},
 		},
 		{
@@ -184,22 +224,22 @@ func TestFreightIntegration(t *testing.T) {
 				_, err := queries.CreateFreight(ctx, newFreight("demo", "abc"))
 				require.NoError(t, err)
 				_, err = queries.MergeFreightMetadata(ctx, MergeFreightMetadataParams{
-					ProjectName:    "demo",
-					Name:           "abc",
-					Metadata: []byte(`{"a":1,"b":{"x":true}}`),
+					ProjectName: "demo",
+					Name:        "abc",
+					Metadata:    []byte(`{"a":1,"b":{"x":true}}`),
 				})
 				require.NoError(t, err)
 				merged, err := queries.MergeFreightMetadata(ctx, MergeFreightMetadataParams{
-					ProjectName:    "demo",
-					Name:           "abc",
-					Metadata: []byte(`{"b":"y","c":null}`),
+					ProjectName: "demo",
+					Name:        "abc",
+					Metadata:    []byte(`{"b":"y","c":null}`),
 				})
 				require.NoError(t, err)
 				require.JSONEq(t, `{"a":1,"b":"y","c":null}`, string(merged.Metadata))
 				_, err = queries.MergeFreightMetadata(ctx, MergeFreightMetadataParams{
-					ProjectName:    "demo",
-					Name:           "abc",
-					Metadata: []byte(`[]`),
+					ProjectName: "demo",
+					Name:        "abc",
+					Metadata:    []byte(`[]`),
 				})
 				databasetest.RequirePGError(t, err, "23514")
 			},
@@ -398,7 +438,15 @@ func TestFreightIntegration(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			pool, _ := databasetest.IsolatedDatabase(t)
-			testCase.run(t, New(pool))
+			queries := New(pool)
+			for _, project := range []string{"demo", "other"} {
+				require.NoError(t, queries.UpsertProject(context.Background(), UpsertProjectParams{
+					ID:        project,
+					Name:      project,
+					CreatedAt: discovered,
+				}))
+			}
+			testCase.run(t, queries)
 		})
 	}
 }

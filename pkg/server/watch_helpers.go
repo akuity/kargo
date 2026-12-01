@@ -281,12 +281,13 @@ func (s *server) watchFreightEvents(
 	ctx context.Context,
 	project string,
 	resourceVersion string,
-) (storageEventsWatcher[*kargoapi.Freight, watch.Event], error) {
-	return s.watchK8sResources[*kargoapi.Freight](
-		ctx,
-		&kargoapi.FreightList{},
-		buildWatchListOptions(project, resourceVersion)...,
-	)
+) (storageEventsWatcher[*kargoapi.Freight, freightDBWatchEvent], error) {
+	return newStorageEventsWatcherFreightDB(
+		ctx, 
+		s.storageClient, 
+		project, 
+		resourceVersion, 
+		5*time.Second)
 }
 
 // TODO: review that when switching types to DB
