@@ -45,6 +45,7 @@ model_create_promotion_rollout_request.go
 model_create_repo_credentials_request.go
 model_create_resource_response.go
 model_create_resource_result.go
+model_create_target_request.go
 model_current_stage.go
 model_deep_link.go
 model_delete_resource_response.go
@@ -227,6 +228,7 @@ model_target_verificaiton_spec.go
 model_update_config_map_request.go
 model_update_generic_credentials_request.go
 model_update_repo_credentials_request.go
+model_update_target_request.go
 model_user_claims.go
 model_v1_affinity.go
 model_v1_app_armor_profile.go

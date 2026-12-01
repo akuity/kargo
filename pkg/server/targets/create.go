@@ -7,6 +7,9 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
+type createTargetRequest struct {
+	Target *kargoapi.Target `json:"target"`
+} // @name CreateTargetRequest
 
 // @id CreateTarget
 // @Summary Create a Target
@@ -20,11 +23,11 @@ import (
 // @Accept json
 // @Produce json
 // @Param project path string true "Project name"
-// @Param body body kargoapi.Target true "Target resource"
+// @Param body body createTargetRequest true "Target resource"
 // @Success 201 {object} kargoapi.Target "Target resource"
 // @Router /v1beta1/projects/{project}/targets [post]
 func (h *Handler) create(c *gin.Context) {
-	target, ok := bindTarget(c)
+	target, ok := bindTargetForCreate(c)
 	if !ok {
 		return
 	}

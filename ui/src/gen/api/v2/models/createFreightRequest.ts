@@ -5,8 +5,8 @@
  * REST API for Kargo
  * OpenAPI spec version: v1alpha1
  */
-import type { CreateFreightRequestMetadata } from './createFreightRequestMetadata';
 import type { Freight } from './freight';
+import type { FreightMetadata } from './freightMetadata';
 
 export interface CreateFreightRequest {
   /**
@@ -19,5 +19,5 @@ export interface CreateFreightRequest {
    * set only if absent (fill-if-missing), so re-creating an already-existing
    * piece of Freight never overwrites metadata already recorded for it.
    */
-  metadata?: CreateFreightRequestMetadata;
+  metadata?: FreightMetadata;
 }

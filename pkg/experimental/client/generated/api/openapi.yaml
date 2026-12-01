@@ -4283,8 +4283,7 @@ components:
     CreateFreightRequest:
       example:
         freight: "{}"
-        metadata:
-          key: "{}"
+        metadata: "{}"
       properties:
         freight:
           allOf:
@@ -4294,8 +4293,8 @@ components:
             the Project from the request path.
           type: object
         metadata:
-          additionalProperties:
-            type: object
+          allOf:
+          - $ref: "#/components/schemas/FreightMetadata"
           description: |-
             Metadata is optional status metadata to record on the Freight. Each key is
             set only if absent (fill-if-missing), so re-creating an already-existing
@@ -4534,6 +4533,10 @@ components:
           type: object
         error:
           type: string
+      type: object
+    FreightMetadata:
+      additionalProperties:
+        type: object
       type: object
     GetConfigResponse:
       example:
@@ -4881,12 +4884,11 @@ components:
       type: object
     PatchFreightMetadataRequest:
       example:
-        metadata:
-          key: "{}"
+        metadata: "{}"
       properties:
         metadata:
-          additionalProperties:
-            type: object
+          allOf:
+          - $ref: "#/components/schemas/FreightMetadata"
           description: |-
             Metadata is the status metadata to record on the Freight. Each key is
             upserted: an existing value under the same key is overwritten, and keys

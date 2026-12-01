@@ -10,7 +10,6 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
 	kargoexp "github.com/akuity/kargo/pkg/experimental/client/generated"
 )
 
@@ -79,12 +78,9 @@ func (c *Client) CreateFreight(
 ) (*kargoapi.Freight, bool, error) {
 	project := freight.Namespace
 	body := kargoexp.CreateFreightRequest{Freight: freight}
+
 	if len(metadata) > 0 {
-		md := map[string]any{}
-		if err := convert(metadata, &md); err != nil {
-			return nil, false, fmt.Errorf("error encoding Freight metadata for Project %q: %w", project, err)
-		}
-		body.Metadata = md
+		body.SetMetadata(metadata)
 	}
 	model, resp, err := c.exApi.CoreAPI.CreateFreight(ctx, project).Body(body).Execute()
 	if resp != nil {
@@ -110,7 +106,7 @@ func (c *Client) PatchFreightAlias(
 	freightNameOrAlias string,
 	newAlias string,
 ) error {
-	resp, err := c.api.CoreAPI.PatchFreightAlias(ctx, project, freightNameOrAlias).
+	resp, err := c.exApi.CoreAPI.PatchFreightAlias(ctx, project, freightNameOrAlias).
 		NewAlias(newAlias).
 		Execute()
 	if resp != nil {
@@ -134,13 +130,9 @@ func (c *Client) PatchFreightMetadata(
 	freightName string,
 	metadata map[string]apiextensionsv1.JSON,
 ) error {
-	md := map[string]any{}
-	if err := convert(metadata, &md); err != nil {
-		return fmt.Errorf("error encoding Freight metadata for Project %q: %w", project, err)
-	}
-	body := kargogen.PatchFreightMetadataRequest{}
-	body.Metadata = md
-	resp, err := c.api.CoreAPI.PatchFreightMetadata(ctx, project, freightName).
+	body := kargoexp.PatchFreightMetadataRequest{}
+	body.SetMetadata(metadata)
+	resp, err := c.exApi.CoreAPI.PatchFreightMetadata(ctx, project, freightName).
 		Body(body).
 		Execute()
 	if resp != nil {
@@ -163,7 +155,7 @@ func (c *Client) ListFreightFromOrigin(
 	origin kargoapi.FreightOrigin,
 	opts *freightclient.ListFreightFromOriginOptions,
 ) ([]kargoapi.Freight, error) {
-	req := c.api.CoreAPI.ListFreightFromOrigin(ctx, project, string(origin.Kind), origin.Name)
+	req := c.exApi.CoreAPI.ListFreightFromOrigin(ctx, project, string(origin.Kind), origin.Name)
 	if opts != nil {
 		if opts.ApprovedFor != "" {
 			req = req.ApprovedFor(opts.ApprovedFor)
@@ -191,13 +183,7 @@ func (c *Client) ListFreightFromOrigin(
 			origin, project, ResponseError(err, resp),
 		)
 	}
-	freight := &kargoapi.FreightList{}
-	if err = convert(list, freight); err != nil {
-		return nil, fmt.Errorf(
-			"error decoding Freight from Origin %v in Project %q: %w", origin, project, err,
-		)
-	}
-	return freight.Items, nil
+	return list.Items, nil
 }
 
 // MarkFreightsCurrentlyInStage records, through the API server, that the named
@@ -208,10 +194,10 @@ func (c *Client) MarkFreightsCurrentlyInStage(
 	project, stage string,
 	freights []string,
 ) error {
-	body := kargogen.MarkFreightsCurrentlyInStageRequest{
+	body := kargoexp.MarkFreightsCurrentlyInStageRequest{
 		FreightNames: freights,
 	}
-	resp, err := c.api.CoreAPI.
+	resp, err := c.exApi.CoreAPI.
 		MarkFreightsCurrentlyInStage(
 			ctx,
 			project,
@@ -240,14 +226,14 @@ func (c *Client) MarkFreightsVerifiedInStage(
 	freights []string,
 	verifiedAt time.Time,
 ) error {
-	body := kargogen.MarkFreightsVerifiedInStageRequest{
+	body := kargoexp.MarkFreightsVerifiedInStageRequest{
 		FreightNames: freights,
 	}
 	if !verifiedAt.IsZero() {
 		at := verifiedAt.UTC().Format(time.RFC3339)
 		body.VerifiedAt = &at
 	}
-	resp, err := c.api.CoreAPI.
+	resp, err := c.exApi.CoreAPI.
 		MarkFreightsVerifiedInStage(ctx, project, stage).
 		Body(body).
 		Execute()
@@ -267,7 +253,7 @@ func (c *Client) ClearStageFreights(
 	ctx context.Context,
 	project, stage string,
 ) error {
-	resp, err := c.api.CoreAPI.
+	resp, err := c.exApi.CoreAPI.
 		ClearStageFreights(ctx, project, stage).
 		Execute()
 	if resp != nil {

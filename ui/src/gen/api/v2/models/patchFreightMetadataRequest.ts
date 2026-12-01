@@ -5,7 +5,7 @@
  * REST API for Kargo
  * OpenAPI spec version: v1alpha1
  */
-import type { PatchFreightMetadataRequestMetadata } from './patchFreightMetadataRequestMetadata';
+import type { FreightMetadata } from './freightMetadata';
 
 export interface PatchFreightMetadataRequest {
   /**
@@ -13,5 +13,5 @@ export interface PatchFreightMetadataRequest {
    * upserted: an existing value under the same key is overwritten, and keys
    * not named in the request are left as they are.
    */
-  metadata?: PatchFreightMetadataRequestMetadata;
+  metadata?: FreightMetadata;
 }

@@ -2745,7 +2745,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Target"
+              $ref: "#/components/schemas/CreateTargetRequest"
         description: Target resource
         required: true
       responses:
@@ -2841,7 +2841,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Target"
+              $ref: "#/components/schemas/UpdateTargetRequest"
         description: Target resource
         required: true
       responses:
@@ -4283,8 +4283,7 @@ components:
     CreateFreightRequest:
       example:
         freight: "{}"
-        metadata:
-          key: "{}"
+        metadata: "{}"
       properties:
         freight:
           allOf:
@@ -4294,8 +4293,8 @@ components:
             the Project from the request path.
           type: object
         metadata:
-          additionalProperties:
-            type: object
+          allOf:
+          - $ref: "#/components/schemas/FreightMetadata"
           description: |-
             Metadata is optional status metadata to record on the Freight. Each key is
             set only if absent (fill-if-missing), so re-creating an already-existing
@@ -4452,6 +4451,61 @@ components:
         error:
           type: string
       type: object
+    CreateTargetRequest:
+      example:
+        target:
+          metadata:
+            annotations:
+              key: annotations
+            creationTimestamp: creationTimestamp
+            deletionGracePeriodSeconds: 0
+            deletionTimestamp: deletionTimestamp
+            finalizers:
+            - finalizers
+            - finalizers
+            generateName: generateName
+            generation: 6
+            labels:
+              key: labels
+            managedFields:
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            name: name
+            namespace: namespace
+            ownerReferences:
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            resourceVersion: resourceVersion
+            selfLink: selfLink
+            uid: uid
+          spec: "{}"
+          status: "{}"
+      properties:
+        target:
+          $ref: "#/components/schemas/Target"
+      type: object
     DeleteResourceResponse:
       example:
         results:
@@ -4479,6 +4533,10 @@ components:
           type: object
         error:
           type: string
+      type: object
+    FreightMetadata:
+      additionalProperties:
+        type: object
       type: object
     GetConfigResponse:
       example:
@@ -4826,12 +4884,11 @@ components:
       type: object
     PatchFreightMetadataRequest:
       example:
-        metadata:
-          key: "{}"
+        metadata: "{}"
       properties:
         metadata:
-          additionalProperties:
-            type: object
+          allOf:
+          - $ref: "#/components/schemas/FreightMetadata"
           description: |-
             Metadata is the status metadata to record on the Freight. Each key is
             upserted: an existing value under the same key is overwritten, and keys
@@ -5356,6 +5413,61 @@ components:
           type: string
         username:
           type: string
+      type: object
+    UpdateTargetRequest:
+      example:
+        target:
+          metadata:
+            annotations:
+              key: annotations
+            creationTimestamp: creationTimestamp
+            deletionGracePeriodSeconds: 0
+            deletionTimestamp: deletionTimestamp
+            finalizers:
+            - finalizers
+            - finalizers
+            generateName: generateName
+            generation: 6
+            labels:
+              key: labels
+            managedFields:
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            name: name
+            namespace: namespace
+            ownerReferences:
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            resourceVersion: resourceVersion
+            selfLink: selfLink
+            uid: uid
+          spec: "{}"
+          status: "{}"
+      properties:
+        target:
+          $ref: "#/components/schemas/Target"
       type: object
     UserClaims:
       example:

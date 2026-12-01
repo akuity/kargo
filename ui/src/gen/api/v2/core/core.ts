@@ -28,6 +28,7 @@ import type {
   CreateConfigMapRequest,
   CreateFreightRequest,
   CreatePromotionRolloutRequest,
+  CreateTargetRequest,
   Freight,
   FreightList,
   GetFreightLinksResponse,
@@ -72,6 +73,7 @@ import type {
   TargetStatusList,
   TargetStatusSummary,
   UpdateConfigMapRequest,
+  UpdateTargetRequest,
   V1ConfigMap,
   V1ConfigMapList,
   Warehouse,
@@ -6272,7 +6274,7 @@ export const getCreateTargetUrl = (project: string) => {
  */
 export const createTarget = async (
   project: string,
-  target: Target,
+  createTargetRequest: CreateTargetRequest,
   options?: Parameters<typeof customFetch>[1]
 ): Promise<createTargetResponse> => {
   const getHeaders = (
@@ -6287,7 +6289,7 @@ export const createTarget = async (
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(target)
+    body: JSON.stringify(createTargetRequest)
   });
 };
 
@@ -6330,9 +6332,9 @@ export const getCreateTargetMutationOptions = <
 };
 
 export type CreateTargetMutationResult = NonNullable<Awaited<ReturnType<typeof createTarget>>>;
-export type CreateTargetMutationBody = Target;
+export type CreateTargetMutationBody = CreateTargetRequest;
 export type CreateTargetMutationError = ErrorType<unknown>;
-export type CreateTargetMutationVariables = { project: string; data: Target };
+export type CreateTargetMutationVariables = { project: string; data: CreateTargetRequest };
 
 /**
  * @summary Create a Target
@@ -6524,7 +6526,7 @@ export const getUpdateTargetUrl = (project: string, targetName: string) => {
 export const updateTarget = async (
   project: string,
   targetName: string,
-  target: Target,
+  updateTargetRequest: UpdateTargetRequest,
   options?: Parameters<typeof customFetch>[1]
 ): Promise<updateTargetResponse> => {
   const getHeaders = (
@@ -6539,7 +6541,7 @@ export const updateTarget = async (
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(target)
+    body: JSON.stringify(updateTargetRequest)
   });
 };
 
@@ -6582,9 +6584,13 @@ export const getUpdateTargetMutationOptions = <
 };
 
 export type UpdateTargetMutationResult = NonNullable<Awaited<ReturnType<typeof updateTarget>>>;
-export type UpdateTargetMutationBody = Target;
+export type UpdateTargetMutationBody = UpdateTargetRequest;
 export type UpdateTargetMutationError = ErrorType<unknown>;
-export type UpdateTargetMutationVariables = { project: string; targetName: string; data: Target };
+export type UpdateTargetMutationVariables = {
+  project: string;
+  targetName: string;
+  data: UpdateTargetRequest;
+};
 
 /**
  * @summary Update a Target

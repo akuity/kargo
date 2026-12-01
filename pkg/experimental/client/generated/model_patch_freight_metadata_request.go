@@ -12,6 +12,7 @@ package generated
 
 import (
 	"encoding/json"
+	"github.com/akuity/kargo/pkg/server/types"
 )
 
 // checks if the PatchFreightMetadataRequest type satisfies the MappedNullable interface at compile time
@@ -20,7 +21,7 @@ var _ MappedNullable = &PatchFreightMetadataRequest{}
 // PatchFreightMetadataRequest struct for PatchFreightMetadataRequest
 type PatchFreightMetadataRequest struct {
 	// Metadata is the status metadata to record on the Freight. Each key is upserted: an existing value under the same key is overwritten, and keys not named in the request are left as they are.
-	Metadata map[string]any `json:"metadata,omitempty"`
+	Metadata *types.FreightMetadata `json:"metadata,omitempty"`
 }
 
 // NewPatchFreightMetadataRequest instantiates a new PatchFreightMetadataRequest object
@@ -41,17 +42,17 @@ func NewPatchFreightMetadataRequestWithDefaults() *PatchFreightMetadataRequest {
 }
 
 // GetMetadata returns the Metadata field value if set, zero value otherwise.
-func (o *PatchFreightMetadataRequest) GetMetadata() map[string]any {
+func (o *PatchFreightMetadataRequest) GetMetadata() types.FreightMetadata {
 	if o == nil || IsNil(o.Metadata) {
-		var ret map[string]any
+		var ret types.FreightMetadata
 		return ret
 	}
-	return o.Metadata
+	return *o.Metadata
 }
 
 // GetMetadataOk returns a tuple with the Metadata field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *PatchFreightMetadataRequest) GetMetadataOk() (map[string]any, bool) {
+func (o *PatchFreightMetadataRequest) GetMetadataOk() (*types.FreightMetadata, bool) {
 	if o == nil || IsNil(o.Metadata) {
 		return nil, false
 	}
@@ -67,9 +68,9 @@ func (o *PatchFreightMetadataRequest) HasMetadata() bool {
 	return false
 }
 
-// SetMetadata gets a reference to the given map[string]any and assigns it to the Metadata field.
-func (o *PatchFreightMetadataRequest) SetMetadata(v map[string]any) {
-	o.Metadata = v
+// SetMetadata gets a reference to the given types.FreightMetadata and assigns it to the Metadata field.
+func (o *PatchFreightMetadataRequest) SetMetadata(v types.FreightMetadata) {
+	o.Metadata = &v
 }
 
 func (o PatchFreightMetadataRequest) MarshalJSON() ([]byte, error) {

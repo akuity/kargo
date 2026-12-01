@@ -5,11 +5,11 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/server/request"
+	"github.com/akuity/kargo/pkg/server/types"
 )
 
 // createFreightRequest is the request body for creating a piece of Freight.
@@ -20,7 +20,7 @@ type createFreightRequest struct {
 	// Metadata is optional status metadata to record on the Freight. Each key is
 	// set only if absent (fill-if-missing), so re-creating an already-existing
 	// piece of Freight never overwrites metadata already recorded for it.
-	Metadata map[string]apiextensionsv1.JSON `json:"metadata,omitempty"`
+	Metadata types.FreightMetadata `json:"metadata,omitempty"`
 } // @name CreateFreightRequest
 
 // @id CreateFreight

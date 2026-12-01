@@ -3622,7 +3622,7 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/Target"
+              "$ref": "#/definitions/CreateTargetRequest"
             }
           }
         ],
@@ -3718,7 +3718,7 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/Target"
+              "$ref": "#/definitions/UpdateTargetRequest"
             }
           }
         ],
@@ -5877,8 +5877,11 @@
         },
         "metadata": {
           "description": "Metadata is optional status metadata to record on the Freight. Each key is\nset only if absent (fill-if-missing), so re-creating an already-existing\npiece of Freight never overwrites metadata already recorded for it.",
-          "type": "object",
-          "additionalProperties": {}
+          "allOf": [
+            {
+              "$ref": "#/definitions/FreightMetadata"
+            }
+          ]
         }
       }
     },
@@ -6007,6 +6010,14 @@
         }
       }
     },
+    "CreateTargetRequest": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/definitions/Target"
+        }
+      }
+    },
     "DeleteResourceResponse": {
       "type": "object",
       "properties": {
@@ -6029,6 +6040,10 @@
           "type": "string"
         }
       }
+    },
+    "FreightMetadata": {
+      "type": "object",
+      "additionalProperties": {}
     },
     "GetConfigResponse": {
       "type": "object",
@@ -6251,8 +6266,11 @@
       "properties": {
         "metadata": {
           "description": "Metadata is the status metadata to record on the Freight. Each key is\nupserted: an existing value under the same key is overwritten, and keys\nnot named in the request are left as they are.",
-          "type": "object",
-          "additionalProperties": {}
+          "allOf": [
+            {
+              "$ref": "#/definitions/FreightMetadata"
+            }
+          ]
         }
       }
     },
@@ -6678,6 +6696,14 @@
         },
         "username": {
           "type": "string"
+        }
+      }
+    },
+    "UpdateTargetRequest": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/definitions/Target"
         }
       }
     },

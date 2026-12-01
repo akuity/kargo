@@ -4,10 +4,10 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/server/request"
+	"github.com/akuity/kargo/pkg/server/types"
 )
 
 // patchFreightMetadataRequest is the request body for updating a piece of
@@ -16,7 +16,7 @@ type patchFreightMetadataRequest struct {
 	// Metadata is the status metadata to record on the Freight. Each key is
 	// upserted: an existing value under the same key is overwritten, and keys
 	// not named in the request are left as they are.
-	Metadata map[string]apiextensionsv1.JSON `json:"metadata"`
+	Metadata types.FreightMetadata `json:"metadata"`
 } // @name PatchFreightMetadataRequest
 
 // @id PatchFreightMetadata
