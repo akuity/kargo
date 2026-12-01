@@ -18,13 +18,16 @@ const (
 	CategoryK8s Category = "k8s"
 	// CategoryPatch covers status patch spans.
 	CategoryPatch Category = "patch"
+	// CategoryAdmission covers admission review spans.
+	CategoryAdmission Category = "admission"
 )
 
 // categories maps every Category to whether it is on by default.
 var categories = map[Category]bool{
-	CategoryDatabase: true,
-	CategoryK8s:      false,
-	CategoryPatch:    false,
+	CategoryDatabase:  true,
+	CategoryK8s:       false,
+	CategoryPatch:     false,
+	CategoryAdmission: false,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by
