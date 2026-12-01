@@ -212,7 +212,8 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
   );
 
   if (loading) {
-    return <PipelinePageSkeleton canvas={pipelineView === 'graph'} />;
+    // both views stand on the canvas
+    return <PipelinePageSkeleton canvas />;
   }
 
   if (projectQuery.error) {
@@ -275,7 +276,12 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
                 </div>
 
                 <div
-                  className='w-full flex-1 relative overflow-auto'
+                  className={classNames(
+                    'w-full flex-1 relative overflow-auto',
+                    // the list stands on the graph's canvas, so switching
+                    // views keeps the same ground under the pipeline
+                    pipelineContent === 'list' && 'kargo-pipeline-canvas'
+                  )}
                   // the graph canvas runs under the freight timeline; other
                   // content starts below it and scrolls under it
                   style={pipelineContent === 'graph' ? undefined : { paddingTop: timelineHeight }}
@@ -392,7 +398,7 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
                     // as the graph does; centered below the timeline, as a
                     // fitted graph is.
                     <PipelineSkeleton
-                      canvas={pipelineView === 'graph'}
+                      canvas
                       className='absolute inset-0 box-border'
                       style={{ paddingTop: timelineHeight }}
                     />

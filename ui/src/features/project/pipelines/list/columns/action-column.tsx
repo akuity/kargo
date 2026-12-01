@@ -19,6 +19,8 @@ type Props = {
 
 export const actionColumn = (props: Props): ColumnType<Stage> => ({
   align: 'right',
+  // in reach however far the table is scrolled
+  fixed: 'right',
   render: (_, stage) => {
     const menu = <StageActionMenu stage={stage} warehouseByName={props.warehouseByName} />;
 
