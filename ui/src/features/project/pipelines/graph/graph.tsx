@@ -36,6 +36,7 @@ import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-
 import { useEventsWatcher } from './use-events-watcher';
 import { useHeldDiscovering } from './use-held-discovering';
 import { reactFlowNodeConstants, useReactFlowPipelineGraph } from './use-pipeline-graph';
+import { ViewportControls } from './viewport-controls';
 
 type GraphProps = {
   warehouses: WarehouseExpanded[];
@@ -333,15 +334,26 @@ export const Graph = (props: GraphProps) => {
     });
   }, [discoveryEdges, hoveredWarehouseName, distinctEdgeWarehouses]);
 
-  const nodesExcludingSubscriptionNodes = useMemo(() => {
+  // Fitting leaves out the subscriptions when there are too many of them.
+  const fitNodeIds = useMemo(() => {
     const subscriptionNodes = nodes.filter((n) => repoSubscriptionIndexer.is(n.id));
 
-    if (subscriptionNodes?.length > 8) {
-      return nodes.filter((n) => !repoSubscriptionIndexer.is(n.id));
+    if (subscriptionNodes.length > 8) {
+      return nodes.filter((n) => !repoSubscriptionIndexer.is(n.id)).map((n) => n.id);
     }
 
-    return nodes;
+    return undefined;
   }, [nodes]);
+
+  // React Flow hands these to a fit it has queued but not yet run, such as the
+  // fit button's, each time they change. The button's redraw lays the graph out
+  // anew, so they are kept the same while the same nodes are fitted, or the
+  // button's fit would lose its duration and jump.
+  const fitNodesKey = fitNodeIds?.join(',');
+  const fitViewOptions = useMemo(
+    () => ({ nodes: fitNodeIds?.map((id) => ({ id })), padding: fitViewPadding }),
+    [fitNodesKey, fitViewPadding]
+  );
 
   useEffect(() => {
     requestAnimationFrame(() => {
@@ -438,10 +450,7 @@ export const Graph = (props: GraphProps) => {
             edges={edges}
             nodeTypes={nodeTypes}
             fitView
-            fitViewOptions={{
-              nodes: nodesExcludingSubscriptionNodes,
-              padding: fitViewPadding
-            }}
+            fitViewOptions={fitViewOptions}
             proOptions={{ hideAttribution: true }}
             minZoom={nodes.length > 100 ? 0.4 : 0.2}
             maxZoom={1.4}
@@ -466,12 +475,15 @@ export const Graph = (props: GraphProps) => {
             <Controls
               // above the part of the canvas past the bottom edge
               style={{ bottom: topInset }}
+              // ViewportControls stands in for these, animated
+              showZoom={false}
+              showFitView={false}
               showInteractive={false}
-              fitViewOptions={{ padding: fitViewPadding }}
-              onFitView={() => {
-                setRedraw(!redraw);
-              }}
             >
+              <ViewportControls
+                fitViewOptions={fitViewOptions}
+                onFitView={() => setRedraw((prev) => !prev)}
+              />
               <ControlButton
                 title={
                   filterContext?.preferredFilter?.showMinimap ? 'Hide Minimap' : 'Show Minimap'
