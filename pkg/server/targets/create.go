@@ -7,6 +7,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
+
 type createTargetRequest struct {
 	Target *kargoapi.Target `json:"target"`
 } // @name CreateTargetRequest

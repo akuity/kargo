@@ -351,7 +351,7 @@ func TestNew(t *testing.T) {
 
 	c, err := New(t.Context(), validConfig("http://kargo-api/"), cp.config())
 	require.NoError(t, err)
-	require.Equal(t, "http://kargo-api", c.api.GetConfig().Servers[0].URL)
+	require.Equal(t, "http://kargo-api", c.exApi.GetConfig().Servers[0].URL)
 	// Learning the identity is the only call made so far; no token yet.
 	require.Equal(t, []string{"/apis/authentication.k8s.io/v1/selfsubjectreviews"}, cp.requests())
 }

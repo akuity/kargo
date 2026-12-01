@@ -45,8 +45,8 @@ import (
 	"k8s.io/client-go/rest"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
 	kargoexp "github.com/akuity/kargo/pkg/experimental/client/generated"
+	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
 )
 
 // ClientConfig locates the API server.
@@ -80,7 +80,6 @@ func ClientConfigFromEnv() ClientConfig {
 // Client reads Targets and reads and creates PromotionRollouts through the
 // Kargo API server, using the generated client that the CLI uses too.
 type Client struct {
-	api *kargogen.APIClient
 	exApi *kargoexp.APIClient
 }
 
@@ -89,15 +88,11 @@ type Client struct {
 // the control plane, authenticates as. See NewAPIClient for how it
 // authenticates.
 func New(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, error) {
-	api, err := NewAPIClient(ctx, cfg, restCfg)
-	if err != nil {
-		return nil, err
-	}
 	exApi, err := NewExpermentalAPIClient(ctx, cfg, restCfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api, exApi: exApi}, nil
+	return &Client{exApi: exApi}, nil
 }
 
 func NewExpermentalAPIClient(
@@ -410,7 +405,7 @@ func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // ListTargets returns every Target in the Project, ordered by name.
 func (c *Client) ListTargets(ctx context.Context, project string) ([]kargoapi.Target, error) {
-	list, resp, err := c.api.CoreAPI.ListTargets(ctx, project).Execute()
+	list, resp, err := c.exApi.CoreAPI.ListTargets(ctx, project).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -419,16 +414,12 @@ func (c *Client) ListTargets(ctx context.Context, project string) ([]kargoapi.Ta
 			"error listing Targets in Project %q: %w", project, ResponseError(err, resp),
 		)
 	}
-	targets := &kargoapi.TargetList{}
-	if err = convert(list, targets); err != nil {
-		return nil, fmt.Errorf("error decoding Targets in Project %q: %w", project, err)
-	}
-	return targets.Items, nil
+	return list.Items, nil
 }
 
 // GetTarget returns the named Target, or nil if there is no such Target.
 func (c *Client) GetTarget(ctx context.Context, project, name string) (*kargoapi.Target, error) {
-	model, resp, err := c.api.CoreAPI.GetTarget(ctx, project, name).Execute()
+	model, resp, err := c.exApi.CoreAPI.GetTarget(ctx, project, name).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -440,11 +431,7 @@ func (c *Client) GetTarget(ctx context.Context, project, name string) (*kargoapi
 			"error getting Target %q in Project %q: %w", name, project, ResponseError(err, resp),
 		)
 	}
-	target := &kargoapi.Target{}
-	if err = convert(model, target); err != nil {
-		return nil, fmt.Errorf("error decoding Target %q in Project %q: %w", name, project, err)
-	}
-	return target, nil
+	return model, nil
 }
 
 // PromotionRolloutListOptions narrows and bounds a list of
@@ -481,7 +468,7 @@ func (c *Client) ListPromotionRollouts(
 	project string,
 	opts PromotionRolloutListOptions,
 ) (*kargoapi.PromotionRolloutList, error) {
-	req := c.api.CoreAPI.ListPromotionRollouts(ctx, project)
+	req := c.exApi.CoreAPI.ListPromotionRollouts(ctx, project)
 	if opts.Stage != "" {
 		req = req.Stage(opts.Stage)
 	}
@@ -509,11 +496,7 @@ func (c *Client) ListPromotionRollouts(
 			"error listing PromotionRollouts in Project %q: %w", project, ResponseError(err, resp),
 		)
 	}
-	rollouts := &kargoapi.PromotionRolloutList{}
-	if err = convert(list, rollouts); err != nil {
-		return nil, fmt.Errorf("error decoding PromotionRollouts in Project %q: %w", project, err)
-	}
-	return rollouts, nil
+	return list, nil
 }
 
 // CreatePromotionRollout asks the API server to promote the Freight to the
@@ -528,16 +511,11 @@ func (c *Client) CreatePromotionRollout(
 	freight string,
 	opts PromotionRolloutCreateOptions,
 ) (*kargoapi.PromotionRollout, error) {
-	body := kargogen.CreatePromotionRolloutRequest{Freight: &freight, Targets: opts.Targets}
+	body := kargoexp.CreatePromotionRolloutRequest{Freight: &freight, Targets: opts.Targets}
 	if opts.UpdateStrategy != nil {
-		body.UpdateStrategy = &kargogen.TargetUpdateStrategy{}
-		if err := convert(opts.UpdateStrategy, body.UpdateStrategy); err != nil {
-			return nil, fmt.Errorf(
-				"error encoding the update strategy for Stage %q in Project %q: %w", stage, project, err,
-			)
-		}
+		body.UpdateStrategy = opts.UpdateStrategy
 	}
-	model, resp, err := c.api.CoreAPI.CreatePromotionRollout(ctx, project, stage).Body(body).Execute()
+	model, resp, err := c.exApi.CoreAPI.CreatePromotionRollout(ctx, project, stage).Body(body).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -547,24 +525,7 @@ func (c *Client) CreatePromotionRollout(
 			stage, project, ResponseError(err, resp),
 		)
 	}
-	rollout := &kargoapi.PromotionRollout{}
-	if err = convert(model, rollout); err != nil {
-		return nil, fmt.Errorf(
-			"error decoding PromotionRollout for Stage %q in Project %q: %w", stage, project, err,
-		)
-	}
-	return rollout, nil
-}
-
-// convert re-encodes a model of the generated client as the API type it was
-// generated from. The two agree on their JSON, which is the only form either
-// is ever exchanged in.
-func convert(model, api any) error {
-	data, err := json.Marshal(model)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, api)
+	return model, nil
 }
 
 // ResponseError turns an error the generated client returned, together with
