@@ -23,6 +23,10 @@ const (
 	CategoryRefresh Category = "refresh"
 	// CategoryAdmission covers admission review spans.
 	CategoryAdmission Category = "admission"
+	// CategoryAPI covers API server request spans.
+	CategoryAPI Category = "api"
+	// CategoryWebhooks covers external webhook request spans.
+	CategoryWebhooks Category = "webhooks"
 )
 
 // categories maps every Category to whether it is on by default.
@@ -32,6 +36,8 @@ var categories = map[Category]bool{
 	CategoryStage:     false,
 	CategoryRefresh:   false,
 	CategoryAdmission: false,
+	CategoryAPI:       true,
+	CategoryWebhooks:  true,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

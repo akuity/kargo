@@ -86,3 +86,22 @@ func TestRedactURLs(t *testing.T) {
 	// Ambiguous with such a password: redacted up to the '@'.
 	require.Equal(t, "dial https://b", RedactURLs("dial https://host:80 for a@b"))
 }
+
+func TestRedactLastPathSegment(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		path     string
+		expected string
+	}{
+		{path: "/webhooks/github/0123abcd", expected: "/webhooks/github/{redacted}"},
+		{path: "/webhooks/github/0123abcd/", expected: "/webhooks/github/{redacted}"},
+		{path: "/", expected: "/"},
+		{path: "no-slash", expected: "no-slash"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.path, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, testCase.expected, RedactLastPathSegment(testCase.path))
+		})
+	}
+}
