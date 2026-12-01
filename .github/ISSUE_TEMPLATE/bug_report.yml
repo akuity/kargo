@@ -5,6 +5,9 @@ body:
 - type: markdown
   attributes:
     value: |
+      > [!WARNING]
+      > **Do NOT use issues to report security vulnerabilities.** Report them privately using the **Report a vulnerability** button on this repository's [Security tab](https://github.com/akuity/kargo/security/advisories/new). See the [Security Policy](https://github.com/akuity/kargo/security/policy) for details.
+
       **Please read before submitting.**
 
       Bug reports are triaged by maintainers on a best-effort basis.
@@ -18,6 +21,8 @@ body:
     label: Pre-submission checklist
     options:
     - label: I have searched existing issues and confirmed this is not a duplicate.
+      required: true
+    - label: This is not a security vulnerability. I understand vulnerabilities must be reported privately.
       required: true
 - type: textarea
   id: description
