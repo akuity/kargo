@@ -283,10 +283,10 @@ func (s *server) watchFreightEvents(
 	resourceVersion string,
 ) (storageEventsWatcher[*kargoapi.Freight, freightDBWatchEvent], error) {
 	return newStorageEventsWatcherFreightDB(
-		ctx, 
-		s.storageClient, 
-		project, 
-		resourceVersion, 
+		ctx,
+		s.storageClient,
+		project,
+		resourceVersion,
 		5*time.Second)
 }
 

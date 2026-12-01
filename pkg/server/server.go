@@ -26,7 +26,6 @@ import (
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/client/dbstorage"
-	"github.com/akuity/kargo/pkg/client/storage"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
@@ -62,7 +61,7 @@ type server struct {
 	// in which case nothing is published.
 	events *nats.Publisher
 
-	storageClient         *dbstorage.Client
+	storageClient *dbstorage.Client
 
 	freightClientFn func() freightclient.FreightClient
 

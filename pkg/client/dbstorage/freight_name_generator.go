@@ -10,7 +10,7 @@ import (
 type FreightNameGenerator struct {
 	mayFourthAliasGenerator namer.Namer
 	defaultNameGenerator    namer.Namer
-	nowFn func() time.Time
+	nowFn                   func() time.Time
 }
 
 func NewFreightNameGenerator() (*FreightNameGenerator, error) {

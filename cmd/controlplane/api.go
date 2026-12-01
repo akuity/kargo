@@ -170,16 +170,15 @@ func (o *apiOptions) run(ctx context.Context) error {
 	defer internalEvents.Shutdown()
 
 	var db *database.Queries
-	if o.Database.Configured() {
-		pool, poolErr := database.Open(ctx, o.Database, "kargo-api")
-		if poolErr != nil {
-			return poolErr
-		}
-		defer pool.Close()
-		db = database.New(pool)
-	} else {
+	if !o.Database.Configured() {
 		return fmt.Errorf("no database is configured")
 	}
+	pool, poolErr := database.Open(ctx, o.Database, "kargo-api")
+	if poolErr != nil {
+		return poolErr
+	}
+	defer pool.Close()
+	db = database.New(pool)
 
 	srv := server.NewServer(
 		serverCfg,

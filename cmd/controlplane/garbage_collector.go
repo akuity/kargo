@@ -101,16 +101,15 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 	}
 
 	var db *database.Queries
-	if o.Database.Configured() {
-		pool, poolErr := database.Open(ctx, o.Database, "kargo-webhooks")
-		if poolErr != nil {
-			return poolErr
-		}
-		defer pool.Close()
-		db = database.New(pool)
-	} else {
+	if !o.Database.Configured() {
 		return fmt.Errorf("no database is configured")
 	}
+	pool, poolErr := database.Open(ctx, o.Database, "garbage-collector")
+	if poolErr != nil {
+		return poolErr
+	}
+	defer pool.Close()
+	db = database.New(pool)
 
 	// TODO: add DB access here
 	storageClient := dbstorage.NewStorageClient(mgr.GetClient(), nil, db, nil)

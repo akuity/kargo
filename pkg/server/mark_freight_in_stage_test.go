@@ -14,7 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/storage"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 	kargoEvent "github.com/akuity/kargo/pkg/event"
 	eventfake "github.com/akuity/kargo/pkg/event/fake"
 	"github.com/akuity/kargo/pkg/server/config"
@@ -176,7 +176,9 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 					WithObjects(testProject, newFreight, secondNewFreight, oldFreight).
 					WithStatusSubresource(newFreight, secondNewFreight, oldFreight),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, multiSender, nil)
+					// FIXME: test via FreightClient interface
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, multiSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -211,7 +213,8 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 					WithObjects(testProject, newFreight).
 					WithStatusSubresource(newFreight),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, unverifiedSender, nil)
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, unverifiedSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -229,7 +232,8 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 					WithObjects(testProject, newFreightVerified).
 					WithStatusSubresource(newFreightVerified),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, verifiedSender, nil)
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, verifiedSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -247,7 +251,8 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 					WithObjects(testProject, newFreightCurrent).
 					WithStatusSubresource(newFreightCurrent),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, alreadyCurrentSender, nil)
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, alreadyCurrentSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -443,7 +448,8 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 					WithObjects(testProject, testFreight).
 					WithStatusSubresource(testFreight),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, newlyVerifiedSender, nil)
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, newlyVerifiedSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -467,7 +473,8 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 					WithObjects(testProject, testFreight, secondFreight).
 					WithStatusSubresource(testFreight, secondFreight),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, multiSender, nil)
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, multiSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -496,7 +503,8 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 					WithObjects(testProject, testFreightAlreadyVerified).
 					WithStatusSubresource(testFreightAlreadyVerified),
 				serverSetup: func(_ *testing.T, s *server) {
-					s.storageClient = storage.NewStorageClient(s.client, reverifiedSender, nil)
+					// FIXME: Use freight client for testing
+					s.storageClient = dbstorage.NewStorageClient(s.client, reverifiedSender, nil, nil)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)

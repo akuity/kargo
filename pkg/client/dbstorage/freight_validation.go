@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/jackc/pgx/v5"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -15,7 +16,6 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/urls"
-	"github.com/jackc/pgx/v5"
 )
 
 // The following is copied from pkg/webhook/kubernetes/freight, whose

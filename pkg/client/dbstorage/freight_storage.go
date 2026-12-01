@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -501,7 +500,8 @@ func (storage *Client) MarkFreightsCurrentlyInStage(
 	logger := logging.LoggerFromContext(ctx)
 
 	// FIXME: rework that to:
-	// - UPDATE .. SET currently_in with time.Now() WHERE name IN freightNames, UNSET currently_in WHERE name NOT IN freightNames
+	// - UPDATE .. SET currently_in with time.Now() WHERE name IN freightNames,
+	// UNSET currently_in WHERE name NOT IN freightNames
 
 	freights := []*kargoapi.Freight{}
 	freightNamesSet := map[string]struct{}{}
@@ -564,7 +564,8 @@ func (storage *Client) MarkFreightsCurrentlyInStage(
 
 		if newlyCurrentlyIn {
 			// Include verifiedIn information in the CurrentlyIn event
-			emitFreightCurrentlyInStage(ctx, storage.eventSender, freight, stageName, freight.IsVerifiedIn(stageName))
+			emitFreightCurrentlyInStage(
+				ctx, storage.eventSender, freight, stageName, freight.IsVerifiedIn(stageName))
 		}
 	}
 
@@ -779,7 +780,10 @@ func isForeignKeyViolation(err error, constraint string) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == constraint
 }
 
-func (storage *Client) ListFreightForWatchSeed(ctx context.Context, project string) ([]kargoapi.Freight, string, error) {
+func (storage *Client) ListFreightForWatchSeed(
+	ctx context.Context,
+	project string,
+) ([]kargoapi.Freight, string, error) {
 	rows, err := storage.db.ListProjectFreight(ctx, project)
 	if err != nil {
 		return nil, "", fmt.Errorf(
@@ -811,8 +815,8 @@ func (storage *Client) ListFreightForWatchSeed(ctx context.Context, project stri
 }
 
 func (storage *Client) ListFreightNext(
-	ctx context.Context, 
-	project string, 
+	ctx context.Context,
+	project string,
 	continueToken string,
 ) ([]kargoapi.Freight, string, error) {
 	timestamp, err := strconv.ParseInt(continueToken, 10, 64)
@@ -821,7 +825,7 @@ func (storage *Client) ListFreightNext(
 	}
 	continueTime := time.UnixMicro(timestamp)
 	rows, err := storage.db.ListProjectFreightNext(ctx, database.ListProjectFreightNextParams{
-	ProjectName: project, ContinueToken: continueTime,	
+		ProjectName: project, ContinueToken: continueTime,
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf(
