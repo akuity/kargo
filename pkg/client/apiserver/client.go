@@ -76,10 +76,9 @@ func ClientConfigFromEnv() ClientConfig {
 	return cfg
 }
 
-// Client makes requests of the Kargo API server through the generated client
-// that the CLI uses too, and returns what the server answers as Kargo's own
-// API types. Its errors carry what the server said; see ResponseError and
-// IsRetryable.
+// Client wraps the generated API client: it makes requests of the Kargo API
+// server and returns what the server answers as Kargo's own API types. Its
+// errors carry what the server said; see ResponseError and IsRetryable.
 type Client struct {
 	api *kargogen.APIClient
 }
