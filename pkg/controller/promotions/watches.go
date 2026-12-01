@@ -259,26 +259,17 @@ func (u *UpdatedArgoCDAppHandler[T]) enqueueAuthorizedStageTargetPromotions(
 }
 
 // NewPromotionAcknowledgedByStageHandler creates a new
-// PromotionAcknowledgedByStageHandler with the given client and shard
-// predicate.
+// PromotionAcknowledgedByStageHandler with the given shard predicate.
 func NewPromotionAcknowledgedByStageHandler[T any](
-	kargoClient client.Client,
 	shardPredicate controller.ResponsibleFor[kargoapi.Stage],
 ) *PromotionAcknowledgedByStageHandler[T] {
-	return &PromotionAcknowledgedByStageHandler[T]{
-		kargoClient:    kargoClient,
-		shardPredicate: shardPredicate,
-	}
+	return &PromotionAcknowledgedByStageHandler[T]{shardPredicate: shardPredicate}
 }
 
 // PromotionAcknowledgedByStageHandler is an event handler that enqueues a
-// Promotion for reconciliation when it has been acknowledged by the Stage\
-// it is for. That is the Stage's current Promotion when one changes, and
-// every child of the Stage's current PromotionRequest when that changes: the
-// children of a newly current request -- at most one per Target -- are all
-// admitted at once.
+// Promotion for reconciliation when it has been acknowledged by the Stage
+// it is for: the Stage's current Promotion when one changes.
 type PromotionAcknowledgedByStageHandler[T any] struct {
-	kargoClient    client.Client
 	shardPredicate controller.ResponsibleFor[kargoapi.Stage]
 }
 
@@ -353,62 +344,5 @@ func (p *PromotionAcknowledgedByStageHandler[T]) Update(
 				"stage", newStage.Name,
 			)
 		}
-	}
-
-	if current := newStage.Status.CurrentPromotionRequest; current != nil {
-		if oldStage.Status.CurrentPromotionRequest == nil ||
-			oldStage.Status.CurrentPromotionRequest.Name != current.Name {
-			p.enqueueChildrenOf(ctx, newStage, current.Name, wq)
-		}
-	}
-}
-
-// enqueueChildrenOf enqueues every non-terminal child Promotion of the named
-// PromotionRequest for reconciliation. It lists the Stage's Promotions by
-// label, since a child carries the Stage label but is owned by the
-// PromotionRequest that created it.
-func (p *PromotionAcknowledgedByStageHandler[T]) enqueueChildrenOf(
-	ctx context.Context,
-	stage *kargoapi.Stage,
-	request string,
-	wq workqueue.TypedRateLimitingInterface[reconcile.Request],
-) {
-	logger := logging.LoggerFromContext(ctx)
-
-	promotions := &kargoapi.PromotionList{}
-	if err := p.kargoClient.List(
-		ctx,
-		promotions,
-		client.InNamespace(stage.Namespace),
-		client.MatchingLabels{kargoapi.LabelKeyStage: kubernetes.ShortenLabelValue(stage.Name)},
-	); err != nil {
-		logger.Error(
-			err, "error listing Promotions for Stage",
-			"namespace", stage.Namespace,
-			"stage", stage.Name,
-		)
-		return
-	}
-
-	for i := range promotions.Items {
-		promo := &promotions.Items[i]
-		if promo.Status.Phase.IsTerminal() {
-			continue
-		}
-		if api.PromotionRequestOwner(promo) != request {
-			continue
-		}
-		wq.Add(reconcile.Request{
-			NamespacedName: types.NamespacedName{
-				Namespace: promo.Namespace,
-				Name:      promo.Name,
-			},
-		})
-		logger.Debug(
-			"enqueued Promotion for reconciliation",
-			"namespace", promo.Namespace,
-			"promotion", promo.Name,
-			"stage", stage.Name,
-		)
 	}
 }

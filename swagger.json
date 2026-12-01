@@ -1512,91 +1512,6 @@
         ]
       }
     },
-    "/v1beta1/projects/{project}/promotion-requests": {
-      "get": {
-        "description": "List PromotionRequest resources from a project's namespace.\nReturns a PromotionRequestList resource.",
-        "produces": [
-          "application/json"
-        ],
-        "tags": [
-          "Core",
-          "Project-Level"
-        ],
-        "summary": "List PromotionRequests",
-        "operationId": "ListPromotionRequests",
-        "parameters": [
-          {
-            "type": "string",
-            "description": "Project name",
-            "name": "project",
-            "in": "path",
-            "required": true
-          },
-          {
-            "type": "string",
-            "description": "Stage filter",
-            "name": "stage",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "PromotionRequestList custom resource",
-            "schema": {
-              "$ref": "#/definitions/PromotionRequestList"
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1beta1/projects/{project}/promotion-requests/{promotion-request}": {
-      "get": {
-        "description": "Retrieve a PromotionRequest resource from a project's namespace.",
-        "produces": [
-          "application/json"
-        ],
-        "tags": [
-          "Core",
-          "Project-Level"
-        ],
-        "summary": "Retrieve a PromotionRequest",
-        "operationId": "GetPromotionRequest",
-        "parameters": [
-          {
-            "type": "string",
-            "description": "Project name",
-            "name": "project",
-            "in": "path",
-            "required": true
-          },
-          {
-            "type": "string",
-            "description": "PromotionRequest name",
-            "name": "promotion-request",
-            "in": "path",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "PromotionRequest custom resource",
-            "schema": {
-              "$ref": "#/definitions/PromotionRequest"
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
     "/v1beta1/projects/{project}/promotion-rollouts": {
       "get": {
         "description": "List a project's PromotionRollouts, one page at a time, as\na PromotionRolloutList resource. A Project or a Stage may\nhave had any number of rollouts, so a list is never more\nthan one page, newest first: the Project's, or a Stage's,\nor a Stage's of one piece of Freight. When a page is full,\nthe list's metadata.continue names where the next page\nstarts; pass it as continue to read on. With after, a\nStage's rollouts numbered above it are listed oldest first\ninstead. With latest, the list is instead each Stage's\nlatest rollouts -- the one it is promoting through, if any,\nand the newest that has finished, if any -- which is what a\nreader of a Stage's state wants without reading its history.",
@@ -2906,7 +2821,7 @@
     },
     "/v1beta1/projects/{project}/stages/{stage}/promotions": {
       "post": {
-        "description": "Create a Promotion resource to transition a specified Stage into\nthe state represented by the specified Freight.\nA Stage that selects Targets yields, in place of a single\nPromotion, something that fans the Freight out to each of\nthem: a PromotionRollout on a server that creates\nPromotionRollouts, and a PromotionRequest otherwise. Either\nway, the body's targets and updateStrategy narrow which\nTargets are promoted to and at what pace. A PromotionRollout\nis not created for a Stage that governs no Targets: the\nresponse is a 409 until its selectors match one.",
+        "description": "Create a Promotion resource to transition a specified Stage into\nthe state represented by the specified Freight.\nA Stage that selects Targets yields, in place of a single\nPromotion, a PromotionRollout that fans the Freight out to\neach of them. The body's targets and updateStrategy narrow\nwhich Targets are promoted to and at what pace. A\nPromotionRollout is not created for a Stage that governs no\nTargets: the response is a 409 until its selectors match one.\nA server that does not create PromotionRollouts answers 501.",
         "consumes": [
           "application/json"
         ],
@@ -2946,7 +2861,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Promotion; a PromotionRollout or PromotionRequest for a Stage with Targets",
+            "description": "Promotion; a PromotionRollout for a Stage with Targets",
             "schema": {
               "$ref": "#/definitions/Promotion"
             }
@@ -2961,7 +2876,7 @@
     },
     "/v1beta1/projects/{project}/stages/{stage}/promotions/downstream": {
       "post": {
-        "description": "Creates a Promotion resource for each of a Stage's immediately\ndownstream Stages, returned under \"promotions\". Downstream\nStages that select Targets each yield, in place of a\nPromotion, a PromotionRollout on a server that creates\nPromotionRollouts, returned under \"promotionRollouts\", or a\nPromotionRequest otherwise, returned under\n\"promotionRequests\"; each key is present only when it has\nentries. Each promotes to every Target its Stage governs, at\nthe Stage's pace. A Stage that could not be promoted to is\nreported under \"errors\", with a 207 status, and the rest\nare still promoted to. On a server that creates\nPromotionRollouts, that includes a Stage that governs no\nTargets.",
+        "description": "Creates a Promotion resource for each of a Stage's immediately\ndownstream Stages, returned under \"promotions\". Downstream\nStages that select Targets each yield, in place of a\nPromotion, a PromotionRollout, returned under\n\"promotionRollouts\", which is present only when it has\nentries. Each promotes to every Target its Stage governs, at\nthe Stage's pace. A Stage that could not be promoted to is\nreported under \"errors\", with a 207 status, and the rest\nare still promoted to. That includes a Stage that governs no\nTargets, and every Stage that selects Targets on a server that\ndoes not create PromotionRollouts.",
         "consumes": [
           "application/json"
         ],
@@ -8833,299 +8748,6 @@
         }
       }
     },
-    "PromotionRequest": {
-      "type": "object",
-      "properties": {
-        "apiVersion": {
-          "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources\n+optional",
-          "type": "string"
-        },
-        "kind": {
-          "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds\n+optional",
-          "type": "string"
-        },
-        "metadata": {
-          "$ref": "#/definitions/V1ObjectMeta"
-        },
-        "spec": {
-          "description": "Spec describes the Stage, the Freight, and the Targets of the\nPromotionRequest.\n\n+kubebuilder:validation:Required",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestSpec"
-            }
-          ]
-        },
-        "status": {
-          "description": "Status describes the per-Target progress and the aggregate state of the\nPromotionRequest's Promotions.\n\n+kubebuilder:validation:Optional",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestStatus"
-            }
-          ]
-        }
-      },
-      "required": [
-        "spec"
-      ]
-    },
-    "PromotionRequestList": {
-      "type": "object",
-      "properties": {
-        "apiVersion": {
-          "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources\n+optional",
-          "type": "string"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/PromotionRequest"
-          }
-        },
-        "kind": {
-          "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds\n+optional",
-          "type": "string"
-        },
-        "metadata": {
-          "$ref": "#/definitions/V1ListMeta"
-        }
-      }
-    },
-    "PromotionRequestPhase": {
-      "type": "string",
-      "enum": [
-        "Pending",
-        "Running",
-        "Succeeded",
-        "Failed",
-        "Errored",
-        "Aborted"
-      ],
-      "x-enum-varnames": [
-        "PromotionRequestPhasePending",
-        "PromotionRequestPhaseRunning",
-        "PromotionRequestPhaseSucceeded",
-        "PromotionRequestPhaseFailed",
-        "PromotionRequestPhaseErrored",
-        "PromotionRequestPhaseAborted"
-      ]
-    },
-    "PromotionRequestReference": {
-      "type": "object",
-      "properties": {
-        "finishedAt": {
-          "description": "FinishedAt is the time at which the PromotionRequest completed.",
-          "type": "string"
-        },
-        "freight": {
-          "description": "Freight identifies the Freight being promoted.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/FreightReference"
-            }
-          ]
-        },
-        "freightCollection": {
-          "description": "FreightCollection contains the details of the piece of Freight referenced\nby this Promotion as well as any additional Freight that is carried over\nfrom the target Stage's current state.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/FreightCollection"
-            }
-          ]
-        },
-        "message": {
-          "description": "Message is a human-readable description of the promotion status",
-          "type": "string"
-        },
-        "name": {
-          "description": "Name is the name of the PromotionRequest.",
-          "type": "string"
-        },
-        "phase": {
-          "description": "Phase is a high-level summary of the PromotionRequest's lifecycle.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestPhase"
-            }
-          ]
-        }
-      }
-    },
-    "PromotionRequestSpec": {
-      "type": "object",
-      "properties": {
-        "freight": {
-          "description": "Freight specifies the piece of Freight promoted by the Stage.\nThe Freight MUST be in the same namespace as the PromotionRequest.\n\n+kubebuilder:validation:Required\n+kubebuilder:validation:MinLength=1\n+kubebuilder:validation:MaxLength=253\n+kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`\n+akuity:test-kubebuilder-pattern=KubernetesName\n+kubebuilder:validation:XValidation:rule=\"self == oldSelf\"",
-          "type": "string"
-        },
-        "stage": {
-          "description": "Stage specifies the name of the Stage that promotes the Freight.\nThe Stage MUST be in the same namespace as the PromotionRequest.\n\n+kubebuilder:validation:Required\n+kubebuilder:validation:MinLength=1\n+kubebuilder:validation:MaxLength=253\n+kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`\n+akuity:test-kubebuilder-pattern=KubernetesName\n+kubebuilder:validation:XValidation:rule=\"self == oldSelf\"",
-          "type": "string"
-        },
-        "targets": {
-          "description": "Targets names the Targets to which this PromotionRequest promotes Freight.\nEach Target MUST be in the same namespace as the PromotionRequest. The\nlist may be empty, which records that the governing Stage governed no\nTargets when the PromotionRequest was created -- distinct from the field\nbeing absent, which asks for it to be resolved.\n\nThis is a resolved list, not a selector: the Stage's target selectors are\nevaluated once, at creation, and the result recorded here. The membership\nof the PromotionRequest is therefore a snapshot of what the Stage governed\nat that moment, and its threshold and terminal state are computed against\nit rather than against a selector that could match differently later.\n\nThis is the only mutable field in the spec. The governing Stage owns it,\nand may add Targets to an in-flight PromotionRequest so that Targets\ndiscovered after creation can still receive the Freight. Target names MUST\nbe unique; this is enforced by the validating webhook rather than by the\nschema, since a list-map's per-item ownership tracking would roughly\ndouble the storage cost of every entry.\n\n+listType=atomic\n+kubebuilder:validation:Required",
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/PromotionRequestTarget"
-          }
-        },
-        "updateStrategy": {
-          "description": "UpdateStrategy configures the pace of updating the targets\n+optional\n+kubebuilder:validation:XValidation:rule=\"self == oldSelf\"",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestUpdateStrategy"
-            }
-          ]
-        }
-      },
-      "required": [
-        "freight",
-        "stage",
-        "targets"
-      ]
-    },
-    "PromotionRequestStatus": {
-      "type": "object",
-      "properties": {
-        "conditions": {
-          "description": "Conditions contains the last observations of the PromotionRequest's current\nstate.\n\n+patchMergeKey=type\n+patchStrategy=merge\n+listType=map\n+listMapKey=type",
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/V1Condition"
-          }
-        },
-        "finishedAt": {
-          "description": "FinishedAt is the time at which the PromotionRequest completed.",
-          "type": "string"
-        },
-        "freight": {
-          "description": "Freight is the detail of the piece of freight that was referenced by this promotion.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/FreightReference"
-            }
-          ]
-        },
-        "freightCollection": {
-          "description": "FreightCollection contains the details of the piece of Freight referenced\nby this Promotion as well as any additional Freight that is carried over\nfrom the target Stage's current state.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/FreightCollection"
-            }
-          ]
-        },
-        "message": {
-          "description": "Message is a display message explaining the current Phase: what the\nPromotionRequest is waiting on, how far its fan-out has progressed, or\nwhy it did not succeed. i.e. If the Phase field has a value of Failed or\nErrored, this field can be expected to explain why.\n\n+kubebuilder:validation:Optional",
-          "type": "string"
-        },
-        "observedGeneration": {
-          "description": "ObservedGeneration is the generation of the spec last reconciled.\n\n+kubebuilder:validation:Optional",
-          "type": "integer"
-        },
-        "phase": {
-          "description": "Phase is a high-level summary of the PromotionRequest's lifecycle.\n\n+kubebuilder:validation:Optional",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestPhase"
-            }
-          ]
-        },
-        "startedAt": {
-          "description": "StartedAt is the time at which the PromotionRequest started.\n\n+kubebuilder:validation:Optional",
-          "type": "string"
-        },
-        "summary": {
-          "description": "Summary aggregates the phases of this PromotionRequest's child Promotions.\n\n+kubebuilder:validation:Optional",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestSummary"
-            }
-          ]
-        },
-        "targets": {
-          "description": "Targets records progress against spec.targets: one entry per Target, with\nthe child Promotion promoting to it and that Promotion's phase. Entries\nappear as the reconciler acts on each Target in spec.targets.\n\nThe list is atomic rather than a map keyed by name: the reconciler is its\nonly writer, so per-item ownership tracking in managedFields would only\ninflate the object -- roughly doubling the storage cost of each entry --\nwithout ever being used to merge.\n\n+kubebuilder:validation:Optional\n+listType=atomic",
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/PromotionRequestTargetStatus"
-          }
-        }
-      }
-    },
-    "PromotionRequestSummary": {
-      "type": "object",
-      "properties": {
-        "aborted": {
-          "description": "Aborted is the number of child Promotions in the Aborted phase.",
-          "type": "integer"
-        },
-        "errored": {
-          "description": "Errored is the number of child Promotions in the Errored phase.",
-          "type": "integer"
-        },
-        "failed": {
-          "description": "Failed is the number of child Promotions in the Failed phase.",
-          "type": "integer"
-        },
-        "pending": {
-          "description": "Pending is the number of child Promotions in the Pending phase.",
-          "type": "integer"
-        },
-        "running": {
-          "description": "Running is the number of child Promotions in the Running phase.",
-          "type": "integer"
-        },
-        "succeeded": {
-          "description": "Succeeded is the number of child Promotions in the Succeeded phase.",
-          "type": "integer"
-        }
-      }
-    },
-    "PromotionRequestTarget": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Name is the name of the Target.\n\n+kubebuilder:validation:Required\n+kubebuilder:validation:MinLength=1\n+kubebuilder:validation:MaxLength=253\n+kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`\n+akuity:test-kubebuilder-pattern=KubernetesName",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "PromotionRequestTargetStatus": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Name is the name of the Target.\n\n+kubebuilder:validation:Required\n+kubebuilder:validation:MinLength=1\n+kubebuilder:validation:MaxLength=253\n+kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`\n+akuity:test-kubebuilder-pattern=KubernetesName",
-          "type": "string"
-        },
-        "phase": {
-          "description": "Phase is the phase of that Promotion.\n\n+kubebuilder:validation:Optional",
-          "type": "string"
-        },
-        "promotion": {
-          "description": "Promotion is the name of the child Promotion currently promoting the\nFreight to this Target. Empty if none has been created yet.\n\n+kubebuilder:validation:Optional",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "PromotionRequestUpdateStrategy": {
-      "type": "object",
-      "properties": {
-        "maxConcurrent": {
-          "description": "MaxConcurrent specifies a number of targets which can be promoted to at the same time\nZero means there is no limit (default)",
-          "type": "integer",
-          "minimum": 0
-        },
-        "maxFailures": {
-          "description": "MaxFailures specifies a number of target promotions which can fail before PromotionRequest is considered failed.\nSpecifies a tolerable number, N failing promotions with maxFailures: N is a success, N+1 is a failure.\nDefaults to 0, meaning no failures tolerated.\n+kubebuilder:validation:Minimum=0",
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    },
     "PromotionRollout": {
       "type": "object",
       "properties": {
@@ -9912,14 +9534,6 @@
             }
           ]
         },
-        "currentPromotionRequest": {
-          "description": "CurrentPromotionRequest is a reference to the PromotionRequest currently\nfanning Freight out to this Stage's Targets. It is absent for a Stage that\ngoverns no Targets.\n\nFanning Freight out to Targets is a Kargo Enterprise-only feature. Kargo\nOSS maintains this field all the same, but the PromotionRequest it refers\nto never gets further than being marked Errored for that reason.\n\n+optional",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestReference"
-            }
-          ]
-        },
         "currentPromotionRollout": {
           "description": "CurrentPromotionRollout is a reference to the PromotionRollout this Stage\nis promoting through. A PromotionRollout does not start until its Stage\nnames it here, and the Stage names the next one only once it has recorded\nthe one before it and is not still to verify the Freight it is on. The\nreference stays until the Stage has recorded how that PromotionRollout\nended. It is absent for a Stage that governs no Targets.\n\n+optional",
           "allOf": [
@@ -9963,14 +9577,6 @@
           "allOf": [
             {
               "$ref": "#/definitions/PromotionReference"
-            }
-          ]
-        },
-        "lastPromotionRequest": {
-          "description": "LastPromotionRequest is a reference to the last PromotionRequest to reach a\nterminal phase. It is absent for a Stage that governs no Targets, and only\never moves forward, so it outlives the PromotionRequest it refers to.\n\n+optional",
-          "allOf": [
-            {
-              "$ref": "#/definitions/PromotionRequestReference"
             }
           ]
         },
@@ -10181,7 +9787,7 @@
           "description": "MaxConcurrent specifies a number of targets which can be promoted to at the same time\nValue can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).\nAbsolute number is calculated from percentage by rounding up to a minimum of 1.\nPercentage value cannot be 0%. Number value cannot be 0.\nIf omitted or empty string, no limit is applied (default)."
         },
         "maxFailures": {
-          "description": "MaxFailures specifies a number of target promotions which can fail before PromotionRequest is considered failed.\nSpecifies a tolerable number, N failing promotions with maxFailures: N is a success, N+1 is a failure.\nValue can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).\nAbsolute number is calculated from percentage by rounding up to a minimum of 1. Default value is 0."
+          "description": "MaxFailures specifies a number of target promotions which can fail before the PromotionRollout is considered failed.\nSpecifies a tolerable number, N failing promotions with maxFailures: N is a success, N+1 is a failure.\nValue can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).\nAbsolute number is calculated from percentage by rounding up to a minimum of 1. Default value is 0."
         }
       }
     },

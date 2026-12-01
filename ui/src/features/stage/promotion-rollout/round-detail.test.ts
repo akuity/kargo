@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
-import { Promotion, PromotionRequest, Target } from '@ui/gen/api/v2/models';
+import { Promotion, Target } from '@ui/gen/api/v2/models';
+
+import { Round } from '../utils/promotion-rollout';
 
 import {
   ChildPromotion,
@@ -17,8 +19,10 @@ import {
   stepStatuses
 } from './round-detail';
 
-const request = (partial: Partial<PromotionRequest>): PromotionRequest =>
-  ({ spec: { stage: 'prod-us', freight: 'abc', targets: [] }, ...partial }) as PromotionRequest;
+const round = (partial: Partial<Round>): Round => ({
+  spec: { stage: 'prod-us', freight: 'abc', targets: [] },
+  ...partial
+});
 
 const promotion = (name: string, partial: Partial<Promotion> = {}): Promotion =>
   ({ metadata: { name }, spec: { stage: 'prod-us', steps: [] }, ...partial }) as Promotion;
@@ -33,7 +37,7 @@ const child = (
 ): ChildPromotion => ({ labels: {}, ...partial });
 
 describe('childPromotions()', () => {
-  const base = request({
+  const base = round({
     spec: {
       stage: 'prod-us',
       freight: 'abc',
@@ -80,7 +84,7 @@ describe('childPromotions()', () => {
   });
 
   test('a round that succeeded everywhere leaves nothing to retry', () => {
-    const succeeded = request({
+    const succeeded = round({
       ...base,
       status: {
         phase: 'Succeeded',
@@ -115,7 +119,7 @@ describe('childPromotions()', () => {
     // The round tolerated no failure: east-2 failed, and it stopped fanning
     // out with west-1 and west-2 still to come.
     const ended = (phase: string) =>
-      request({
+      round({
         spec: {
           stage: 'prod-us',
           freight: 'abc',
@@ -177,9 +181,9 @@ describe('childPromotions()', () => {
     });
 
     test('a Promotion it did make, and nothing picked up, is still Pending', () => {
-      const round = ended('Failed');
-      round.status?.targets?.push({ name: 'west-1', promotion: 'promo-west-1' });
-      expect(phases(childPromotions(round))).toMatchObject({
+      const failed = ended('Failed');
+      failed.status?.targets?.push({ name: 'west-1', promotion: 'promo-west-1' });
+      expect(phases(childPromotions(failed))).toMatchObject({
         'west-1': 'Pending',
         'west-2': 'NotAttempted'
       });
@@ -410,11 +414,11 @@ describe('conditionSummary()', () => {
   test('reports the Ready condition with its reason', () => {
     expect(
       conditionSummary(
-        request({
+        round({
           status: {
             conditions: [{ type: 'Ready', status: 'False', reason: 'PromotionsFailed' }]
           }
-        } as Partial<PromotionRequest>)
+        } as Partial<Round>)
       )
     ).toBe('Ready=False · PromotionsFailed');
   });
@@ -422,15 +426,15 @@ describe('conditionSummary()', () => {
   test('a condition with no reason reports only its status', () => {
     expect(
       conditionSummary(
-        request({
+        round({
           status: { conditions: [{ type: 'Ready', status: 'True' }] }
-        } as Partial<PromotionRequest>)
+        } as Partial<Round>)
       )
     ).toBe('Ready=True');
   });
 
   test('a round with no Ready condition says nothing', () => {
-    expect(conditionSummary(request({ status: {} }))).toBeUndefined();
+    expect(conditionSummary(round({ status: {} }))).toBeUndefined();
     expect(conditionSummary(undefined)).toBeUndefined();
   });
 });

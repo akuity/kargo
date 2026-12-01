@@ -33,23 +33,18 @@ import { ApiError } from '@ui/lib/api/custom-fetch';
 import { parseDate } from '@ui/utils/dates';
 
 import { RoundIdentityLabel } from '../round-identity-label';
-import { RoundKind, roundWords } from '../round-words';
+import { roundWords } from '../round-words';
 import { useGetFreightMap } from '../tabs/freight-history/use-get-freight-map';
-import { isPromotionRequestFailed, isPromotionRequestRetryable } from '../utils/promotion-request';
-import {
-  freightVersion,
-  requestDurationMs,
-  requestPhase,
-  targetsTally
-} from '../utils/promotion-request-list';
 import {
   Round,
   canAbortRollout,
+  isNumberedRound,
   isRolloutAborting,
-  isRolloutRound,
   promotedRoundPath,
   roundMessage
 } from '../utils/promotion-rollout';
+import { isRoundFailed, isRoundRetryable } from '../utils/round';
+import { freightVersion, roundDurationMs, roundPhase, targetsTally } from '../utils/round-list';
 import { formatStepDuration } from '../utils/step-duration';
 
 import { ChildPromotions } from './child-promotions';
@@ -81,13 +76,11 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
  * is computed from those children rather than from the round's own summary, so
  * no two parts of the view can disagree about what happened.
  *
- * The round is a PromotionRequest or a PromotionRollout, read by whichever
- * view wraps this one and handed over as a Round.
+ * The round is a PromotionRollout, read by the view that wraps this one.
  */
 export const RoundDetails = ({
   project,
   stageName,
-  kind,
   identifier,
   identifierHint,
   round,
@@ -98,10 +91,8 @@ export const RoundDetails = ({
   // The Stage whose tab this is rendered in. It comes from the route rather
   // than from the round, so the way back is there before the round loads.
   stageName: string;
-  // Which of the two the round is, for what the view calls it.
-  kind: RoundKind;
-  // What the round is known by: a request's name, a rollout's number. It too
-  // comes from the route, ahead of the round.
+  // What the round is known by: a rollout's number. It too comes from the
+  // route, ahead of the round.
   identifier: string;
   // More than the identifier says, for whoever hovers it: a rollout's name.
   identifierHint?: string;
@@ -113,12 +104,6 @@ export const RoundDetails = ({
   const navigate = useNavigate();
   const confirm = useConfirmModal();
   const queryClient = useQueryClient();
-  const words = roundWords[kind];
-  // A rollout's number leads the title, set back like the version that ends
-  // it, as it leads its row in the list. A request's name is too long for
-  // that and keeps the line beneath.
-  const numbered = kind === 'rollout';
-  const request = round;
 
   const promotionsQuery = useListPromotions(
     project,
@@ -134,17 +119,17 @@ export const RoundDetails = ({
   useWatchPromotions(project, stageName, !promotionsQuery.isLoading);
 
   const freightMap = useGetFreightMap(project);
-  const freightName = request?.spec?.freight || '';
+  const freightName = round?.spec?.freight || '';
   const freight = freightMap[freightName];
 
   const children = useMemo(
     () =>
       childPromotions(
-        request,
+        round,
         promotionsQuery.data?.data?.items || [],
         targetsQuery.data?.data?.items || []
       ),
-    [request, promotionsQuery.data, targetsQuery.data]
+    [round, promotionsQuery.data, targetsQuery.data]
   );
 
   const summary = useMemo(() => childrenSummary(children), [children]);
@@ -182,7 +167,7 @@ export const RoundDetails = ({
       title: targets ? 'Retry the Targets that did not succeed?' : 'Retry every Target?',
       content: (
         <p>
-          This creates a new {words.short} promoting the same Freight to{' '}
+          This creates a new {roundWords.short} promoting the same Freight to{' '}
           {targets ? (
             <>
               the {targets.length} Target{targets.length === 1 ? '' : 's'} of this round that did
@@ -211,7 +196,7 @@ export const RoundDetails = ({
           queryKey: getGetPromotionRolloutQueryKey(project, stageName, number)
         });
         queryClient.invalidateQueries({ queryKey: getListPromotionRolloutsQueryKey(project) });
-        message.success(`Aborting ${words.one} ${identifier}.`);
+        message.success(`Aborting ${roundWords.one} ${identifier}.`);
       }
     }
   });
@@ -221,17 +206,17 @@ export const RoundDetails = ({
   // once they have stopped. Targets it never reached keep the Freight they
   // had.
   const abort = () =>
-    isRolloutRound(round) &&
+    isNumberedRound(round) &&
     confirm({
-      title: `Abort ${words.one} ${identifier}?`,
+      title: `Abort ${roundWords.one} ${identifier}?`,
       content:
         round.status?.phase === 'Running' ? (
           <p>
             No more Promotions will be created, and those still running will be aborted. Targets
-            this {words.one} has not reached yet keep the Freight they have now.
+            this {roundWords.one} has not reached yet keep the Freight they have now.
           </p>
         ) : (
-          <p>This {words.one} has not started, so it ends without promoting to any Target.</p>
+          <p>This {roundWords.one} has not started, so it ends without promoting to any Target.</p>
         ),
       okText: 'Abort',
       okButtonProps: { danger: true },
@@ -241,18 +226,18 @@ export const RoundDetails = ({
   // Back to the list of rounds, which is this same tab without a round named.
   const back = () => navigate(generatePath(paths.stage, { name: project, stageName }));
 
-  const phase = requestPhase(request);
+  const phase = roundPhase(round);
   const { tagColor, icon, spin } = getPromotionPhasePresentation(phase);
-  const started = parseDate(request?.status?.startedAt);
-  const finished = parseDate(request?.status?.finishedAt);
-  const duration = requestDurationMs(request);
-  const maxConcurrent = request?.spec?.updateStrategy?.maxConcurrent;
-  // How many Targets may fail before the round does. Said for a rollout only,
-  // and only when it tolerates any.
-  const maxFailures = isRolloutRound(round) ? round.spec?.updateStrategy?.maxFailures : undefined;
-  const conditions = conditionSummary(request);
-  const failed = isPromotionRequestFailed(phase);
-  const retryable = isPromotionRequestRetryable(phase, retrying.length);
+  const started = parseDate(round?.status?.startedAt);
+  const finished = parseDate(round?.status?.finishedAt);
+  const duration = roundDurationMs(round);
+  const maxConcurrent = round?.spec?.updateStrategy?.maxConcurrent;
+  // How many Targets may fail before the round does. Said only when it
+  // tolerates any.
+  const maxFailures = round?.spec?.updateStrategy?.maxFailures;
+  const conditions = conditionSummary(round);
+  const failed = isRoundFailed(phase);
+  const retryable = isRoundRetryable(phase, retrying.length);
   const abortable = canAbortRollout(round);
   const aborting = isRolloutAborting(round);
 
@@ -267,19 +252,19 @@ export const RoundDetails = ({
             icon={<FontAwesomeIcon icon={faArrowLeft} />}
             onClick={back}
           >
-            {words.many}
+            {roundWords.many}
           </Button>
           <Flex gap={12} align='center' wrap>
             {/* The Stage is named in the drawer's own header, right above, so
                 the title says only what this round promotes. */}
             <Typography.Title level={4} style={{ margin: 0 }}>
-              {numbered && (
-                <RoundIdentityLabel
-                  label={identifier}
-                  hint={identifierHint}
-                  className='text-sm mr-2'
-                />
-              )}
+              {/* A rollout's number leads the title, set back like the version
+                  that ends it, as it leads its row in the list. */}
+              <RoundIdentityLabel
+                label={identifier}
+                hint={identifierHint}
+                className='text-sm mr-2'
+              />
               {freightName ? (
                 <>
                   Promote {getAlias(freight) || freightName.slice(0, 7)}
@@ -290,7 +275,7 @@ export const RoundDetails = ({
                   )}
                 </>
               ) : (
-                words.one
+                roundWords.one
               )}
             </Typography.Title>
             <Tag
@@ -301,7 +286,6 @@ export const RoundDetails = ({
               {phase}
             </Tag>
           </Flex>
-          {!numbered && <RoundIdentityLabel label={identifier} hint={identifierHint} />}
         </div>
         <Flex gap={8}>
           {aborting && (
@@ -353,15 +337,15 @@ export const RoundDetails = ({
 
       {isLoading ? (
         <LoadingState />
-      ) : !request ? (
+      ) : !round ? (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           // Only a 404 means the round is gone. Any other failure means it
           // could not be read, and saying it was deleted would be a guess.
           description={
             error && !(error instanceof ApiError && error.isNotFound())
-              ? `This ${words.one} could not be read`
-              : `This ${words.one} no longer exists`
+              ? `This ${roundWords.one} could not be read`
+              : `This ${roundWords.one} no longer exists`
           }
         />
       ) : (
@@ -381,7 +365,7 @@ export const RoundDetails = ({
                 <Typography.Text type='secondary'>none</Typography.Text>
               )}
             </Field>
-            <Field label='CREATED BY'>{getPromotionActor(request)}</Field>
+            <Field label='CREATED BY'>{getPromotionActor(round)}</Field>
             <Field label='STARTED'>
               {started ? (
                 <Tooltip title={formatDistanceToNow(started, { addSuffix: true })}>

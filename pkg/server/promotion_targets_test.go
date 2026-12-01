@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 )
 
@@ -102,10 +102,21 @@ func Test_server_createPromotionRollout(t *testing.T) {
 	errRefused := libhttp.ErrorStr("refused", http.StatusBadRequest)
 
 	testCases := []struct {
-		name    string
-		creator *fakeRolloutCreator
-		assert  func(*testing.T, *fakeRolloutCreator, *kargoapi.PromotionRollout, error)
+		name     string
+		disabled bool
+		creator  *fakeRolloutCreator
+		assert   func(*testing.T, *fakeRolloutCreator, *kargoapi.PromotionRollout, error)
 	}{
+		{
+			name:     "on a server that does not create rollouts",
+			disabled: true,
+			creator:  &fakeRolloutCreator{},
+			assert: func(t *testing.T, creator *fakeRolloutCreator, rollout *kargoapi.PromotionRollout, err error) {
+				require.ErrorIs(t, err, errPromotionRolloutsDisabled)
+				require.Nil(t, rollout)
+				require.Empty(t, creator.creations)
+			},
+		},
 		{
 			name: "without a database",
 			assert: func(t *testing.T, _ *fakeRolloutCreator, rollout *kargoapi.PromotionRollout, err error) {
@@ -140,7 +151,9 @@ func Test_server_createPromotionRollout(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			s := &server{}
+			s := &server{
+				cfg: config.ServerConfig{PromotionRolloutsEnabled: !testCase.disabled},
+			}
 			if testCase.creator != nil {
 				s.rolloutCreator = testCase.creator
 			}
@@ -150,26 +163,4 @@ func Test_server_createPromotionRollout(t *testing.T) {
 			testCase.assert(t, testCase.creator, rollout, err)
 		})
 	}
-}
-
-func Test_server_getListTargetsFn(t *testing.T) {
-	t.Parallel()
-	t.Run("without a database", func(t *testing.T) {
-		t.Parallel()
-		_, err := (&server{}).getListTargetsFn()
-		require.ErrorIs(t, err, errDatabaseNotConfigured)
-	})
-	t.Run("with a database", func(t *testing.T) {
-		t.Parallel()
-		errListing := errors.New("listing failed")
-		s := &server{
-			listTargetsFn: func(context.Context, string) ([]kargoapi.Target, error) {
-				return nil, errListing
-			},
-		}
-		fn, err := s.getListTargetsFn()
-		require.NoError(t, err)
-		_, err = fn(t.Context(), "fake-project")
-		require.ErrorIs(t, err, errListing)
-	})
 }

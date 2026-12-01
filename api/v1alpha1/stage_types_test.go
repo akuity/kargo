@@ -327,7 +327,6 @@ func TestStage_PromotionInProgress(t *testing.T) {
 			stage: &Stage{
 				Status: StageStatus{
 					LastPromotion:        &PromotionReference{Name: "fake-promotion"},
-					LastPromotionRequest: &PromotionRequestReference{Name: "fake-request"},
 					LastPromotionRollout: &PromotionRolloutReference{Name: "fake-rollout"},
 				},
 			},
@@ -337,15 +336,6 @@ func TestStage_PromotionInProgress(t *testing.T) {
 			stage: &Stage{
 				Status: StageStatus{
 					CurrentPromotion: &PromotionReference{Name: "fake-promotion"},
-				},
-			},
-			expected: true,
-		},
-		{
-			name: "current PromotionRequest",
-			stage: &Stage{
-				Status: StageStatus{
-					CurrentPromotionRequest: &PromotionRequestReference{Name: "fake-request"},
 				},
 			},
 			expected: true,
@@ -401,7 +391,6 @@ func TestStage_LastPromotionName(t *testing.T) {
 				Status: StageStatus{
 					LastPromotion:        &PromotionReference{Name: "fake-promotion"},
 					LastPromotionRollout: &PromotionRolloutReference{Name: "fake-rollout"},
-					LastPromotionRequest: &PromotionRequestReference{Name: "fake-request"},
 				},
 			},
 			expected: "fake-promotion",
@@ -414,25 +403,6 @@ func TestStage_LastPromotionName(t *testing.T) {
 				},
 			},
 			expected: "fake-rollout",
-		},
-		{
-			name: "last PromotionRollout comes before last PromotionRequest",
-			stage: &Stage{
-				Status: StageStatus{
-					LastPromotionRollout: &PromotionRolloutReference{Name: "fake-rollout"},
-					LastPromotionRequest: &PromotionRequestReference{Name: "fake-request"},
-				},
-			},
-			expected: "fake-rollout",
-		},
-		{
-			name: "last PromotionRequest",
-			stage: &Stage{
-				Status: StageStatus{
-					LastPromotionRequest: &PromotionRequestReference{Name: "fake-request"},
-				},
-			},
-			expected: "fake-request",
 		},
 	}
 	for _, testCase := range testCases {

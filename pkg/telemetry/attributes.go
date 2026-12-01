@@ -29,9 +29,6 @@ const (
 	// PromotionKey is the attribute under which the name of a Promotion is
 	// recorded.
 	PromotionKey = attribute.Key("kargo.promotion")
-	// PromotionRequestKey is the attribute under which the name of a
-	// PromotionRequest is recorded.
-	PromotionRequestKey = attribute.Key("kargo.promotion_request")
 	// FreightKey is the attribute under which the name of a Freight is
 	// recorded.
 	FreightKey = attribute.Key("kargo.freight")

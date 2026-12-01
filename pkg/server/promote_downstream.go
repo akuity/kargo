@@ -55,16 +55,14 @@ type promoteDownstreamRequest struct {
 // @Description Creates a Promotion resource for each of a Stage's immediately
 // @Description downstream Stages, returned under "promotions". Downstream
 // @Description Stages that select Targets each yield, in place of a
-// @Description Promotion, a PromotionRollout on a server that creates
-// @Description PromotionRollouts, returned under "promotionRollouts", or a
-// @Description PromotionRequest otherwise, returned under
-// @Description "promotionRequests"; each key is present only when it has
+// @Description Promotion, a PromotionRollout, returned under
+// @Description "promotionRollouts", which is present only when it has
 // @Description entries. Each promotes to every Target its Stage governs, at
 // @Description the Stage's pace. A Stage that could not be promoted to is
 // @Description reported under "errors", with a 207 status, and the rest
-// @Description are still promoted to. On a server that creates
-// @Description PromotionRollouts, that includes a Stage that governs no
-// @Description Targets.
+// @Description are still promoted to. That includes a Stage that governs no
+// @Description Targets, and every Stage that selects Targets on a server that
+// @Description does not create PromotionRollouts.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json
@@ -168,7 +166,6 @@ func (s *server) promoteDownstream(c *gin.Context) {
 
 	promoteErrs := make([]error, 0, len(downstreams))
 	createdPromos := make([]*kargoapi.Promotion, 0, len(downstreams))
-	createdPromoReqs := make([]*kargoapi.PromotionRequest, 0, len(downstreams))
 	createdRollouts := make([]*kargoapi.PromotionRollout, 0, len(downstreams))
 
 	for _, downstream := range downstreams {
@@ -179,30 +176,16 @@ func (s *server) promoteDownstream(c *gin.Context) {
 		}
 
 		// A downstream Stage that selects Targets fans Freight out to them via
-		// a PromotionRollout, or a PromotionRequest on a server that does not
-		// create rollouts, rather than promoting to itself with a Promotion.
+		// a PromotionRollout rather than promoting to itself with a Promotion.
 		// Promote downstream never names Targets or an update strategy: it
 		// promotes to every Target the Stage governs, at the Stage's pace.
 		if downstream.IsTargetAware() {
-			// TODO(promotion-requests): a server that does not create
-			// rollouts falls back to a PromotionRequest. Remove this check,
-			// and the fallback below it, along with PromotionRequests.
-			if s.cfg.PromotionRolloutsEnabled {
-				rollout, err := s.createPromotionRollout(ctx, &downstream, freight, nil, nil)
-				if err != nil {
-					promoteErrs = append(promoteErrs, err)
-					continue
-				}
-				createdRollouts = append(createdRollouts, rollout)
-				continue
-			}
-			newPromoReq, err := s.createPromotionRequest(ctx, &downstream, freight, true, nil, nil)
+			rollout, err := s.createPromotionRollout(ctx, &downstream, freight, nil, nil)
 			if err != nil {
 				promoteErrs = append(promoteErrs, err)
 				continue
 			}
-
-			createdPromoReqs = append(createdPromoReqs, newPromoReq)
+			createdRollouts = append(createdRollouts, rollout)
 			continue
 		}
 
@@ -215,9 +198,6 @@ func (s *server) promoteDownstream(c *gin.Context) {
 	}
 
 	response := gin.H{"promotions": createdPromos}
-	if len(createdPromoReqs) > 0 {
-		response["promotionRequests"] = createdPromoReqs
-	}
 	if len(createdRollouts) > 0 {
 		response["promotionRollouts"] = createdRollouts
 	}

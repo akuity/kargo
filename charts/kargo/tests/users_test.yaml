@@ -62,7 +62,7 @@ tests:
         isKind:
           of: ClusterRole
 
-  - it: grants admins full PromotionRequest and PromotionRollout access
+  - it: grants admins full PromotionRollout access
     documentSelector:
       path: metadata.name
       value: kargo-admin
@@ -78,7 +78,6 @@ tests:
               - freights
               - projects
               - projectconfigs
-              - promotionrequests
               - promotionrollouts
               - promotiontasks
               - stages
@@ -110,7 +109,7 @@ tests:
               - list
               - watch
 
-  - it: grants viewers read-only PromotionRequest and PromotionRollout access
+  - it: grants viewers read-only PromotionRollout access
     documentSelector:
       path: metadata.name
       value: kargo-viewer
@@ -127,7 +126,6 @@ tests:
               - projects
               - projectconfigs
               - promotions
-              - promotionrequests
               - promotionrollouts
               - promotiontasks
               - stages

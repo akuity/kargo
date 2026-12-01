@@ -622,3 +622,91 @@ func TestNewPromotionRolloutForSelectTargets(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestCalculateRolloutUpdateStrategy(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name             string
+		stageStrategy    kargoapi.TargetUpdateStrategy
+		targetCount      int
+		expectedStrategy *kargoapi.PromotionRolloutUpdateStrategy
+	}{
+		{
+			name:             "empty strategy maps to 0-s",
+			targetCount:      100,
+			stageStrategy:    kargoapi.TargetUpdateStrategy{},
+			expectedStrategy: &kargoapi.PromotionRolloutUpdateStrategy{},
+		},
+		{
+			name:        "number values map as is",
+			targetCount: 100,
+			stageStrategy: kargoapi.TargetUpdateStrategy{
+				MaxConcurrent: new(intstr.FromInt(10)),
+				MaxFailures:   new(intstr.FromInt(10)),
+			},
+			expectedStrategy: &kargoapi.PromotionRolloutUpdateStrategy{
+				MaxConcurrent: 10,
+				MaxFailures:   10,
+			},
+		},
+		{
+			name:        "percentage values resolve in actual values",
+			targetCount: 1000,
+			stageStrategy: kargoapi.TargetUpdateStrategy{
+				MaxConcurrent: new(intstr.FromString("16%")),
+				MaxFailures:   new(intstr.FromString("8%")),
+			},
+			expectedStrategy: &kargoapi.PromotionRolloutUpdateStrategy{
+				MaxConcurrent: 160,
+				MaxFailures:   80,
+			},
+		},
+		{
+			name:        "percentage values rounded up",
+			targetCount: 1111,
+			stageStrategy: kargoapi.TargetUpdateStrategy{
+				MaxConcurrent: new(intstr.FromString("16%")),
+				MaxFailures:   new(intstr.FromString("8%")),
+			},
+			expectedStrategy: &kargoapi.PromotionRolloutUpdateStrategy{
+				MaxConcurrent: 178,
+				MaxFailures:   89,
+			},
+		},
+		{
+			name:        "low percent value resolves into 1",
+			targetCount: 5,
+			stageStrategy: kargoapi.TargetUpdateStrategy{
+				MaxConcurrent: new(intstr.FromString("5%")),
+				MaxFailures:   new(intstr.FromString("5%")),
+			},
+			expectedStrategy: &kargoapi.PromotionRolloutUpdateStrategy{
+				MaxConcurrent: 1,
+				MaxFailures:   1,
+			},
+		},
+
+		{
+			name:        "over 100% is not an error",
+			targetCount: 100,
+			stageStrategy: kargoapi.TargetUpdateStrategy{
+				MaxConcurrent: new(intstr.FromString("105%")),
+			},
+			expectedStrategy: &kargoapi.PromotionRolloutUpdateStrategy{
+				MaxConcurrent: 105,
+				MaxFailures:   0,
+			},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			resultStrategy, err := calculateRolloutUpdateStrategy(testCase.stageStrategy, testCase.targetCount)
+			require.NoError(t, err)
+
+			require.Equal(t, testCase.expectedStrategy, resultStrategy)
+		})
+	}
+}

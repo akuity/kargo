@@ -140,7 +140,6 @@ func TestNewServer_rolloutCreator(t *testing.T) {
 				nil,
 			).(*server)
 			require.True(t, ok)
-			require.Equal(t, testCase.db != nil, s.listTargetsFn != nil)
 			require.Equal(t, testCase.wired, s.rolloutCreator != nil)
 			if testCase.cfg.PromotionRolloutCheck != nil {
 				// The Creator asks the configured check before it reads or

@@ -85,8 +85,6 @@ export const statusSignature = (stages: Stage[]): string =>
       JSON.stringify([
         stage.metadata?.name || '',
         stage.status?.lastPromotionRollout?.name || '',
-        stage.status?.currentPromotionRequest?.name || '',
-        stage.status?.lastPromotionRequest?.name || '',
         stage.status?.lastPromotion?.name || '',
         stage.status?.freightHistory?.[0]?.id || '',
         stage.spec?.targets?.selectors || []
