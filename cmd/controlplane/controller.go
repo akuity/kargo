@@ -209,7 +209,7 @@ func (o *controllerOptions) run(ctx context.Context) error {
 	// a Target fail.
 	var targetClient *apiserver.Client
 	if o.APIServer.Address != "" {
-		if targetClient, err = apiserver.New(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
+		if targetClient, err = apiserver.NewClient(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
 			return fmt.Errorf("error configuring access to Targets: %w", err)
 		}
 	} else {

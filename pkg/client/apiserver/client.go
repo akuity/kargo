@@ -76,28 +76,38 @@ func ClientConfigFromEnv() ClientConfig {
 	return cfg
 }
 
-// Client reads Targets and reads and creates PromotionRollouts through the
-// Kargo API server, using the generated client that the CLI uses too.
+// Client wraps the generated API client: it makes requests of the Kargo API
+// server and returns what the server answers as Kargo's own API types. Its
+// errors carry what the server said; see ResponseError and IsRetryable.
 type Client struct {
 	api *kargogen.APIClient
 }
 
-// New returns a Client for the API server the config locates, acting as the
-// ServiceAccount that restCfg, the component's Kubernetes configuration for
-// the control plane, authenticates as. See NewAPIClient for how it
+// NewClient returns a Client for the API server the config locates, acting as
+// the ServiceAccount that restCfg, the component's Kubernetes configuration
+// for the control plane, authenticates as. See NewAPIClient for how it
 // authenticates.
-func New(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, error) {
+func NewClient(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, error) {
 	api, err := NewAPIClient(ctx, cfg, restCfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api}, nil
+	return NewClientFromAPIClient(api), nil
+}
+
+// NewClientFromAPIClient returns a Client that makes its requests through
+// api, a generated client NewAPIClient returned. A component that makes
+// requests Client does not offer as well as those it does uses one generated
+// client for both, and so checks its identity and mints its tokens once.
+func NewClientFromAPIClient(api *kargogen.APIClient) *Client {
+	return &Client{api: api}
 }
 
 // NewAPIClient returns the generated API client, configured for the API
 // server the config locates and authenticated the way Client is, for a
 // component that makes requests Client does not offer. Wrap a request's
-// error with ResponseError to read what the API server said.
+// error with ResponseError to read what the API server said, and pass the
+// client to NewClientFromAPIClient for the requests Client does offer.
 //
 // The client acts as the ServiceAccount that restCfg, the component's
 // Kubernetes configuration for the control plane, authenticates as. It asks
