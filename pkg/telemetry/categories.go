@@ -21,6 +21,8 @@ const (
 	CategoryStage Category = "stage"
 	// CategoryRefresh covers refresh request spans.
 	CategoryRefresh Category = "refresh"
+	// CategoryAdmission covers admission review spans.
+	CategoryAdmission Category = "admission"
 )
 
 // categories maps every Category to whether it is on by default.
@@ -29,6 +31,7 @@ var categories = map[Category]bool{
 	CategoryDiscovery: false,
 	CategoryStage:     false,
 	CategoryRefresh:   false,
+	CategoryAdmission: false,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

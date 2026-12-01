@@ -74,6 +74,28 @@ const (
 	// skipped its clone is recorded.
 	CloneSkippedKey = attribute.Key("kargo.discovery.clone_skipped")
 
+	// AdmissionOperationKey is the attribute under which an admission
+	// request's operation (CREATE, UPDATE, DELETE) is recorded.
+	AdmissionOperationKey = attribute.Key("kargo.admission.operation")
+	// AdmissionAllowedKey is the attribute under which whether an admission
+	// request was allowed is recorded.
+	AdmissionAllowedKey = attribute.Key("kargo.admission.allowed")
+	// AdmissionReasonKey is the attribute under which a denial's reason is
+	// recorded.
+	AdmissionReasonKey = attribute.Key("kargo.admission.reason")
+	// AdmissionMessageKey is the attribute under which a denial's message is
+	// recorded.
+	AdmissionMessageKey = attribute.Key("kargo.admission.message")
+	// AdmissionCodeKey is the attribute under which a denial's HTTP code is
+	// recorded.
+	AdmissionCodeKey = attribute.Key("kargo.admission.code")
+	// AdmissionPatchedKey is the attribute under which whether a mutating
+	// webhook returned a patch is recorded.
+	AdmissionPatchedKey = attribute.Key("kargo.admission.patched")
+	// AdmissionDryRunKey is the attribute under which whether an admission
+	// request was a dry run is recorded.
+	AdmissionDryRunKey = attribute.Key("kargo.admission.dry_run")
+
 	// StepAliasKey is the attribute under which a promotion step's alias is
 	// recorded.
 	StepAliasKey = attribute.Key("kargo.promotion.step.alias")
