@@ -219,6 +219,68 @@ func (b *baseRepo) setupUser(homeDir string, user *User) error {
 	return nil
 }
 
+// validateRepoURL returns an error if the provided URL is neither an HTTP(S)
+// URL nor an SSH URL. These are the only transports supported for accessing
+// remote repositories. Anything else, including a local path, is rejected.
+func validateRepoURL(repoURL string) error {
+	if isSCPStyleURL(repoURL) {
+		return nil
+	}
+	u, err := url.Parse(repoURL)
+	if err != nil {
+		// The URL is deliberately omitted because it may contain credentials
+		// that cannot be redacted when it fails to parse.
+		return errors.New(
+			"unsupported repository URL: only HTTP(S) and SSH URLs are supported",
+		)
+	}
+	// Git recognizes a scheme only when "://" immediately follows it.
+	if scheme, _, ok := strings.Cut(repoURL, "://"); ok {
+		switch strings.ToLower(scheme) {
+		case "http", "https", "ssh":
+			return nil
+		}
+	}
+	return fmt.Errorf(
+		"unsupported repository URL %q: only HTTP(S) and SSH URLs are supported",
+		u.Redacted(),
+	)
+}
+
+// isSCPStyleURL returns true if Git treats the provided URL as an SCP-style
+// SSH URL (i.e. [user@]host:path). Git does so when the URL does not contain
+// "://", does contain a colon, and has no slash before the first colon, unless
+// the URL names a remote helper (i.e. <transport>::<address>, such as
+// ext::<command>). A URL beginning with "-" is not SCP-style either, because
+// Git refuses a host name beginning with "-" and the git CLI would parse the
+// URL as an option.
+func isSCPStyleURL(repoURL string) bool {
+	if strings.HasPrefix(repoURL, "-") || strings.Contains(repoURL, "://") {
+		return false
+	}
+	host, path, ok := strings.Cut(repoURL, ":")
+	if !ok || host == "" || strings.Contains(host, "/") {
+		return false
+	}
+	return !strings.HasPrefix(path, ":") || !isURLScheme(host)
+}
+
+// isURLScheme returns true if the provided string consists only of the
+// characters Git permits in a URL scheme or remote helper name: an ASCII
+// letter or digit, followed by any number of ASCII letters, digits, "+", "-"
+// or ".".
+func isURLScheme(s string) bool {
+	for i, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case i > 0 && (c == '+' || c == '-' || c == '.'):
+		default:
+			return false
+		}
+	}
+	return s != ""
+}
+
 // setupAuth configures the git CLI with authentication information. The
 // directory specified by homeDir is used as a virtual home directory for
 // storing ssh keys if applicable.

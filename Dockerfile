@@ -55,6 +55,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
       -trimpath \
+      -ldflags "-w" \
+      -o bin/helm-wrapper \
+      ./cmd/helm-wrapper
+
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+      -trimpath \
       -ldflags "-w -X ${VERSION_PACKAGE}.version=${VERSION} -X ${VERSION_PACKAGE}.buildDate=$(date -u +'%Y-%m-%dT%H:%M:%SZ') -X ${VERSION_PACKAGE}.gitCommit=${GIT_COMMIT} -X ${VERSION_PACKAGE}.gitTreeState=${GIT_TREE_STATE}" \
       -o bin/kargo \
       ./cmd/controlplane \
@@ -151,6 +158,7 @@ RUN apk update && apk add ca-certificates git gpg gpg-agent openssh-client tini
 # by the kustomize-build step's Helm plugin) rather than a distro package.
 COPY --from=helm-builder /helm-build/helm /usr/local/bin/helm
 COPY bin/credential-helper /usr/local/bin/credential-helper
+COPY bin/helm-wrapper /usr/local/bin/helm-wrapper
 COPY bin/controlplane/kargo /usr/local/bin/kargo
 
 RUN adduser -D -H -u 1000 kargo

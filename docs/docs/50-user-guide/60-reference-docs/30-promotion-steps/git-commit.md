@@ -15,7 +15,7 @@ step](git-push.md).
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| `path` | `string` | Y | Path to a Git working tree containing changes to be committed. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process. |
+| `path` | `string` | Y | Path to a Git working tree containing changes to be committed, or to a directory inside one. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process. The working tree must have been created by a [`git-clone`](git-clone.md) step. The step fails if the working tree contains any `.git` file or directory that `git-clone` did not create, such as one extracted from an archive. |
 | `message` | `string` | Y | The commit message. |
 | `author` | `object` | N | **Deprecated (v1.10.0, removal in v1.12.0).** Optional authorship information for the commit. Configure authorship in the [`git-clone`](./git-clone.md) step instead. |
 | `author.name` | `string` | Y | **Deprecated.** The committer's name. |

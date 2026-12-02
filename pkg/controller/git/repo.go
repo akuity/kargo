@@ -70,6 +70,9 @@ func Clone(
 	clientOpts *ClientOptions,
 	cloneOpts *CloneOptions,
 ) (Repo, error) {
+	if err := validateRepoURL(repoURL); err != nil {
+		return nil, err
+	}
 	if clientOpts == nil {
 		clientOpts = &ClientOptions{}
 	}

@@ -2,12 +2,12 @@ package builtin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	securejoin "github.com/cyphar/filepath-securejoin"
 	securefs "github.com/fluxcd/pkg/kustomize/filesys"
 	"github.com/xeipuuv/gojsonschema"
 	kustypes "sigs.k8s.io/kustomize/api/types"
@@ -15,13 +15,16 @@ import (
 	"sigs.k8s.io/yaml"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/io/fs"
 	"github.com/akuity/kargo/pkg/kustomize"
 	"github.com/akuity/kargo/pkg/promotion"
 	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
 )
 
 const stepKindKustomizeBuild = "kustomize-build"
+
+// helmWrapperPath is where the helm-wrapper executable is installed. Kustomize
+// is made to run it instead of helm itself. See cmd/helm-wrapper.
+const helmWrapperPath = "/usr/local/bin/helm-wrapper"
 
 func init() {
 	promotion.DefaultStepRunnerRegistry.MustRegister(
@@ -36,6 +39,8 @@ func init() {
 // that builds a set of Kubernetes manifests using Kustomize.
 type kustomizeBuilder struct {
 	schemaLoader gojsonschema.JSONLoader
+	// helmCommand is the executable Kustomize runs to render Helm charts.
+	helmCommand string
 }
 
 // newKustomizeBuilder returns an implementation of the
@@ -44,6 +49,7 @@ type kustomizeBuilder struct {
 func newKustomizeBuilder(promotion.StepRunnerCapabilities) promotion.StepRunner {
 	return &kustomizeBuilder{
 		schemaLoader: getConfigSchemaLoader(stepKindKustomizeBuild),
+		helmCommand:  helmWrapperPath,
 	}
 }
 
@@ -77,22 +83,28 @@ func (k *kustomizeBuilder) run(
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
 
+	// Prepare the path to the Kustomization.
+	kusPath, err := promotion.ExternalPath(stepCtx, cfg.Path)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
+	}
+
 	// Prepare the output path.
-	outPath, err := securejoin.SecureJoin(stepCtx.WorkDir, cfg.OutPath)
+	outPath, err := promotion.WorkspacePath(cfg.OutPath)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
 
 	// Build the manifests and write them to the output path.
-	if err = kustomizeBuild(
+	if err = k.kustomizeBuild(
 		diskFS,
-		filepath.Join(stepCtx.WorkDir, cfg.Path),
+		stepCtx.Root,
+		kusPath,
 		cfg.Plugin,
 		func(rm kustomize.ResMap) error {
-			if writeErr := k.writeResult(rm, outPath, cfg.OutputFormat); writeErr != nil {
+			if writeErr := k.writeResult(stepCtx.Root, rm, outPath, cfg.OutputFormat); writeErr != nil {
 				return fmt.Errorf(
-					"failed to write built manifests to %q: %w", cfg.OutPath,
-					fs.SanitizePathError(writeErr, stepCtx.WorkDir),
+					"failed to write built manifests to %q: %w", cfg.OutPath, writeErr,
 				)
 			}
 			return nil
@@ -103,20 +115,25 @@ func (k *kustomizeBuilder) run(
 	return promotion.StepResult{Status: kargoapi.PromotionStepStatusSucceeded}, nil
 }
 
-func (k *kustomizeBuilder) writeResult(rm kustomize.ResMap, outPath string, outputFmt *builtin.OutputFormat) error {
+func (k *kustomizeBuilder) writeResult(
+	root *os.Root,
+	rm kustomize.ResMap,
+	outPath string,
+	outputFmt *builtin.OutputFormat,
+) error {
 	if ext := filepath.Ext(outPath); ext == ".yaml" || ext == ".yml" {
-		if err := os.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
+		if err := root.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
 			return err
 		}
 		b, err := rm.AsYaml()
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(outPath, b, 0o600)
+		return root.WriteFile(outPath, b, 0o600)
 	}
 
 	// If the output path is a directory, write each manifest to a separate file.
-	if err := os.MkdirAll(outPath, 0o700); err != nil {
+	if err := root.MkdirAll(outPath, 0o700); err != nil {
 		return err
 	}
 
@@ -127,9 +144,9 @@ func (k *kustomizeBuilder) writeResult(rm kustomize.ResMap, outPath string, outp
 	}
 	switch format {
 	case builtin.Kargo:
-		return k.writeIndividualFiles(outPath, rm, k.fileNameKargo)
+		return k.writeIndividualFiles(root, outPath, rm, k.fileNameKargo)
 	case builtin.Kustomize:
-		return k.writeIndividualFiles(outPath, rm, k.fileNameKustomize)
+		return k.writeIndividualFiles(root, outPath, rm, k.fileNameKustomize)
 	default:
 		return fmt.Errorf("unsupported output format: %v", format)
 	}
@@ -137,13 +154,20 @@ func (k *kustomizeBuilder) writeResult(rm kustomize.ResMap, outPath string, outp
 
 // kustomizeBuild builds the manifests in the given directory using Kustomize
 // and calls use with the result. use must not retain the ResMap; see
-// kustomize.Build.
-func kustomizeBuild(
+// kustomize.Build. Kustomization files and Helm chart inflation settings read
+// during the build are validated against root; see kustomizeValidatorFS.
+// Kustomize runs the kustomizeBuilder's helmCommand to render Helm charts, and
+// the build fails if none is configured.
+func (k *kustomizeBuilder) kustomizeBuild(
 	kusFS filesys.FileSystem,
+	root *os.Root,
 	path string,
 	pluginCfg *builtin.Plugin,
 	use func(kustomize.ResMap) error,
 ) error {
+	if k.helmCommand == "" {
+		return errors.New("helm command is not configured")
+	}
 	// Disable plugins (i.e. "function based" plugins), but enable builtins
 	// (e.g. transformers, generators).
 	buildPluginCfg := kustypes.DisabledPluginConfig()
@@ -151,7 +175,7 @@ func kustomizeBuild(
 	// the further Helm files (e.g. cache, data) are stored in a temporary
 	// directory, AS LONG AS the global configuration is not set.
 	buildPluginCfg.HelmConfig.Enabled = true
-	buildPluginCfg.HelmConfig.Command = "helm"
+	buildPluginCfg.HelmConfig.Command = k.helmCommand
 
 	if pluginCfg != nil && pluginCfg.Helm != nil {
 		buildPluginCfg.HelmConfig.ApiVersions = pluginCfg.Helm.APIVersions
@@ -167,8 +191,11 @@ func kustomizeBuild(
 
 	// Reject remote entries whose Git ref would be interpreted by git as an
 	// option. See kustomizeValidatorFS.
-	validatingFS := newKustomizeValidatorFS(kusFS)
-	if err := kustomize.Build(validatingFS, path, buildOptions, use); err != nil {
+	validatingFS, err := newKustomizeValidatorFS(kusFS, root)
+	if err != nil {
+		return err
+	}
+	if err = kustomize.Build(validatingFS, path, buildOptions, use); err != nil {
 		// Kustomize obscures validation errors (see kustomizeValidatorFS), so
 		// report them in preference to whatever error Kustomize returned.
 		if validationErr := validatingFS.Err(); validationErr != nil {
@@ -193,26 +220,31 @@ type fileNameFunc func(res *kustomize.Resource, multipleNamespaces bool) string
 //
 // Copyright 2019 The Kubernetes Authors.
 // SPDX-License-Identifier: Apache-2.0
-func (k *kustomizeBuilder) writeIndividualFiles(dirPath string, m kustomize.ResMap, fileNameFn fileNameFunc) error {
+func (k *kustomizeBuilder) writeIndividualFiles(
+	root *os.Root,
+	dirPath string,
+	m kustomize.ResMap,
+	fileNameFn fileNameFunc,
+) error {
 	byNamespace := m.GroupedByCurrentNamespace()
 	multiNs := len(byNamespace) > 1
 
 	for _, resList := range byNamespace {
 		for _, res := range resList {
-			if err := k.writeResource(dirPath, fileNameFn(res, multiNs), res); err != nil {
+			if err := k.writeResource(root, dirPath, fileNameFn(res, multiNs), res); err != nil {
 				return err
 			}
 		}
 	}
 	for _, res := range m.ClusterScoped() {
-		if err := k.writeResource(dirPath, fileNameFn(res, false), res); err != nil {
+		if err := k.writeResource(root, dirPath, fileNameFn(res, false), res); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (k *kustomizeBuilder) writeResource(path, fName string, res *kustomize.Resource) error {
+func (k *kustomizeBuilder) writeResource(root *os.Root, path, fName string, res *kustomize.Resource) error {
 	// Filenames are derived from rendered resource metadata, which is untrusted
 	// input. Reject anything that isn't a plain filename so a malicious or
 	// malformed resource cannot write outside path.
@@ -227,7 +259,7 @@ func (k *kustomizeBuilder) writeResource(path, fName string, res *kustomize.Reso
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(path, fName), yml, 0o600)
+	return root.WriteFile(filepath.Join(path, fName), yml, 0o600)
 }
 
 // fileNameKargo generates filenames in Kargo format: [namespace-]kind-name.yaml.

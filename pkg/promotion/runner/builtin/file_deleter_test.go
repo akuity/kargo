@@ -216,6 +216,56 @@ func Test_fileDeleter_run(t *testing.T) {
 				assert.NoError(t, statErr)
 			},
 		},
+		{
+			name: "path attempting to traverse outside workDir errors",
+			setupFiles: func(t *testing.T) string {
+				tmpDir := t.TempDir()
+				// A file that lives one level above the workDir.
+				escapePath := filepath.Join(filepath.Dir(tmpDir), "escape-target")
+				require.NoError(t, os.WriteFile(escapePath, []byte("x"), 0o600))
+				t.Cleanup(func() { _ = os.Remove(escapePath) })
+				return tmpDir
+			},
+			cfg: builtin.DeleteConfig{
+				Path: "../escape-target",
+			},
+			assertions: func(t *testing.T, workDir string, result promotion.StepResult, err error) {
+				assert.Error(t, err)
+				assert.Equal(t, promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, result)
+				assert.ErrorContains(t, err, "outside the working directory")
+				// The external target is not deleted.
+				_, statErr := os.Stat(filepath.Join(filepath.Dir(workDir), "escape-target"))
+				assert.NoError(t, statErr)
+			},
+		},
+		{
+			name: "does not delete external files through a symlink",
+			setupFiles: func(t *testing.T) string {
+				tmpDir := t.TempDir()
+				extDir := filepath.Join(filepath.Dir(tmpDir), "kargo-ext-literal")
+				require.NoError(t, os.Mkdir(extDir, 0o755))
+				require.NoError(t, os.WriteFile(
+					filepath.Join(extDir, "secret.txt"), []byte("x"), 0o600))
+				t.Cleanup(func() { _ = os.RemoveAll(extDir) })
+				require.NoError(t, os.Symlink(extDir, filepath.Join(tmpDir, "link")))
+				return tmpDir
+			},
+			cfg: builtin.DeleteConfig{
+				Path: "link/secret.txt",
+			},
+			assertions: func(t *testing.T, workDir string, result promotion.StepResult, err error) {
+				assert.Error(t, err)
+				assert.Equal(t, promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, result)
+				assert.ErrorContains(t, err, "path escapes from parent")
+				// The external file must survive.
+				_, statErr := os.Stat(
+					filepath.Join(filepath.Dir(workDir), "kargo-ext-literal", "secret.txt"))
+				assert.NoError(t, statErr)
+				// The symlink itself is also retained
+				_, lstatErr := os.Lstat(filepath.Join(workDir, "link"))
+				assert.NoError(t, lstatErr)
+			},
+		},
 	}
 	runner := &fileDeleter{}
 
@@ -224,10 +274,26 @@ func Test_fileDeleter_run(t *testing.T) {
 			workDir := tt.setupFiles(t)
 			result, err := runner.run(
 				t.Context(),
-				&promotion.StepContext{WorkDir: workDir},
+				newTestStepContext(t, workDir),
 				tt.cfg,
 			)
 			tt.assertions(t, workDir, result, err)
 		})
 	}
+}
+
+func Test_fileDeleter_run_escapingSymlink(t *testing.T) {
+	workDir, outside := escapingWorkspace(t)
+	// A symlink outside the workspace, reachable only through the escaping
+	// "out" link.
+	require.NoError(t, os.Symlink("target", filepath.Join(outside, "link")))
+	result, err := (&fileDeleter{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.DeleteConfig{Path: "out/link"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, result.Status)
+	_, err = os.Lstat(filepath.Join(outside, "link"))
+	require.NoError(t, err)
 }

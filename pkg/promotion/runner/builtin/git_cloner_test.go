@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sosedoff/gitkit"
@@ -110,6 +111,46 @@ func Test_gitCloner_convert(t *testing.T) {
 			},
 			expectedProblems: []string{
 				"checkout.0: Must validate one and only one schema",
+			},
+		},
+		{
+			name: "checkout path '.' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "."}},
+			},
+			expectedProblems: []string{
+				`path "." is the working directory itself`,
+			},
+		},
+		{
+			name: "checkout path '/' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "/"}},
+			},
+			expectedProblems: []string{
+				`path "/" is the working directory itself`,
+			},
+		},
+		{
+			name: "checkout path './' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "./"}},
+			},
+			expectedProblems: []string{
+				`path "./" is the working directory itself`,
+			},
+		},
+		{
+			name: "checkout path 'a/..' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "a/.."}},
+			},
+			expectedProblems: []string{
+				`path "a/.." is the working directory itself`,
 			},
 		},
 		{
@@ -345,9 +386,7 @@ func Test_gitCloner_run(t *testing.T) {
 	runner, ok := r.(*gitCloner)
 	require.True(t, ok)
 
-	stepCtx := &promotion.StepContext{
-		WorkDir: t.TempDir(),
-	}
+	stepCtx := newTestStepContext(t, newTestWorkspace(t))
 
 	res, err := runner.run(
 		t.Context(),
@@ -369,6 +408,23 @@ func Test_gitCloner_run(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	// Repository storage lives beside the working directory, not in it.
+	workEntries, err := os.ReadDir(stepCtx.WorkDir)
+	require.NoError(t, err)
+	for _, entry := range workEntries {
+		require.False(t, strings.HasPrefix(entry.Name(), "repo-"))
+	}
+	storageEntries, err := os.ReadDir(
+		filepath.Join(filepath.Dir(stepCtx.WorkDir), promotion.GitStorageDirName),
+	)
+	require.NoError(t, err)
+	repoCount := 0
+	for _, entry := range storageEntries {
+		if strings.HasPrefix(entry.Name(), "repo-") {
+			repoCount++
+		}
+	}
+	require.Equal(t, 1, repoCount)
 	require.DirExists(t, filepath.Join(stepCtx.WorkDir, "src"))
 	// The checked out main branch should have the content we know is in the
 	// test remote's main branch.
@@ -394,6 +450,39 @@ func Test_gitCloner_run(t *testing.T) {
 		},
 		res.Output["commits"],
 	)
+
+	// A workspace without a sibling storage directory cannot be cloned into.
+	noStorageParent := t.TempDir()
+	noStorageWorkDir := filepath.Join(noStorageParent, promotion.WorkDirName)
+	require.NoError(t, os.Mkdir(noStorageWorkDir, 0o700))
+	resolvedParent, err := filepath.EvalSymlinks(noStorageParent)
+	require.NoError(t, err)
+	res, err = runner.run(
+		t.Context(),
+		newTestStepContext(t, noStorageWorkDir),
+		builtin.GitCloneConfig{
+			RepoURL:  fmt.Sprintf("%s/test.git", server.URL),
+			Checkout: []builtin.Checkout{{Commit: srcBranchCommitID, Path: "src"}},
+		},
+	)
+	require.ErrorContains(
+		t, err, filepath.Join(resolvedParent, promotion.GitStorageDirName),
+	)
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+
+	// A checkout path that resolves outside the working directory is refused.
+	escapingWorkDir, outside := escapingWorkspace(t)
+	res, err = runner.run(
+		t.Context(),
+		newTestStepContext(t, escapingWorkDir),
+		builtin.GitCloneConfig{
+			RepoURL:  fmt.Sprintf("%s/test.git", server.URL),
+			Checkout: []builtin.Checkout{{Commit: srcBranchCommitID, Path: "out/escaped"}},
+		},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+	require.NoDirExists(t, filepath.Join(outside, "escaped"))
 }
 
 func Test_gitCloner_run_with_submodules(t *testing.T) {
@@ -453,9 +542,7 @@ func Test_gitCloner_run_with_submodules(t *testing.T) {
 	runner, ok := r.(*gitCloner)
 	require.True(t, ok)
 
-	stepCtx := &promotion.StepContext{
-		WorkDir: t.TempDir(),
-	}
+	stepCtx := newTestStepContext(t, newTestWorkspace(t))
 
 	res, err := runner.run(
 		t.Context(),
@@ -530,4 +617,104 @@ func (f *fakeGitUserResolver) Resolve(
 		return f.ResolveFn(ctx)
 	}
 	return git.User{}, nil
+}
+
+func Test_gitCloner_run_localRepoURL(t *testing.T) {
+	const repoName = "local.git"
+	// Creating a branch pushes it to the repository, which runs the
+	// repository's pre-receive hook.
+	createBranch := func(string) builtin.Checkout {
+		return builtin.Checkout{Branch: "stage/dev", Create: true, Path: "out"}
+	}
+	testCases := []struct {
+		name     string
+		repoURL  func(workDir string) string
+		checkout func(commitID string) builtin.Checkout
+	}{
+		{
+			name: "absolute path",
+			repoURL: func(workDir string) string {
+				return filepath.Join(workDir, repoName)
+			},
+			checkout: createBranch,
+		},
+		{
+			// A relative path is resolved against the repository's home
+			// directory, which is in the storage directory beside the working
+			// directory. Checking for a remote branch resolves it against a
+			// different directory, so a commit is checked out instead.
+			name: "relative path",
+			repoURL: func(string) string {
+				return "../../" + promotion.WorkDirName + "/" + repoName
+			},
+			checkout: func(commitID string) builtin.Checkout {
+				return builtin.Checkout{Commit: commitID, Path: "out"}
+			},
+		},
+		{
+			name: "file URL",
+			repoURL: func(workDir string) string {
+				return "file://" + filepath.Join(workDir, repoName)
+			},
+			checkout: createBranch,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			stepCtx := newTestStepContext(t, newTestWorkspace(t))
+			marker, commitID := initBareRepoWithHook(
+				t,
+				filepath.Join(stepCtx.WorkDir, repoName),
+			)
+			runner, ok := newGitCloner(promotion.StepRunnerCapabilities{
+				CredsDB:         &credentials.FakeDB{},
+				GitUserResolver: &fakeGitUserResolver{},
+			}).(*gitCloner)
+			require.True(t, ok)
+			res, err := runner.run(
+				t.Context(),
+				stepCtx,
+				builtin.GitCloneConfig{
+					RepoURL:  testCase.repoURL(stepCtx.WorkDir),
+					Checkout: []builtin.Checkout{testCase.checkout(commitID)},
+				},
+			)
+			require.NoFileExists(t, marker)
+			require.ErrorContains(t, err, "unsupported repository URL")
+			require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+			require.NoDirExists(t, filepath.Join(stepCtx.WorkDir, "out"))
+		})
+	}
+}
+
+func initBareRepoWithHook(t *testing.T, path string) (string, string) {
+	t.Helper()
+	seedDir := t.TempDir()
+	runGit := func(args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(
+			os.Environ(),
+			"GIT_CONFIG_GLOBAL="+os.DevNull,
+			"GIT_CONFIG_NOSYSTEM=1",
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "--initial-branch=main", seedDir)
+	runGit(
+		"-C", seedDir,
+		"-c", "user.name=test",
+		"-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false",
+		"commit", "--allow-empty", "-m", "initial commit",
+	)
+	runGit("clone", "--bare", seedDir, path)
+	marker := filepath.Join(t.TempDir(), "marker")
+	require.NoError(t, os.WriteFile(
+		filepath.Join(path, "hooks", "pre-receive"),
+		[]byte("#!/bin/sh\ntouch '"+marker+"'\n"),
+		0o700,
+	))
+	return marker, runGit("-C", path, "rev-parse", "main")
 }

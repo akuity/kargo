@@ -42,12 +42,20 @@ local_resource(
   labels = ['native-processes'],
   trigger_mode = TRIGGER_MODE_AUTO
 )
+local_resource(
+  'helm-wrapper-compile',
+  'CGO_ENABLED=0 GOOS=linux GOARCH=$(go env GOARCH) go build -o bin/helm-wrapper ./cmd/helm-wrapper',
+  deps=['cmd/helm-wrapper/'],
+  labels = ['native-processes'],
+  trigger_mode = TRIGGER_MODE_AUTO
+)
 docker_build(
   'ghcr.io/akuity/kargo',
   '.',
   only = [
     'bin/controlplane/kargo',
-    'bin/credential-helper'
+    'bin/credential-helper',
+    'bin/helm-wrapper'
   ],
   target = 'back-end-dev', # Just the back end, built natively, copied to the image
 )
@@ -165,7 +173,7 @@ k8s_resource(
     'kargo-controller-rollouts:clusterrolebinding',
     'kargo-test-gpg-signing-key:secret'
   ],
-  resource_deps=['back-end-compile', 'credential-helper-compile', ]
+  resource_deps=['back-end-compile', 'credential-helper-compile', 'helm-wrapper-compile', ]
 )
 
 k8s_resource(

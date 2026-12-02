@@ -100,7 +100,7 @@ system to access Git repositories.
 
 | Name | Type | Required | Description |
 | ---- | ---- | -------- | ----------- |
-| `path` | `string` | Y | Path to a Git working tree containing committed changes. |
+| `path` | `string` | Y | Path to a Git working tree containing committed changes, or to a directory inside one. The working tree must have been created by a [`git-clone`](git-clone.md) step. The step fails if the working tree contains any `.git` file or directory that `git-clone` did not create, such as one extracted from an archive. |
 | `targetBranch` | `string` | N | The branch to push to in the remote repository. Mutually exclusive with `generateTargetBranch=true` and `tag`. If none of these are provided, the target branch will be the same as the branch currently checked out in the working tree. |
 | `maxAttempts` | `int32` | N | The maximum number of attempts to make when pushing to the remote repository. Default is 10. |
 | `generateTargetBranch` | `boolean` | N | Whether to push to a remote branch named like `kargo/promotion/<promotionName>`. If such a branch does not already exist, it will be created. A value of `true` is mutually exclusive with `targetBranch` and `tag`. If none of these are provided, the target branch will be the currently checked out branch. This option is useful when a subsequent promotion step will open a pull request against a Stage-specific branch. In such a case, the generated target branch pushed to by the `git-push` step can later be utilized as the source branch of the pull request. |
