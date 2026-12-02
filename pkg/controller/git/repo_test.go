@@ -208,3 +208,72 @@ with a body
 	})
 
 }
+
+func TestCloneRejectsUnsupportedURL(t *testing.T) {
+	// With an empty PATH, the error is from validation only if validation
+	// precedes running git.
+	t.Setenv("PATH", "")
+	localPath := t.TempDir()
+	testCases := []struct {
+		name  string
+		clone func(baseDir string) error
+	}{
+		{
+			name: "Clone of a local path",
+			clone: func(baseDir string) error {
+				_, err := Clone(
+					localPath,
+					nil,
+					&CloneOptions{BaseDir: baseDir},
+				)
+				return err
+			},
+		},
+		{
+			name: "Clone of a file URL",
+			clone: func(baseDir string) error {
+				_, err := Clone(
+					"file://"+localPath,
+					nil,
+					&CloneOptions{BaseDir: baseDir},
+				)
+				return err
+			},
+		},
+		{
+			name: "CloneBare of a local path",
+			clone: func(baseDir string) error {
+				_, err := CloneBare(
+					localPath,
+					nil,
+					&BareCloneOptions{BaseDir: baseDir},
+				)
+				return err
+			},
+		},
+		{
+			name: "CloneBare of a file URL",
+			clone: func(baseDir string) error {
+				_, err := CloneBare(
+					"file://"+localPath,
+					nil,
+					&BareCloneOptions{BaseDir: baseDir},
+				)
+				return err
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			baseDir := t.TempDir()
+			require.ErrorContains(
+				t,
+				testCase.clone(baseDir),
+				"unsupported repository URL",
+			)
+			entries, err := os.ReadDir(baseDir)
+			require.NoError(t, err)
+			require.Empty(t, entries)
+		})
+	}
+}

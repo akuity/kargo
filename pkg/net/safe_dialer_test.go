@@ -111,14 +111,79 @@ func Test_isBlockedMetadataAddress(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "Alibaba Cloud metadata endpoint",
+			ip:       "100.100.100.200",
+			expected: true,
+		},
+		{
+			name:     "Alibaba Cloud metadata endpoint as IPv4-mapped IPv6",
+			ip:       "::ffff:100.100.100.200",
+			expected: true,
+		},
+		{
+			name:     "IPv4 shared address space neighbor of Alibaba Cloud metadata endpoint",
+			ip:       "100.100.100.201",
+			expected: false,
+		},
+		{
+			name:     "IPv4 shared address space",
+			ip:       "100.64.0.1",
+			expected: false,
+		},
+		{
+			name:     "Azure WireServer",
+			ip:       "168.63.129.16",
+			expected: true,
+		},
+		{
+			name:     "IPv4 public neighbor of Azure WireServer",
+			ip:       "168.63.129.17",
+			expected: false,
+		},
+		{
+			name:     "Oracle Cloud Infrastructure Classic metadata endpoint",
+			ip:       "192.0.0.192",
+			expected: true,
+		},
+		{
+			name:     "IPv4 special-purpose neighbor of Oracle Cloud Infrastructure Classic metadata endpoint",
+			ip:       "192.0.0.193",
+			expected: false,
+		},
+		{
 			name:     "AWS IPv6 metadata endpoint",
 			ip:       "fd00:ec2::254",
+			expected: true,
+		},
+		{
+			name:     "AWS EKS Pod Identity Agent IPv6 endpoint",
+			ip:       "fd00:ec2::23",
 			expected: true,
 		},
 		{
 			name:     "IPv6 unique-local neighbor of AWS metadata endpoint",
 			ip:       "fd00:ec2::253",
 			expected: false,
+		},
+		{
+			name:     "Google Cloud IPv6 metadata endpoint",
+			ip:       "fd20:ce::254",
+			expected: true,
+		},
+		{
+			name:     "Oracle Cloud Infrastructure IPv6 metadata endpoint",
+			ip:       "fd00:c1::a9fe:a9fe",
+			expected: true,
+		},
+		{
+			name:     "Akamai (Linode) IPv6 metadata endpoint",
+			ip:       "fd00:a9fe:a9fe::1",
+			expected: true,
+		},
+		{
+			name:     "Scaleway IPv6 metadata endpoint",
+			ip:       "fd00:42::42",
+			expected: true,
 		},
 		{
 			name:     "IPv6 unrestricted unique-local",
@@ -182,6 +247,14 @@ func Test_safeDialContext(t *testing.T) {
 		dial := safeDialContext(&net.Dialer{Timeout: 2 * time.Second})
 
 		_, err := dial(context.Background(), "tcp", "[fd00:ec2::254]:80")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not permitted")
+	})
+
+	t.Run("blocks a metadata address outside the IPv4 link-local range", func(t *testing.T) {
+		dial := safeDialContext(&net.Dialer{Timeout: 2 * time.Second})
+
+		_, err := dial(context.Background(), "tcp", "100.100.100.200:80")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not permitted")
 	})

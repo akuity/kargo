@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
-	securejoin "github.com/cyphar/filepath-securejoin"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/xeipuuv/gojsonschema"
 
@@ -105,6 +105,15 @@ func (g *gitCloner) convert(cfg promotion.Config) (builtin.GitCloneConfig, error
 	// Ensure any specified aliases are unique across all checkouts
 	seen := make(map[string]struct{})
 	for i, checkout := range typedCfg.Checkout {
+		// A checkout at the working directory itself would make everything that
+		// any step writes there part of its working tree.
+		if rel, pathErr := promotion.WorkspacePath(checkout.Path); pathErr == nil && rel == "." {
+			return builtin.GitCloneConfig{}, fmt.Errorf(
+				"checkout[%d]: path %q is the working directory itself; "+
+					"check out into a subdirectory",
+				i, checkout.Path,
+			)
+		}
 		if checkout.As != "" {
 			if _, exists := seen[checkout.As]; exists {
 				return builtin.GitCloneConfig{},
@@ -152,6 +161,12 @@ func (g *gitCloner) run(
 		repoUser = g.gitUser // Default to the system-level gitUser
 	}
 
+	storageDir, err := gitStorageDir(stepCtx.WorkDir)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
+			fmt.Errorf("error preparing repository storage: %w", err)
+	}
+
 	repo, err := git.CloneBare(
 		cfg.RepoURL,
 		&git.ClientOptions{
@@ -160,7 +175,7 @@ func (g *gitCloner) run(
 			InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
 		},
 		&git.BareCloneOptions{
-			BaseDir: stepCtx.WorkDir,
+			BaseDir: storageDir,
 			Filter:  filterForCheckouts(cfg.Checkout),
 		},
 	)
@@ -174,7 +189,7 @@ func (g *gitCloner) run(
 		switch {
 		case checkout.Branch != "":
 			ref = checkout.Branch
-			if err = ensureRemoteBranch(repo, ref, checkout.Create); err != nil {
+			if err = ensureRemoteBranch(stepCtx.Root, repo, ref, checkout.Create); err != nil {
 				return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 					fmt.Errorf("error ensuring existence of remote branch %s: %w", ref, err)
 			}
@@ -183,12 +198,9 @@ func (g *gitCloner) run(
 		case checkout.Tag != "":
 			ref = checkout.Tag
 		}
-		path, err := securejoin.SecureJoin(stepCtx.WorkDir, checkout.Path)
+		path, err := promotion.ExternalPath(stepCtx, checkout.Path)
 		if err != nil {
-			return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, fmt.Errorf(
-				"error joining path %s with work dir %s: %w",
-				checkout.Path, stepCtx.WorkDir, err,
-			)
+			return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 		}
 		worktree, err := repo.AddWorkTree(
 			path,
@@ -230,10 +242,15 @@ func (g *gitCloner) run(
 
 // ensureRemoteBranch checks for the existence of a remote branch. If the remote
 // branch exists, no action is taken and nil is returned. If the branch does not
-// exist and create == true, an empty orphaned branch is created and pushed to
-// the remote. If the branch does not exist and create == false, an error is
-// returned.
-func ensureRemoteBranch(repo git.BareRepo, branch string, create bool) error {
+// exist and create == true, an empty orphaned branch is created, using a
+// temporary working tree in root, and pushed to the remote. If the branch does
+// not exist and create == false, an error is returned.
+func ensureRemoteBranch(
+	root *os.Root,
+	repo git.BareRepo,
+	branch string,
+	create bool,
+) error {
 	exists, err := repo.RemoteBranchExists(branch)
 	if err != nil {
 		return fmt.Errorf(
@@ -253,11 +270,14 @@ func ensureRemoteBranch(repo git.BareRepo, branch string, create bool) error {
 			repo.URL(),
 		)
 	}
-	tmpDir, err := os.MkdirTemp("", "repo-")
+	tmpDir, err := mkdirTemp(root, ".", "repo-*")
 	if err != nil {
 		return fmt.Errorf("error creating temporary directory: %w", err)
 	}
-	workTree, err := repo.AddWorkTree(tmpDir, &git.AddWorkTreeOptions{Orphan: true})
+	workTree, err := repo.AddWorkTree(
+		filepath.Join(root.Name(), tmpDir),
+		&git.AddWorkTreeOptions{Orphan: true},
+	)
 	if err != nil {
 		return fmt.Errorf(
 			"error adding temporary working tree for branch %q of repo %s: %w",

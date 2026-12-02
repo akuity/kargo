@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -217,6 +216,55 @@ func Test_fileDeleter_run(t *testing.T) {
 				assert.NoError(t, statErr)
 			},
 		},
+		{
+			name: "literal path attempting to traverse outside workDir errors",
+			setupFiles: func(t *testing.T) string {
+				tmpDir := t.TempDir()
+				// A file that lives one level above the workDir.
+				escapePath := filepath.Join(filepath.Dir(tmpDir), "escape-target")
+				require.NoError(t, os.WriteFile(escapePath, []byte("x"), 0o600))
+				t.Cleanup(func() { _ = os.Remove(escapePath) })
+				return tmpDir
+			},
+			cfg: builtin.DeleteConfig{
+				Path: "../escape-target",
+			},
+			assertions: func(t *testing.T, workDir string, result promotion.StepResult, err error) {
+				assert.Error(t, err)
+				assert.Equal(t, promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, result)
+				// The external target is not deleted.
+				_, statErr := os.Stat(filepath.Join(filepath.Dir(workDir), "escape-target"))
+				assert.NoError(t, statErr)
+			},
+		},
+		{
+			name: "literal path does not delete external files through a symlink",
+			setupFiles: func(t *testing.T) string {
+				tmpDir := t.TempDir()
+				extDir := filepath.Join(filepath.Dir(tmpDir), "kargo-ext-literal")
+				require.NoError(t, os.Mkdir(extDir, 0o755))
+				require.NoError(t, os.WriteFile(
+					filepath.Join(extDir, "secret.txt"), []byte("x"), 0o600))
+				t.Cleanup(func() { _ = os.RemoveAll(extDir) })
+				require.NoError(t, os.Symlink(extDir, filepath.Join(tmpDir, "link")))
+				return tmpDir
+			},
+			cfg: builtin.DeleteConfig{
+				Path: "link/secret.txt",
+			},
+			assertions: func(t *testing.T, workDir string, result promotion.StepResult, err error) {
+				assert.Error(t, err)
+				assert.Equal(t, promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, result)
+				assert.ErrorContains(t, err, "path escapes from parent")
+				// The external file must survive.
+				_, statErr := os.Stat(
+					filepath.Join(filepath.Dir(workDir), "kargo-ext-literal", "secret.txt"))
+				assert.NoError(t, statErr)
+				// The symlink itself is also retained
+				_, lstatErr := os.Lstat(filepath.Join(workDir, "link"))
+				assert.NoError(t, lstatErr)
+			},
+		},
 	}
 	runner := &fileDeleter{}
 
@@ -224,11 +272,45 @@ func Test_fileDeleter_run(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			workDir := tt.setupFiles(t)
 			result, err := runner.run(
-				context.Background(),
-				&promotion.StepContext{WorkDir: workDir},
+				t.Context(),
+				newTestStepContext(t, workDir),
 				tt.cfg,
 			)
 			tt.assertions(t, workDir, result, err)
 		})
 	}
+}
+
+func Test_fileDeleter_run_escapingSymlinkAtLeaf(t *testing.T) {
+	workDir, outside := escapingWorkspace(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(workDir, "src", "docs"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600))
+	require.NoError(t, os.Symlink(filepath.Join("..", "..", "out"), filepath.Join(workDir, "src", "docs", "zone")))
+	result, err := (&fileDeleter{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.DeleteConfig{Path: "src/docs/zone", Strict: true},
+	)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, result.Status)
+	// The link is deleted as a link; what it pointed to survives.
+	_, err = os.Lstat(filepath.Join(workDir, "src", "docs", "zone"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.FileExists(t, filepath.Join(outside, "keep"))
+}
+
+func Test_fileDeleter_run_escapingSymlink(t *testing.T) {
+	workDir, outside := escapingWorkspace(t)
+	// A symlink outside the workspace, reachable only through the escaping
+	// "out" link.
+	require.NoError(t, os.Symlink("target", filepath.Join(outside, "link")))
+	result, err := (&fileDeleter{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.DeleteConfig{Path: "out/link"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, result.Status)
+	_, err = os.Lstat(filepath.Join(outside, "link"))
+	require.NoError(t, err)
 }

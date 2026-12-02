@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -1029,4 +1031,125 @@ func fakeReaderWithObjects(t *testing.T, objs ...client.Object) client.Reader {
 	require.NoError(t, kargoapi.SchemeBuilder.AddToScheme(scheme))
 	return fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(objs...).WithStatusSubresource(objs...).Build()
+}
+
+func Test_reconciler_promote_promotionDir(t *testing.T) {
+	scheme := k8sruntime.NewScheme()
+	require.NoError(t, kargoapi.SchemeBuilder.AddToScheme(scheme))
+
+	const testNamespace = "fake-namespace"
+
+	testFreight := &kargoapi.Freight{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-freight",
+			Namespace: testNamespace,
+		},
+		Origin: kargoapi.FreightOrigin{
+			Kind: kargoapi.FreightOriginKindWarehouse,
+			Name: "fake-warehouse",
+		},
+	}
+
+	testStage := &kargoapi.Stage{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-stage",
+			Namespace: testNamespace,
+		},
+		Spec: kargoapi.StageSpec{
+			RequestedFreight: []kargoapi.FreightRequest{{
+				Origin:  testFreight.Origin,
+				Sources: kargoapi.FreightSources{Direct: true},
+			}},
+		},
+	}
+
+	testCases := []struct {
+		name   string
+		phase  kargoapi.PromotionPhase
+		assert func(*testing.T, types.UID)
+	}{
+		{
+			name:  "a running Promotion keeps its directory",
+			phase: kargoapi.PromotionPhaseRunning,
+			assert: func(t *testing.T, uid types.UID) {
+				require.DirExists(t, promotionWorkDir(uid))
+				require.DirExists(t, promotionGitDir(uid))
+			},
+		},
+		{
+			name:  "a finished Promotion has its whole directory removed",
+			phase: kargoapi.PromotionPhaseSucceeded,
+			assert: func(t *testing.T, uid types.UID) {
+				require.NoDirExists(t, promotionDir(uid))
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			promo := kargoapi.Promotion{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "fake-promotion",
+					Namespace: testNamespace,
+					UID: types.UID(
+						"promote-dir-" + string(testCase.phase),
+					),
+				},
+				Spec: kargoapi.PromotionSpec{
+					Stage:   testStage.Name,
+					Freight: testFreight.Name,
+					Steps:   []kargoapi.PromotionStep{{Uses: "fake-step"}},
+				},
+			}
+			t.Cleanup(func() {
+				require.NoError(t, os.RemoveAll(promotionDir(promo.UID)))
+			})
+
+			stage, freight := testStage.DeepCopy(), testFreight.DeepCopy()
+
+			r := &reconciler{
+				kargoClient: fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+					stage,
+					freight,
+				).Build(),
+				promoEngine: &promotion.MockEngine{
+					PromoteFn: func(
+						_ context.Context,
+						promoCtx promotion.Context,
+						_ []promotion.Step,
+					) (promotion.Result, error) {
+						require.Equal(t, promotionWorkDir(promo.UID), promoCtx.WorkDir)
+						require.DirExists(t, promoCtx.WorkDir)
+						require.DirExists(
+							t,
+							filepath.Join(
+								filepath.Dir(promoCtx.WorkDir),
+								promotion.GitStorageDirName,
+							),
+						)
+						return promotion.Result{Status: testCase.phase}, nil
+					},
+				},
+			}
+
+			status, _, err := r.promote(
+				context.Background(),
+				promo,
+				stage,
+				freight,
+			)
+			require.NoError(t, err)
+			require.Equal(t, testCase.phase, status.Phase)
+			testCase.assert(t, promo.UID)
+		})
+	}
+}
+
+func Test_promotionWorkDir(t *testing.T) {
+	require.Equal(
+		t,
+		filepath.Join(promotionDir("abc"), promotion.WorkDirName),
+		promotionWorkDir("abc"),
+	)
 }

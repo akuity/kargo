@@ -549,8 +549,11 @@ func (r *reconciler) promote(
 		stage,
 		promotion.WithActor(api.CreateActorAnnotationValue(&promo)),
 		promotion.WithUIBaseURL(r.cfg.APIServerBaseURL),
-		promotion.WithWorkDir(filepath.Join(os.TempDir(), "promotion-"+string(workingPromo.UID))),
+		promotion.WithWorkDir(promotionWorkDir(workingPromo.UID)),
 	)
+	if err := os.MkdirAll(promotionGitDir(workingPromo.UID), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("error creating promotion directory: %w", err)
+	}
 	if err := os.Mkdir(promoCtx.WorkDir, 0o700); err == nil {
 		// If we're working with a fresh directory, we should start the promotion
 		// process again from the beginning, but we DON'T clear shared state. This
@@ -564,8 +567,9 @@ func (r *reconciler) promote(
 	}
 	defer func() {
 		if workingPromo.Status.Phase.IsTerminal() {
-			if err := os.RemoveAll(promoCtx.WorkDir); err != nil {
-				logger.Error(err, "could not remove working directory")
+			dir := promotionDir(workingPromo.UID)
+			if err := os.RemoveAll(dir); err != nil {
+				logger.Error(err, "could not remove promotion directory", "path", dir)
 			}
 		}
 	}()
@@ -712,6 +716,26 @@ func (r *reconciler) terminatePromotion(
 	}
 
 	return nil
+}
+
+// promotionDir returns the path to the temporary directory that holds all of a
+// Promotion's on-disk state, based on its UID. It contains the working
+// directory that promotion steps operate in and a sibling directory for
+// storage that is managed by Kargo itself.
+func promotionDir(promoUID types.UID) string {
+	return filepath.Join(os.TempDir(), "promotion-"+string(promoUID))
+}
+
+// promotionGitDir returns the path to the directory, beside a Promotion's
+// working directory, in which Kargo stores Git repositories.
+func promotionGitDir(promoUID types.UID) string {
+	return filepath.Join(promotionDir(promoUID), promotion.GitStorageDirName)
+}
+
+// promotionWorkDir returns the path to the temporary working directory for a
+// Promotion, based on its UID.
+func promotionWorkDir(promoUID types.UID) string {
+	return filepath.Join(promotionDir(promoUID), promotion.WorkDirName)
 }
 
 var defaultRequeueInterval = 5 * time.Minute

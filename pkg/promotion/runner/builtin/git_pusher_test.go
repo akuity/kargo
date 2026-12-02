@@ -1,11 +1,11 @@
 package builtin
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/utils/ptr"
 
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/controller/git"
 	"github.com/akuity/kargo/pkg/credentials"
 	"github.com/akuity/kargo/pkg/gitprovider"
@@ -165,7 +166,9 @@ func Test_gitPusher_run(t *testing.T) {
 	// This is the URL of the "remote" repository
 	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
 
-	workDir := t.TempDir()
+	workDir := newTestWorkspace(t)
+	storageDir, err := gitStorageDir(workDir)
+	require.NoError(t, err)
 
 	// Finagle a local bare repo and working tree into place the way that
 	// gitCloner might have so we can verify gitPusher's ability to reload the
@@ -174,7 +177,7 @@ func Test_gitPusher_run(t *testing.T) {
 		testRepoURL,
 		nil,
 		&git.BareCloneOptions{
-			BaseDir: workDir,
+			BaseDir: storageDir,
 		},
 	)
 	require.NoError(t, err)
@@ -238,32 +241,131 @@ func Test_gitPusher_run(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, runner.branchMus)
 
-	res, err := runner.run(
-		context.Background(),
-		&promotion.StepContext{
-			Project:   "fake-project",
-			Stage:     "fake-stage",
-			Promotion: "fake-promotion",
-			WorkDir:   workDir,
-		},
-		builtin.GitPushConfig{
-			Path:                 "master",
-			GenerateTargetBranch: true,
-			Provider:             ptr.To(builtin.Provider(fakeGitProviderName)),
+	t.Run("push commit to generated branch", func(t *testing.T) {
+		res, err := runner.run(
+			t.Context(),
+			&promotion.StepContext{
+				Project:   "fake-project",
+				Stage:     "fake-stage",
+				Promotion: "fake-promotion",
+				WorkDir:   workDir,
+				Root:      newTestRoot(t, workDir),
+			},
+			builtin.GitPushConfig{
+				Path:                 "master",
+				GenerateTargetBranch: true,
+				Provider:             ptr.To(builtin.Provider(fakeGitProviderName)),
+			},
+		)
+		require.NoError(t, err)
+		branchName, ok := res.Output[stateKeyBranch]
+		require.True(t, ok)
+		require.Equal(t, "kargo/promotion/fake-promotion", branchName)
+		expectedCommit, err := workTree.LastCommitID()
+		require.NoError(t, err)
+		actualCommit, ok := res.Output[stateKeyCommit]
+		require.True(t, ok)
+		require.Equal(t, expectedCommit, actualCommit)
+		expectedCommitURL := fmt.Sprintf("%s/commit/%s", testRepoURL, expectedCommit)
+		actualCommitURL := res.Output[stateKeyCommitURL]
+		require.Equal(t, expectedCommitURL, actualCommitURL)
+	})
+	t.Run("refuses a nested .git directory", func(t *testing.T) {
+		require.NoError(t, os.MkdirAll(
+			filepath.Join(workTree.Dir(), "vendor", ".git"), 0o700,
+		))
+		res, err := runner.run(
+			t.Context(),
+			newTestStepContext(t, workDir),
+			builtin.GitPushConfig{
+				Path:                 "master",
+				GenerateTargetBranch: true,
+			},
+		)
+		require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+		var termErr *promotion.TerminalError
+		require.ErrorAs(t, err, &termErr)
+		require.ErrorContains(t, err, "vendor/.git")
+	})
+}
+
+func Test_gitPushPusher_run_escapingSymlink(t *testing.T) {
+	workDir, _ := escapingWorkspace(t)
+	res, err := (&gitPushPusher{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.GitPushConfig{Path: "out/repo"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+}
+
+func Test_gitPushPusher_run_subdirectoryPath(t *testing.T) {
+	// Naming a provider keeps gitprovider.New from trying every registered
+	// provider, some of which other tests register with no predicate.
+	providerName := uuid.NewString()
+	gitprovider.Register(
+		providerName,
+		gitprovider.Registration{
+			NewProvider: func(
+				string,
+				*gitprovider.Options,
+			) (gitprovider.Interface, error) {
+				return &gitprovider.Fake{
+					GetCommitURLFn: func(string, string) (string, error) {
+						return "", nil
+					},
+				}, nil
+			},
 		},
 	)
-	require.NoError(t, err)
-	branchName, ok := res.Output[stateKeyBranch]
-	require.True(t, ok)
-	require.Equal(t, "kargo/promotion/fake-promotion", branchName)
-	expectedCommit, err := workTree.LastCommitID()
-	require.NoError(t, err)
-	actualCommit, ok := res.Output[stateKeyCommit]
-	require.True(t, ok)
-	require.Equal(t, expectedCommit, actualCommit)
-	expectedCommitURL := fmt.Sprintf("%s/commit/%s", testRepoURL, expectedCommit)
-	actualCommitURL := res.Output[stateKeyCommitURL]
-	require.Equal(t, expectedCommitURL, actualCommitURL)
+	testCases := []struct {
+		name         string
+		targetBranch string
+	}{
+		{
+			name:         "target branch with ordinary content",
+			targetBranch: "main",
+		},
+		{
+			name:         "target branch with a repository at the path",
+			targetBranch: "target",
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			service := gitkit.New(gitkit.Config{Dir: t.TempDir(), AutoCreate: true})
+			require.NoError(t, service.Setup())
+			server := httptest.NewServer(service)
+			t.Cleanup(server.Close)
+			repoURL := fmt.Sprintf("%s/test.git", server.URL)
+			stepCtx, marker := prepareSubdirectoryPush(t, repoURL)
+
+			pusher, ok := newGitPusher(
+				promotion.StepRunnerCapabilities{CredsDB: &credentials.FakeDB{}},
+			).(*gitPushPusher)
+			require.True(t, ok)
+			res, err := pusher.run(
+				t.Context(),
+				stepCtx,
+				builtin.GitPushConfig{
+					Path:         "out/env/dev",
+					TargetBranch: testCase.targetBranch,
+					Provider:     ptr.To(builtin.Provider(providerName)),
+				},
+			)
+			require.NoFileExists(t, marker)
+			require.NoError(t, err)
+			require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+			requireRemoteBranchHasChange(
+				t,
+				repoURL,
+				testCase.targetBranch,
+				res.Output[stateKeyCommit],
+			)
+		})
+	}
 }
 
 func Test_gitPushPusher_getBranchMu(t *testing.T) {
@@ -283,4 +385,136 @@ func Test_gitPushPusher_getBranchMu(t *testing.T) {
 
 	require.Len(t, pusher.branchMus, 10)
 	require.Same(t, pusher.getBranchMu("repo", "branch-0"), pusher.getBranchMu("repo", "branch-0"))
+}
+
+// prepareSubdirectoryPush seeds the empty repository at repoURL with a branch
+// "main" holding env/dev/app.yaml and a branch "target" that adds, in env/dev,
+// files that make Git take env/dev for a repository. That repository's
+// configuration runs a command that creates a file at the returned marker path
+// whenever Git contacts its remote; prepareSubdirectoryPush requires Git, run
+// in env/dev, to do so, and then removes the file. It then clones "main" into
+// "out" in a new working directory, commits a change to out/env/dev/app.yaml
+// there, and returns a StepContext for that working directory.
+func prepareSubdirectoryPush(
+	t *testing.T,
+	repoURL string,
+) (*promotion.StepContext, string) {
+	t.Helper()
+	marker := filepath.Join(t.TempDir(), "marker")
+
+	seed, err := git.Clone(repoURL, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = seed.Close() })
+	devDir := filepath.Join(seed.Dir(), "env", "dev")
+	require.NoError(t, os.MkdirAll(devDir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(devDir, "app.yaml"),
+		[]byte("v1\n"),
+		0o600,
+	))
+	require.NoError(t, seed.AddAllAndCommit("initial commit", nil))
+	require.NoError(t, seed.Push(&git.PushOptions{TargetBranch: "main"}))
+	require.NoError(t, seed.CreateChildBranch("target"))
+	// env/dev becomes a repository whose HEAD is the commit just made, so that
+	// Git, run there, has something to push.
+	commitID, err := seed.LastCommitID()
+	require.NoError(t, err)
+	require.NoError(t, os.CopyFS(
+		filepath.Join(devDir, "objects"),
+		os.DirFS(filepath.Join(seed.Dir(), ".git", "objects")),
+	))
+	for name, content := range map[string]string{
+		"HEAD":       commitID + "\n",
+		"refs/.keep": "",
+		"config": "[core]\n\tbare = true\n" +
+			"[protocol \"ext\"]\n\tallow = always\n" +
+			"[remote \"origin\"]\n\turl = ext::sh -c touch% " + marker + "\n",
+	} {
+		p := filepath.Join(devDir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o700))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+	}
+	require.NoError(t, seed.AddAllAndCommit("add a repository", nil))
+	require.NoError(t, seed.Push(&git.PushOptions{TargetBranch: "target"}))
+	// Git, run in env/dev, takes it for a repository and obeys its
+	// configuration. The command fails, as the remote it runs speaks no Git
+	// protocol, but the marker shows it ran.
+	cmd := exec.Command("git", "ls-remote", "origin")
+	cmd.Dir = devDir
+	cmd.Env = append(
+		os.Environ(),
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_NOSYSTEM=1",
+	)
+	_ = cmd.Run()
+	require.FileExists(t, marker)
+	require.NoError(t, os.Remove(marker))
+
+	workDir := newTestWorkspace(t)
+	stepCtx := &promotion.StepContext{
+		Project:   "fake-project",
+		Stage:     "fake-stage",
+		Promotion: "fake-promotion",
+		WorkDir:   workDir,
+		Root:      newTestRoot(t, workDir),
+	}
+	cloner, ok := newGitCloner(promotion.StepRunnerCapabilities{
+		CredsDB: &credentials.FakeDB{},
+	}).(*gitCloner)
+	require.True(t, ok)
+	res, err := cloner.run(
+		t.Context(),
+		stepCtx,
+		builtin.GitCloneConfig{
+			RepoURL:  repoURL,
+			Checkout: []builtin.Checkout{{Branch: "main", Path: "out"}},
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	require.NoError(t, os.WriteFile(
+		filepath.Join(workDir, "out", "env", "dev", "app.yaml"),
+		[]byte("v2\n"),
+		0o600,
+	))
+	committer, ok := newGitCommitter(
+		promotion.StepRunnerCapabilities{},
+	).(*gitCommitter)
+	require.True(t, ok)
+	res, err = committer.run(
+		t.Context(),
+		stepCtx,
+		builtin.GitCommitConfig{
+			Path:    "out/env/dev",
+			Message: "update env/dev/app.yaml",
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	return stepCtx, marker
+}
+
+// requireRemoteBranchHasChange requires the head of branch in the repository at
+// repoURL to be commitID, holding the change committed by
+// prepareSubdirectoryPush.
+func requireRemoteBranchHasChange(
+	t *testing.T,
+	repoURL string,
+	branch string,
+	commitID any,
+) {
+	t.Helper()
+	repo, err := git.Clone(
+		repoURL,
+		nil,
+		&git.CloneOptions{Branch: branch},
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.Close() })
+	head, err := repo.LastCommitID()
+	require.NoError(t, err)
+	require.Equal(t, head, commitID)
+	app, err := os.ReadFile(filepath.Join(repo.Dir(), "env", "dev", "app.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, "v2\n", string(app))
 }
