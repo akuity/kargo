@@ -98,6 +98,8 @@ export const Graph = (props: GraphProps) => {
     return () => clearTimeout(timer);
   }, []);
 
+  const hideSubscriptions = filterContext?.preferredFilter?.showSubscriptions === false;
+
   const graph = useReactFlowPipelineGraph(
     props.stages,
     props.warehouses,
@@ -106,7 +108,7 @@ export const Graph = (props: GraphProps) => {
     {
       afterNodes: stackedNodesParents
     },
-    filterContext?.preferredFilter?.hideSubscriptions
+    hideSubscriptions
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
@@ -356,11 +358,20 @@ export const Graph = (props: GraphProps) => {
     [fitNodesKey, fitViewPadding]
   );
 
+  // Showing or hiding subscriptions moves every node, so the view is fitted
+  // again. Running on the new layout only gets the fit close: React Flow does
+  // not hold the new nodes yet. What lands it on them is that React Flow
+  // queues a fit until its nodes are measured, which the new ones are not
+  // until they render. Moving the view directly here, e.g. with setViewport,
+  // would fit the layout they replace.
+  const fittedHideSubscriptions = useRef(hideSubscriptions);
   useEffect(() => {
-    requestAnimationFrame(() => {
-      reactFlowInstance.current?.fitView({ padding: fitViewPadding });
-    });
-  }, [filterContext?.preferredFilter?.hideSubscriptions]);
+    if (fittedHideSubscriptions.current === hideSubscriptions) {
+      return;
+    }
+    fittedHideSubscriptions.current = hideSubscriptions;
+    reactFlowInstance.current?.fitView({ padding: fitViewPadding });
+  }, [graph.nodes]);
 
   const stageSearchQuery = useStageSearch({
     search: filterContext?.stageSearch || '',
