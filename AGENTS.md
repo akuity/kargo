@@ -634,3 +634,12 @@ Use `git commit -s` to add this automatically.
   understanding the underlying issue
 - **Minimize blast radius.** Prefer small, focused changes. If a fix touches
   many files, consider whether a simpler approach exists
+
+## Security
+
+### Reporting vulnerabilities
+
+Never disclose a vulnerability, or a suspected one, in a public issue or pull
+request. Report it privately through a GitHub security advisory, as described
+in [`SECURITY.md`](SECURITY.md). The bug report template carries this same
+warning, but issues opened through the GitHub API or `gh` never show it.

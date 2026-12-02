@@ -1,3 +1,5 @@
+<!-- Do NOT open a pull request that fixes or reveals a security vulnerability. Report vulnerabilities privately using the **Report a vulnerability** button on this repository's [Security tab](https://github.com/akuity/kargo/security/advisories/new). See the [Security Policy](https://github.com/akuity/kargo/security/policy) for details. -->
+
 <!-- Pull requests must reference an existing issue with no blocking labels unless they affect documentation only or change a total of ten lines or fewer.
 
 PRs that do not meet these criteria will be automatically converted to drafts by the project's governance bot. See the [Contributor Guide](https://docs.kargo.io/contributor-guide) for details. -->
