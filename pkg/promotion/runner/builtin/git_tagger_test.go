@@ -120,7 +120,9 @@ func Test_gitTagger_run(t *testing.T) {
 
 	// This is the URL of the "remote" repository
 	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
-	workDir := t.TempDir()
+	workDir := newTestWorkspace(t)
+	storageDir, err := gitStorageDir(workDir)
+	require.NoError(t, err)
 
 	// Finagle a local bare repo and working tree into place the way that the
 	// gitCloner might have so we can verify gitTagger's ability to reload the
@@ -130,7 +132,7 @@ func Test_gitTagger_run(t *testing.T) {
 		testRepoURL,
 		nil,
 		&git.BareCloneOptions{
-			BaseDir: workDir,
+			BaseDir: storageDir,
 		},
 	)
 	require.NoError(t, err)
@@ -174,7 +176,7 @@ func Test_gitTagger_run(t *testing.T) {
 	// Test creating a tag
 	res, err := runner.run(
 		t.Context(),
-		&promotion.StepContext{WorkDir: workDir},
+		newTestStepContext(t, workDir),
 		builtin.GitTagConfig{
 			Path: "master",
 			Tag:  "v1.0.0",
@@ -203,7 +205,7 @@ func Test_gitTagger_run(t *testing.T) {
 	// Re-tagging without force should fail because the tag already exists.
 	res, err = runner.run(
 		t.Context(),
-		&promotion.StepContext{WorkDir: workDir},
+		newTestStepContext(t, workDir),
 		builtin.GitTagConfig{
 			Path: "master",
 			Tag:  "v1.0.0",
@@ -215,7 +217,7 @@ func Test_gitTagger_run(t *testing.T) {
 	// Re-tagging with force should succeed and move the tag to the new commit.
 	res, err = runner.run(
 		t.Context(),
-		&promotion.StepContext{WorkDir: workDir},
+		newTestStepContext(t, workDir),
 		builtin.GitTagConfig{
 			Path:  "master",
 			Tag:   "v1.0.0",
@@ -230,4 +232,33 @@ func Test_gitTagger_run(t *testing.T) {
 	actualCommit, ok = res.Output[stateKeyCommit]
 	require.True(t, ok)
 	require.Equal(t, expectedCommit, actualCommit)
+
+	t.Run("refuses a nested .git directory", func(t *testing.T) {
+		require.NoError(t, os.MkdirAll(
+			filepath.Join(workTree.Dir(), "vendor", ".git"), 0o700,
+		))
+		res, err := runner.run(
+			t.Context(),
+			newTestStepContext(t, workDir),
+			builtin.GitTagConfig{
+				Path: "master",
+				Tag:  "v2.0.0",
+			},
+		)
+		require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+		var termErr *promotion.TerminalError
+		require.ErrorAs(t, err, &termErr)
+		require.ErrorContains(t, err, "vendor/.git")
+	})
+}
+
+func Test_gitTagTagger_run_escapingSymlink(t *testing.T) {
+	workDir, _ := escapingWorkspace(t)
+	res, err := (&gitTagTagger{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.GitTagConfig{Path: "out/repo", Tag: "v1.0.0"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
 }

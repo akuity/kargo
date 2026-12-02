@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	securejoin "github.com/cyphar/filepath-securejoin"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/xeipuuv/gojsonschema"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -124,15 +123,22 @@ func (g *gitPushPusher) run(
 	// This is kind of hacky, but we needed to load the working tree to get the
 	// URL of the repository. With that in hand, we can look for applicable
 	// credentials and, if found, reload the work tree with the credentials.
-	path, err := securejoin.SecureJoin(stepCtx.WorkDir, cfg.Path)
-	if err != nil {
-		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, fmt.Errorf(
-			"error joining path %s with work dir %s: %w",
-			cfg.Path, stepCtx.WorkDir, err,
-		)
+	//
+	// cfg.Path is checked as every other Git step checks its path, so a path
+	// leading outside the working directory is reported the same way, even
+	// though the working tree is loaded at its root rather than at cfg.Path.
+	if _, err := promotion.ExternalPath(stepCtx, cfg.Path); err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
+	workTreeRoot, err := checkWorkTreeGitDirs(stepCtx, cfg.Path)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
+			&promotion.TerminalError{Err: err}
+	}
+	// At the root, Git always finds the working tree's own repository first,
+	// whatever integrating remote changes checks out beneath it.
 	loadOpts := &git.LoadWorkTreeOptions{}
-	workTree, err := git.LoadWorkTree(ctx, path, loadOpts)
+	workTree, err := git.LoadWorkTree(ctx, workTreeRoot, loadOpts)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("error loading working tree from %s: %w", cfg.Path, err)
@@ -154,7 +160,7 @@ func (g *gitPushPusher) run(
 			SSHPrivateKey: creds.SSHPrivateKey,
 		}
 	}
-	if workTree, err = git.LoadWorkTree(ctx, path, loadOpts); err != nil {
+	if workTree, err = git.LoadWorkTree(ctx, workTreeRoot, loadOpts); err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("error loading working tree from %s: %w", cfg.Path, err)
 	}

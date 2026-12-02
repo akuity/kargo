@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -1397,7 +1398,7 @@ func Test_reconciler_promote_targetContext(t *testing.T) {
 				},
 			}
 			t.Cleanup(func() {
-				require.NoError(t, os.RemoveAll(promotionWorkDir(promo.UID)))
+				require.NoError(t, os.RemoveAll(promotionDir(promo.UID)))
 			})
 
 			// The fake client's tracker mutates the objects it is built with,
@@ -1412,6 +1413,13 @@ func Test_reconciler_promote_targetContext(t *testing.T) {
 					_ []promotion.Step,
 				) (promotion.Result, error) {
 					capturedCtx = promoCtx
+					require.DirExists(
+						t,
+						filepath.Join(
+							filepath.Dir(promoCtx.WorkDir),
+							promotion.GitStorageDirName,
+						),
+					)
 					return promotion.Result{
 						Status: kargoapi.PromotionPhaseSucceeded,
 					}, nil
@@ -1448,4 +1456,23 @@ func Test_reconciler_promote_targetContext(t *testing.T) {
 			testCase.assert(t, capturedCtx.Target)
 		})
 	}
+}
+
+func Test_promotionWorkDir(t *testing.T) {
+	require.Equal(
+		t,
+		filepath.Join(promotionDir("abc"), promotion.WorkDirName),
+		promotionWorkDir("abc"),
+	)
+}
+
+func Test_reconciler_cleanupWorkDir(t *testing.T) {
+	uid := types.UID("cleanup-" + t.Name())
+	require.NoError(t, os.MkdirAll(promotionWorkDir(uid), 0o700))
+	require.NoError(t, os.MkdirAll(
+		filepath.Join(promotionGitDir(uid), "repo-1"),
+		0o700,
+	))
+	(&reconciler{}).cleanupWorkDir(t.Context(), uid)
+	require.NoDirExists(t, promotionDir(uid))
 }
