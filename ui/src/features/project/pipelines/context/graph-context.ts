@@ -25,9 +25,9 @@ export type GraphContextType = {
   hoveredWarehouseName: string | null;
   setHoveredWarehouseName(name: string | null): void;
 
-  // node ids of stages matched by the current stage-search query; empty when
-  // no search is active
-  matchedStageIndices: Set<string>;
+  // the stage-search query, trimmed; each Stage marks where it occurs in its
+  // name. Empty when no search is active.
+  stageSearchQuery: string;
 };
 
 export const GraphContext = createContext<GraphContextType | null>(null);

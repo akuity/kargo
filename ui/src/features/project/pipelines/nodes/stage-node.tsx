@@ -31,6 +31,7 @@ import { isPromotionWindowClosed } from '../promotion/promotion-window';
 import { AnalysisRunLogsLink } from './analysis-run-logs-link';
 import style from './node-size-source-of-truth.module.less';
 import { useGetPromotionDropdownItems } from './promotion/use-get-promotion-dropdown-items';
+import { splitOnMatch } from './split-on-match';
 import { StageFreight } from './stage-freight';
 import {
   getLastPromotionDate,
@@ -159,7 +160,12 @@ export const StageNode = (props: { stage: Stage }) => {
   const dropDimmed = Boolean(active) && !dropEligible && !isOver;
   const dropTarget = isOver && dropEligible && !promotionWindowClosed;
 
-  const isSearchMatch = Boolean(graphContext?.matchedStageIndices?.has(stageNodeIndex));
+  // the name with each occurrence of the search query marked, the way a
+  // browser's find-in-page marks it, rather than lighting up the whole card
+  const nameParts = useMemo(
+    () => splitOnMatch(stageName, graphContext?.stageSearchQuery || ''),
+    [stageName, graphContext?.stageSearchQuery]
+  );
 
   return (
     <div
@@ -201,10 +207,9 @@ export const StageNode = (props: { stage: Stage }) => {
           [styles.controlFlow]: controlFlow,
           // no color to band the header with, so it is ruled off instead
           [styles.uncolored]: !accentBorder,
-          // the drop glow stands in for these while freight hovers the
-          // Stage -- each draws a box-shadow of its own that would hide it
+          // the drop glow stands in for the promoting one while freight hovers
+          // the Stage -- it draws a box-shadow of its own that would hide it
           [styles.promoting]: isPromoting && !dropTarget,
-          [styles.searchMatch]: isSearchMatch && !dropTarget,
           [styles.dropTarget]: dropTarget
         })}
         size='small'
@@ -227,7 +232,15 @@ export const StageNode = (props: { stage: Stage }) => {
                   autoPromotionEnabled={Boolean(autoPromotionMode)}
                 />
                 <span className={styles.name} title={stageName}>
-                  {stageName}
+                  {nameParts.map((part, i) =>
+                    part.match ? (
+                      <mark key={i} className={styles.searchHit}>
+                        {part.text}
+                      </mark>
+                    ) : (
+                      part.text
+                    )
+                  )}
                 </span>
               </Flex>
             </div>
