@@ -138,7 +138,49 @@ func (r *kustomizeValidatorFS) ReadFile(path string) ([]byte, error) {
 			return nil, r.record(err)
 		}
 	}
+	if err = r.validateGenerators(path, k.Generators); err != nil {
+		return nil, r.record(err)
+	}
 	return content, nil
+}
+
+// validateGenerators validates each entry of the generators field of the
+// kustomization file at path. Kustomize takes a generator configuration either
+// from an inline entry or from the file or directory an entry names, and
+// resolves a Helm chart home in it against the kustomization's directory, not
+// the directory of the file it came from. A directory or remote entry is built
+// as a kustomization of its own, whose patches can change a configuration after
+// it has been read, so such entries are refused. Inline entries and local files
+// are validated as Helm chart inflation settings of the kustomization at path.
+func (r *kustomizeValidatorFS) validateGenerators(path string, entries []string) error {
+	for _, entry := range entries {
+		// Kustomize treats an entry that parses as YAML resources as inline.
+		var inline map[string]any
+		if err := yaml.Unmarshal([]byte(entry), &inline); err == nil && inline != nil {
+			if err = r.validateHelmInflationGenerators(path, []byte(entry)); err != nil {
+				return err
+			}
+			continue
+		}
+		entryPath := entry
+		if !filepath.IsAbs(entryPath) {
+			entryPath = filepath.Join(filepath.Dir(path), entry)
+		}
+		if !r.Exists(entryPath) || r.IsDir(entryPath) {
+			return fmt.Errorf(
+				"error validating %s: generators entry %q must be inline or name a local file",
+				path, entry,
+			)
+		}
+		content, err := r.FileSystem.ReadFile(entryPath)
+		if err != nil {
+			return fmt.Errorf("error validating %s: error reading %q: %w", path, entry, err)
+		}
+		if err = r.validateHelmInflationGenerators(path, content); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // record records err as the first validation error, if none has been

@@ -12,7 +12,7 @@ referencing the current `HEAD` of a checked-out branch.
 
 | Name   | Type     | Required | Description                                                                 |
 |--------|----------|----------|-----------------------------------------------------------------------------|
-| `path` | `string` | Y        | Path to a working directory of a local repository. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process. |
+| `path` | `string` | Y        | Path to a Git working tree, or to a directory inside one. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process. The working tree must have been created by a [`git-clone`](git-clone.md) step. The step fails if the working tree contains any `.git` file or directory that `git-clone` did not create, such as one extracted from an archive. |
 | `tag`  | `string` | Y        | The tag to create. |
 | `message` | `string` | Y | The message with which to annotate the tag. |
 | `force` | `boolean` | N | Whether to overwrite an existing tag of the same name. Defaults to `false`. **Caution:** Overwriting a tag is unconventional—tags are normally immutable references to a specific commit—so enable this only with a deliberate reason. |

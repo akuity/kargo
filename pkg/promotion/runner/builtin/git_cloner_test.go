@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sosedoff/gitkit"
@@ -128,6 +129,46 @@ func Test_gitCloner_convert(t *testing.T) {
 			},
 			expectedProblems: []string{
 				"checkout.0: Must validate one and only one schema",
+			},
+		},
+		{
+			name: "checkout path '.' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "."}},
+			},
+			expectedProblems: []string{
+				`path "." is the working directory itself`,
+			},
+		},
+		{
+			name: "checkout path '/' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "/"}},
+			},
+			expectedProblems: []string{
+				`path "/" is the working directory itself`,
+			},
+		},
+		{
+			name: "checkout path './' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "./"}},
+			},
+			expectedProblems: []string{
+				`path "./" is the working directory itself`,
+			},
+		},
+		{
+			name: "checkout path 'a/..' is the working directory",
+			config: promotion.Config{
+				"repoURL":  "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{"path": "a/.."}},
+			},
+			expectedProblems: []string{
+				`path "a/.." is the working directory itself`,
 			},
 		},
 		{
@@ -363,7 +404,7 @@ func Test_gitCloner_run(t *testing.T) {
 	runner, ok := r.(*gitCloner)
 	require.True(t, ok)
 
-	stepCtx := newTestStepContext(t, t.TempDir())
+	stepCtx := newTestStepContext(t, newTestWorkspace(t))
 
 	res, err := runner.run(
 		t.Context(),
@@ -385,6 +426,23 @@ func Test_gitCloner_run(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	// Repository storage lives beside the working directory, not in it.
+	workEntries, err := os.ReadDir(stepCtx.WorkDir)
+	require.NoError(t, err)
+	for _, entry := range workEntries {
+		require.False(t, strings.HasPrefix(entry.Name(), "repo-"))
+	}
+	storageEntries, err := os.ReadDir(
+		filepath.Join(filepath.Dir(stepCtx.WorkDir), promotion.GitStorageDirName),
+	)
+	require.NoError(t, err)
+	repoCount := 0
+	for _, entry := range storageEntries {
+		if strings.HasPrefix(entry.Name(), "repo-") {
+			repoCount++
+		}
+	}
+	require.Equal(t, 1, repoCount)
 	require.DirExists(t, filepath.Join(stepCtx.WorkDir, "src"))
 	// The checked out main branch should have the content we know is in the
 	// test remote's main branch.
@@ -414,6 +472,25 @@ func Test_gitCloner_run(t *testing.T) {
 		},
 		res.Output["commits"],
 	)
+
+	// A workspace without a sibling storage directory cannot be cloned into.
+	noStorageParent := t.TempDir()
+	noStorageWorkDir := filepath.Join(noStorageParent, promotion.WorkDirName)
+	require.NoError(t, os.Mkdir(noStorageWorkDir, 0o700))
+	resolvedParent, err := filepath.EvalSymlinks(noStorageParent)
+	require.NoError(t, err)
+	res, err = runner.run(
+		t.Context(),
+		newTestStepContext(t, noStorageWorkDir),
+		stepconfig.GitCloneConfig{
+			RepoURL:  fmt.Sprintf("%s/test.git", server.URL),
+			Checkout: []stepconfig.Checkout{{Commit: srcBranchCommitID, Path: "src"}},
+		},
+	)
+	require.ErrorContains(
+		t, err, filepath.Join(resolvedParent, promotion.GitStorageDirName),
+	)
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
 
 	// A checkout path that resolves outside the working directory is refused.
 	escapingWorkDir, outside := escapingWorkspace(t)
@@ -487,7 +564,7 @@ func Test_gitCloner_run_with_submodules(t *testing.T) {
 	runner, ok := r.(*gitCloner)
 	require.True(t, ok)
 
-	stepCtx := newTestStepContext(t, t.TempDir())
+	stepCtx := newTestStepContext(t, newTestWorkspace(t))
 
 	res, err := runner.run(
 		t.Context(),

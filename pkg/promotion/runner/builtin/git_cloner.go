@@ -88,6 +88,15 @@ func (g *gitCloner) convert(cfg promotion.Config) (stepconfig.GitCloneConfig, er
 	// Ensure any specified aliases are unique across all checkouts
 	seen := make(map[string]struct{})
 	for i, checkout := range typedCfg.Checkout {
+		// A checkout at the working directory itself would make everything that
+		// any step writes there part of its working tree.
+		if rel, pathErr := promotion.WorkspacePath(checkout.Path); pathErr == nil && rel == "." {
+			return stepconfig.GitCloneConfig{}, fmt.Errorf(
+				"checkout[%d]: path %q is the working directory itself; "+
+					"check out into a subdirectory",
+				i, checkout.Path,
+			)
+		}
 		if checkout.As != "" {
 			if _, exists := seen[checkout.As]; exists {
 				return stepconfig.GitCloneConfig{},
@@ -138,6 +147,12 @@ func (g *gitCloner) run(
 		}
 	}
 
+	storageDir, err := gitStorageDir(stepCtx.WorkDir)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
+			fmt.Errorf("error preparing repository storage: %w", err)
+	}
+
 	repo, err := git.CloneBare(
 		ctx,
 		cfg.RepoURL,
@@ -147,7 +162,7 @@ func (g *gitCloner) run(
 			InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
 		},
 		&git.BareCloneOptions{
-			BaseDir:  stepCtx.WorkDir,
+			BaseDir:  storageDir,
 			Blobless: cfg.Blobless,
 		},
 	)

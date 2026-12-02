@@ -64,6 +64,10 @@ func (g *gitTagTagger) run(
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
+	if _, err = checkWorkTreeGitDirs(stepCtx, cfg.Path); err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
+			&promotion.TerminalError{Err: err}
+	}
 	workTree, err := git.LoadWorkTree(ctx, path, nil)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},

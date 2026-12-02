@@ -2,14 +2,17 @@ package builtin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -131,12 +134,14 @@ func Test_githubPusher_run(t *testing.T) {
 	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
 
 	// Set up a real working tree that LoadWorkTree can load.
-	workDir := t.TempDir()
+	workDir := newTestWorkspace(t)
+	storageDir, err := gitStorageDir(workDir)
+	require.NoError(t, err)
 	repo, err := git.CloneBare(
 		t.Context(),
 		testRepoURL,
 		nil,
-		&git.BareCloneOptions{BaseDir: workDir},
+		&git.BareCloneOptions{BaseDir: storageDir},
 	)
 	require.NoError(t, err)
 	defer repo.Close(t.Context())
@@ -162,19 +167,42 @@ func Test_githubPusher_run(t *testing.T) {
 
 	testCases := []struct {
 		name   string
+		setup  func(*testing.T)
 		runner *githubPusher
 		cfg    stepconfig.GitHubPushConfig
 		assert func(*testing.T, promotion.StepResult, error)
 	}{
 		{
-			name:   "error loading work tree",
+			name:   "not a working tree",
 			runner: &githubPusher{cfg: githubPusherConfig{}},
 			cfg: stepconfig.GitHubPushConfig{
 				Path: "nonexistent", // Invalid path forces a failure
 			},
 			assert: func(t *testing.T, res promotion.StepResult, err error) {
-				require.ErrorContains(t, err, "error loading working tree")
-				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				var termErr *promotion.TerminalError
+				require.ErrorAs(t, err, &termErr)
+				require.ErrorContains(t, err, `error resolving path "nonexistent"`)
+			},
+		},
+		{
+			name: "refuses a nested .git directory",
+			setup: func(t *testing.T) {
+				vendorDir := filepath.Join(workTree.Dir(), "vendor")
+				require.NoError(t, os.MkdirAll(
+					filepath.Join(vendorDir, ".git"), 0o700,
+				))
+				t.Cleanup(func() {
+					require.NoError(t, os.RemoveAll(vendorDir))
+				})
+			},
+			runner: &githubPusher{cfg: githubPusherConfig{}},
+			cfg:    stepconfig.GitHubPushConfig{Path: "main"},
+			assert: func(t *testing.T, res promotion.StepResult, err error) {
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				var termErr *promotion.TerminalError
+				require.ErrorAs(t, err, &termErr)
+				require.ErrorContains(t, err, "vendor/.git")
 			},
 		},
 		{
@@ -271,6 +299,9 @@ func Test_githubPusher_run(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			if testCase.setup != nil {
+				testCase.setup(t)
+			}
 			res, err := testCase.runner.run(
 				context.Background(),
 				stepCtx,
@@ -1621,6 +1652,85 @@ func Test_githubPusher_run_escapingSymlink(t *testing.T) {
 	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
 }
 
+func Test_githubPusher_run_subdirectoryPath(t *testing.T) {
+	testCases := []struct {
+		name              string
+		targetBranch      string
+		integrationPolicy git.PushIntegrationPolicy
+	}{
+		{
+			name:              "target branch with ordinary content",
+			targetBranch:      "main",
+			integrationPolicy: git.PushIntegrationPolicyRebaseOrMerge,
+		},
+		{
+			name:              "target branch with a repository at the path, rebase",
+			targetBranch:      "target",
+			integrationPolicy: git.PushIntegrationPolicyRebaseOrMerge,
+		},
+		{
+			name:              "target branch with a repository at the path, merge",
+			targetBranch:      "target",
+			integrationPolicy: git.PushIntegrationPolicyAlwaysMerge,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			gitDir := t.TempDir()
+			service := gitkit.New(gitkit.Config{Dir: gitDir, AutoCreate: true})
+			require.NoError(t, service.Setup())
+			mux := http.NewServeMux()
+			mux.Handle("/", service)
+			(&fakeGitHubAPI{
+				repoDir: filepath.Join(gitDir, "owner", "repo.git"),
+			}).register(mux)
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+			repoURL := fmt.Sprintf("%s/owner/repo.git", server.URL)
+			stepCtx, marker := prepareSubdirectoryPush(t, repoURL)
+
+			pusher, ok := newGitHubPusher(
+				promotion.StepRunnerCapabilities{
+					CredsDB: &credentials.FakeDB{
+						GetFn: func(
+							context.Context,
+							string,
+							credentials.Type,
+							string,
+						) (*credentials.Credentials, error) {
+							return &credentials.Credentials{Password: "fake-token"}, nil
+						},
+					},
+				},
+				githubPusherConfig{
+					PushIntegrationPolicy: testCase.integrationPolicy,
+					MaxRevisions:          10,
+				},
+			).(*githubPusher)
+			require.True(t, ok)
+			res, err := pusher.run(
+				t.Context(),
+				stepCtx,
+				stepconfig.GitHubPushConfig{
+					Path:         "out/env/dev",
+					TargetBranch: testCase.targetBranch,
+				},
+			)
+			require.NoFileExists(t, marker)
+			require.NoError(t, err)
+			require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+			require.Equal(t, testCase.targetBranch, res.Output[stateKeyBranch])
+			requireRemoteBranchHasChange(
+				t,
+				repoURL,
+				testCase.targetBranch,
+				res.Output[stateKeyCommit],
+			)
+		})
+	}
+}
+
 func Test_githubPusher_getBranchMu(t *testing.T) {
 	pusher := &githubPusher{branchMus: map[string]*sync.Mutex{}}
 
@@ -1638,4 +1748,239 @@ func Test_githubPusher_getBranchMu(t *testing.T) {
 
 	require.Len(t, pusher.branchMus, 10)
 	require.Same(t, pusher.getBranchMu("repo", "branch-0"), pusher.getBranchMu("repo", "branch-0"))
+}
+
+// fakeGitHubAPI serves the parts of GitHub's REST API that github-push uses,
+// for the bare repository at repoDir. Like GitHub's, its view of the
+// repository is the one served over Git, so refs and commits created through
+// either are visible through the other.
+type fakeGitHubAPI struct {
+	repoDir string
+}
+
+// register adds the API's routes to mux, at the paths a client for a GitHub
+// Enterprise server at mux's address requests.
+func (f *fakeGitHubAPI) register(mux *http.ServeMux) {
+	const repoPath = "/api/v3/repos/{owner}/{repo}"
+	mux.HandleFunc("GET "+repoPath+"/git/ref/{ref...}", f.getRef)
+	mux.HandleFunc("POST "+repoPath+"/git/refs", f.createRef)
+	mux.HandleFunc("PATCH "+repoPath+"/git/refs/{ref...}", f.updateRef)
+	mux.HandleFunc("DELETE "+repoPath+"/git/refs/{ref...}", f.deleteRef)
+	mux.HandleFunc("GET "+repoPath+"/compare/{basehead}", f.compare)
+	mux.HandleFunc("POST "+repoPath+"/git/commits", f.createCommit)
+}
+
+func (f *fakeGitHubAPI) getRef(w http.ResponseWriter, r *http.Request) {
+	ref := "refs/" + r.PathValue("ref")
+	sha, err := f.git(nil, "", "rev-parse", "--verify", ref)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	writeFakeGitHubJSON(w, http.StatusOK, github.Reference{
+		Ref:    &ref,
+		Object: &github.GitObject{SHA: &sha},
+	})
+}
+
+func (f *fakeGitHubAPI) createRef(w http.ResponseWriter, r *http.Request) {
+	var body github.CreateRef
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	// An empty old value makes Git refuse to update a ref that exists.
+	if _, err := f.git(nil, "", "update-ref", body.Ref, body.SHA, ""); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	writeFakeGitHubJSON(w, http.StatusCreated, github.Reference{
+		Ref:    &body.Ref,
+		Object: &github.GitObject{SHA: &body.SHA},
+	})
+}
+
+func (f *fakeGitHubAPI) updateRef(w http.ResponseWriter, r *http.Request) {
+	ref := "refs/" + r.PathValue("ref")
+	var body github.UpdateRef
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !body.GetForce() {
+		if _, err := f.git(
+			nil, "", "merge-base", "--is-ancestor", ref, body.SHA,
+		); err != nil {
+			http.Error(w, "update is not a fast forward", http.StatusUnprocessableEntity)
+			return
+		}
+	}
+	if _, err := f.git(nil, "", "update-ref", ref, body.SHA); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	writeFakeGitHubJSON(w, http.StatusOK, github.Reference{
+		Ref:    &ref,
+		Object: &github.GitObject{SHA: &body.SHA},
+	})
+}
+
+func (f *fakeGitHubAPI) deleteRef(w http.ResponseWriter, r *http.Request) {
+	ref := "refs/" + r.PathValue("ref")
+	if _, err := f.git(nil, "", "update-ref", "-d", ref); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (f *fakeGitHubAPI) compare(w http.ResponseWriter, r *http.Request) {
+	base, head, ok := strings.Cut(r.PathValue("basehead"), "...")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	mergeBase, err := f.git(nil, "", "merge-base", base, head)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var status string
+	switch {
+	case base == head:
+		status = "identical"
+	case mergeBase == base:
+		status = "ahead"
+	case mergeBase == head:
+		status = "behind"
+	default:
+		status = "diverged"
+	}
+	ids, err := f.git(
+		nil, "", "rev-list", "--reverse", "--topo-order", base+".."+head,
+	)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	commits := []*github.RepositoryCommit{}
+	for _, id := range strings.Fields(ids) {
+		var commit *github.RepositoryCommit
+		if commit, err = f.repositoryCommit(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		commits = append(commits, commit)
+	}
+	writeFakeGitHubJSON(w, http.StatusOK, github.CommitsComparison{
+		Status:          &status,
+		MergeBaseCommit: &github.RepositoryCommit{SHA: &mergeBase},
+		Commits:         commits,
+	})
+}
+
+// repositoryCommit returns the commit id as GitHub describes it in a
+// comparison.
+func (f *fakeGitHubAPI) repositoryCommit(
+	id string,
+) (*github.RepositoryCommit, error) {
+	out, err := f.git(
+		nil, "", "log", "-1", "--format=%T%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%B", id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.SplitN(out, "\x00", 7)
+	if len(fields) != 7 {
+		return nil, fmt.Errorf("unexpected log output for commit %s", id)
+	}
+	commit := &github.RepositoryCommit{
+		SHA: &id,
+		Commit: &github.Commit{
+			Tree:      &github.Tree{SHA: &fields[0]},
+			Author:    &github.CommitAuthor{Name: &fields[2], Email: &fields[3]},
+			Committer: &github.CommitAuthor{Name: &fields[4], Email: &fields[5]},
+			Message:   &fields[6],
+		},
+	}
+	for _, parent := range strings.Fields(fields[1]) {
+		commit.Parents = append(commit.Parents, &github.Commit{SHA: &parent})
+	}
+	return commit, nil
+}
+
+func (f *fakeGitHubAPI) createCommit(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Message   string               `json:"message"`
+		Tree      string               `json:"tree"`
+		Parents   []string             `json:"parents"`
+		Author    *github.CommitAuthor `json:"author"`
+		Committer *github.CommitAuthor `json:"committer"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	// GitHub attributes a commit to the authenticated user when it is given no
+	// author or committer.
+	author := &github.CommitAuthor{Name: ptr.To("user"), Email: ptr.To("user@example.com")}
+	if body.Author != nil {
+		author = body.Author
+	}
+	committer := author
+	if body.Committer != nil {
+		committer = body.Committer
+	}
+	args := []string{"commit-tree", body.Tree, "-F", "-"}
+	for _, parent := range body.Parents {
+		args = append(args, "-p", parent)
+	}
+	sha, err := f.git(
+		[]string{
+			"GIT_AUTHOR_NAME=" + author.GetName(),
+			"GIT_AUTHOR_EMAIL=" + author.GetEmail(),
+			"GIT_COMMITTER_NAME=" + committer.GetName(),
+			"GIT_COMMITTER_EMAIL=" + committer.GetEmail(),
+		},
+		body.Message,
+		args...,
+	)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	writeFakeGitHubJSON(w, http.StatusCreated, github.Commit{SHA: &sha})
+}
+
+// git runs Git with args in the repository, adding env to the environment and
+// feeding it stdin, and returns its output with surrounding space trimmed.
+// Configuration outside the repository is ignored.
+func (f *fakeGitHubAPI) git(
+	env []string,
+	stdin string,
+	args ...string,
+) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = f.repoDir
+	cmd.Env = append(
+		os.Environ(),
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_NOSYSTEM=1",
+	)
+	cmd.Env = append(cmd.Env, env...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("error running git %v: %w", args, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// writeFakeGitHubJSON writes v to w as a JSON response with the given status.
+func writeFakeGitHubJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	// The client reports a response it cannot read, so an error here needs no
+	// handling of its own.
+	_ = json.NewEncoder(w).Encode(v)
 }

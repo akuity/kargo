@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +22,10 @@ import (
 
 const stepKindKustomizeBuild = "kustomize-build"
 
+// helmWrapperPath is where the helm-wrapper executable is installed. Kustomize
+// is made to run it instead of helm itself. See cmd/helm-wrapper.
+const helmWrapperPath = "/usr/local/bin/helm-wrapper"
+
 func init() {
 	promotion.DefaultStepRunnerRegistry.MustRegister(
 		promotion.StepRunnerRegistration{
@@ -34,6 +39,8 @@ func init() {
 // that builds a set of Kubernetes manifests using Kustomize.
 type kustomizeBuilder struct {
 	schemaLoader gojsonschema.JSONLoader
+	// helmCommand is the executable Kustomize runs to render Helm charts.
+	helmCommand string
 }
 
 // newKustomizeBuilder returns an implementation of the
@@ -42,6 +49,7 @@ type kustomizeBuilder struct {
 func newKustomizeBuilder(promotion.StepRunnerCapabilities) promotion.StepRunner {
 	return &kustomizeBuilder{
 		schemaLoader: getConfigSchemaLoader(stepKindKustomizeBuild),
+		helmCommand:  helmWrapperPath,
 	}
 }
 
@@ -88,7 +96,7 @@ func (k *kustomizeBuilder) run(
 	}
 
 	// Build the manifests and write them to the output path.
-	if err = kustomizeBuild(
+	if err = k.kustomizeBuild(
 		diskFS,
 		stepCtx.Root,
 		kusPath,
@@ -148,13 +156,18 @@ func (k *kustomizeBuilder) writeResult(
 // and calls use with the result. use must not retain the ResMap; see
 // kustomize.Build. Kustomization files and Helm chart inflation settings read
 // during the build are validated against root; see kustomizeValidatorFS.
-func kustomizeBuild(
+// Kustomize runs the kustomizeBuilder's helmCommand to render Helm charts, and
+// the build fails if none is configured.
+func (k *kustomizeBuilder) kustomizeBuild(
 	kusFS filesys.FileSystem,
 	root *os.Root,
 	path string,
 	pluginCfg *stepconfig.Plugin,
 	use func(kustomize.ResMap) error,
 ) error {
+	if k.helmCommand == "" {
+		return errors.New("helm command is not configured")
+	}
 	// Disable plugins (i.e. "function based" plugins), but enable builtins
 	// (e.g. transformers, generators).
 	buildPluginCfg := kustypes.DisabledPluginConfig()
@@ -162,7 +175,7 @@ func kustomizeBuild(
 	// the further Helm files (e.g. cache, data) are stored in a temporary
 	// directory, AS LONG AS the global configuration is not set.
 	buildPluginCfg.HelmConfig.Enabled = true
-	buildPluginCfg.HelmConfig.Command = "helm"
+	buildPluginCfg.HelmConfig.Command = k.helmCommand
 
 	if pluginCfg != nil && pluginCfg.Helm != nil {
 		buildPluginCfg.HelmConfig.ApiVersions = pluginCfg.Helm.APIVersions

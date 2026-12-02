@@ -655,6 +655,141 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 			},
 		},
 		{
+			name:       "skips .git by default",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.FileExists(t, filepath.Join(extractDir, "app.log"))
+				require.FileExists(t, filepath.Join(extractDir, "temp/scratch.txt"))
+				require.NoDirExists(t, filepath.Join(extractDir, ".git"))
+				require.NoFileExists(t, filepath.Join(extractDir, ".git/config"))
+				require.NoDirExists(t, filepath.Join(extractDir, "vendor/.git"))
+				require.NoFileExists(t, filepath.Join(extractDir, "vendor/.git/HEAD"))
+			},
+		},
+		{
+			name:       "skips .git alongside user patterns",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "*.log\ntemp/",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.NoFileExists(t, filepath.Join(extractDir, "app.log"))
+				require.NoDirExists(t, filepath.Join(extractDir, "temp"))
+				require.NoFileExists(t, filepath.Join(extractDir, "temp/scratch.txt"))
+				require.NoDirExists(t, filepath.Join(extractDir, ".git"))
+				require.NoFileExists(t, filepath.Join(extractDir, ".git/config"))
+				require.NoDirExists(t, filepath.Join(extractDir, "vendor/.git"))
+				require.NoFileExists(t, filepath.Join(extractDir, "vendor/.git/HEAD"))
+			},
+		},
+		{
+			name:       "negation re-includes .git",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "!.git/",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, ".git/config"))
+				require.FileExists(t, filepath.Join(extractDir, ".git/HEAD"))
+			},
+		},
+		{
+			name:       "negation cannot re-include a file in an ignored .git",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "!HEAD",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.NoFileExists(t, filepath.Join(extractDir, ".git/HEAD"))
+				require.NoDirExists(t, filepath.Join(extractDir, ".git"))
+				require.NoFileExists(t, filepath.Join(extractDir, "vendor/.git/HEAD"))
+				require.NoDirExists(t, filepath.Join(extractDir, "vendor/.git"))
+			},
+		},
+		{
+			name:       "negation cannot re-include a file in an ignored directory",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "temp/\n!*.txt",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.NoFileExists(t, filepath.Join(extractDir, "temp/scratch.txt"))
+				require.NoDirExists(t, filepath.Join(extractDir, "temp"))
+			},
+		},
+		{
 			name: "handles symbolic links",
 			setupFiles: func(t *testing.T) (string, string) {
 				tmpDir := t.TempDir()
@@ -1213,4 +1348,36 @@ func Test_tarExtractor_run_symlinkedOutPath(t *testing.T) {
 	fi, err := os.Lstat(filepath.Join(workDir, "out"))
 	require.NoError(t, err)
 	require.NotZero(t, fi.Mode()&os.ModeSymlink)
+}
+
+// setupIgnoreArchive writes a tar file containing entries that exercise ignore
+// patterns and returns the directory it lives in along with its path.
+func setupIgnoreArchive(t *testing.T) (string, string) {
+	tmpDir := t.TempDir()
+	tarPath := filepath.Join(tmpDir, "archive.tar")
+	tarFile, err := os.Create(tarPath)
+	require.NoError(t, err)
+	defer tarFile.Close()
+
+	tw := tar.NewWriter(tarFile)
+	defer tw.Close()
+
+	for _, name := range []string{
+		"keep.yaml",
+		"app.log",
+		"temp/scratch.txt",
+		".git/config",
+		".git/HEAD",
+		"vendor/.git/HEAD",
+	} {
+		data := []byte("content")
+		require.NoError(t, tw.WriteHeader(&tar.Header{
+			Name: name,
+			Mode: 0o600,
+			Size: int64(len(data)),
+		}))
+		_, err = tw.Write(data)
+		require.NoError(t, err)
+	}
+	return tmpDir, tarPath
 }
