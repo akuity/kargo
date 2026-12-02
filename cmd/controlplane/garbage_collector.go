@@ -111,7 +111,6 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 	defer pool.Close()
 	db = database.New(pool)
 
-	// TODO: add DB access here
 	storageClient := dbstorage.NewStorageClient(mgr.GetClient(), nil, db, nil)
 
 	ctx, cancel := context.WithCancel(ctx)

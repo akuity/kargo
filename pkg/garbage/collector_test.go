@@ -10,12 +10,31 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 )
+
+// NOOP storage client.
+type mockStorageClient struct{}
+
+func (mock *mockStorageClient) DeleteFreight(_ context.Context, _ string, _ string) error {
+	return nil
+}
+func (mock *mockStorageClient) ListFreightFromOrigin(
+	_ context.Context,
+	_ string,
+	_ kargoapi.FreightOrigin,
+	_ *freightclient.ListFreightFromOriginOptions,
+) ([]kargoapi.Freight, error) {
+	return nil, nil
+}
 
 func TestNewCollector(t *testing.T) {
 	watchClient := fake.NewClientBuilder().Build()
 	testCfg := CollectorConfigFromEnv()
-	c, ok := NewCollector(watchClient, testCfg, nil).(*collector)
+	storageClient := &mockStorageClient{}
+	c, ok := NewCollector(watchClient, testCfg, storageClient).(*collector)
 	require.True(t, ok)
 	require.Equal(t, testCfg, c.cfg)
 	require.NotNil(t, c.cleanProjectsFn)
@@ -31,6 +50,7 @@ func TestNewCollector(t *testing.T) {
 	require.NotNil(t, c.listFreightFromWarehouseFn)
 	require.NotNil(t, c.listStagesFn)
 	require.NotNil(t, c.deleteFreightFn)
+	require.NotNil(t, c.storageClient)
 }
 
 func TestRun(t *testing.T) {

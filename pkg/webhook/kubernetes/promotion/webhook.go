@@ -122,7 +122,6 @@ func SetupWebhookWithManager(
 	w.apiReader = mgr.GetAPIReader()
 	w.getStageNoCacheFn = w.apiReader.Get
 
-	// TODO: add DB access here
 	storageClient := dbstorage.NewStorageClient(mgr.GetClient(), sender, db, nil)
 	w.freightClient = storageClient
 
