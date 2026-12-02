@@ -138,6 +138,11 @@ func (g *gitCloner) run(
 		}
 	}
 
+	var depth uint
+	if cfg.Depth != nil && *cfg.Depth > 0 {
+		depth = uint(*cfg.Depth)
+	}
+
 	repo, err := git.CloneBare(
 		ctx,
 		cfg.RepoURL,
@@ -148,6 +153,8 @@ func (g *gitCloner) run(
 		},
 		&git.BareCloneOptions{
 			BaseDir:  stepCtx.WorkDir,
+			Refs:     cloneRefs(cfg.Checkout),
+			Depth:    depth,
 			Blobless: cfg.Blobless,
 		},
 	)
@@ -168,7 +175,7 @@ func (g *gitCloner) run(
 		case checkout.Commit != "":
 			ref = checkout.Commit
 		case checkout.Tag != "":
-			ref = checkout.Tag
+			ref = "refs/tags/" + checkout.Tag
 		}
 		path, err := promotion.ExternalPath(stepCtx, checkout.Path)
 		if err != nil {
@@ -211,6 +218,31 @@ func (g *gitCloner) run(
 		Status: kargoapi.PromotionStepStatusSucceeded,
 		Output: map[string]any{"commits": commits},
 	}, nil
+}
+
+// cloneRefs returns the refs to request from git.CloneBare for the given
+// checkouts. A checkout naming no branch, tag, or commit maps to HEAD. If any
+// checkout maps to HEAD, HEAD is placed first so the bare repository's HEAD
+// points to the remote's default branch.
+func cloneRefs(checkouts []stepconfig.Checkout) []string {
+	refs := make([]string, 0, len(checkouts))
+	hasHead := false
+	for _, checkout := range checkouts {
+		switch {
+		case checkout.Branch != "":
+			refs = append(refs, "refs/heads/"+checkout.Branch)
+		case checkout.Tag != "":
+			refs = append(refs, "refs/tags/"+checkout.Tag)
+		case checkout.Commit != "":
+			refs = append(refs, checkout.Commit)
+		default:
+			hasHead = true
+		}
+	}
+	if hasHead {
+		refs = append([]string{"HEAD"}, refs...)
+	}
+	return refs
 }
 
 // ensureRemoteBranch checks for the existence of a remote branch. If the remote

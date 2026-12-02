@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -505,4 +506,63 @@ func TestBareRepo_WithFilter(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(workTree.Dir(), "dir1", "file.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "content in dir1", string(content))
+}
+
+func TestBareRepo_AddWorkTree_EmptyRef(t *testing.T) {
+	testServer, testRepoURL, testRepoCreds := setupRemoteRepo(
+		t,
+		initMultipleBranches,
+	)
+	t.Cleanup(testServer.Close)
+	clientOpts := &ClientOptions{Credentials: &testRepoCreds}
+
+	t.Run("symbolic HEAD checks out the branch", func(t *testing.T) {
+		t.Parallel()
+		rep, err := CloneBare(
+			t.Context(),
+			testRepoURL,
+			clientOpts,
+			&BareCloneOptions{Refs: []string{headRef}},
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, rep.Close(context.Background())) })
+
+		workTree, err := rep.AddWorkTree(
+			t.Context(),
+			filepath.Join(rep.HomeDir(), "worktree"),
+			&AddWorkTreeOptions{},
+		)
+		require.NoError(t, err)
+
+		branch, err := workTree.CurrentBranch(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, "main", branch)
+	})
+
+	t.Run("detached HEAD checks out detached commit", func(t *testing.T) {
+		t.Parallel()
+		rep, err := CloneBare(
+			t.Context(),
+			testRepoURL,
+			clientOpts,
+			&BareCloneOptions{Refs: []string{"refs/tags/v1.0.0"}},
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, rep.Close(context.Background())) })
+
+		workTree, err := rep.AddWorkTree(
+			t.Context(),
+			filepath.Join(rep.HomeDir(), "worktree"),
+			&AddWorkTreeOptions{},
+		)
+		require.NoError(t, err)
+
+		branch, err := workTree.CurrentBranch(t.Context())
+		require.NoError(t, err)
+		require.Empty(t, branch)
+
+		content, err := os.ReadFile(filepath.Join(workTree.Dir(), "test.txt"))
+		require.NoError(t, err)
+		require.Equal(t, "main 1", string(content))
+	})
 }

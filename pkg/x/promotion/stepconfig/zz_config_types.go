@@ -193,6 +193,9 @@ type GitCloneConfig struct {
 	// The commits, branches, or tags to check out from the repository and the paths where they
 	// should be checked out. At least one must be specified.
 	Checkout []Checkout `json:"checkout"`
+	// Limits the clone to the specified number of most recent commits for each fetched ref (a
+	// shallow clone). If unset, the full history is cloned.
+	Depth *int64 `json:"depth,omitempty"`
 	// Indicates whether to skip TLS verification when cloning the repository. Default is false.
 	InsecureSkipTLSVerify bool `json:"insecureSkipTLSVerify,omitempty"`
 	// Indicates whether to recursively clone submodules. Default is false. Note that any
@@ -220,8 +223,8 @@ type Checkout struct {
 	// The branch to checkout. Mutually exclusive with 'commit' and 'tag'. If none of these are
 	// specified, the default branch is checked out.
 	Branch string `json:"branch,omitempty"`
-	// The commit to checkout. Mutually exclusive with 'branch' and 'tag''. If none of these are
-	// specified, the default branch is checked out.
+	// The full commit ID (SHA-1 or SHA-256) to checkout. Mutually exclusive with 'branch' and
+	// 'tag'. If none of these are specified, the default branch is checked out.
 	Commit string `json:"commit,omitempty"`
 	// Indicates whether a new, empty orphan branch should be created if the branch does not
 	// already exist. Default is false.

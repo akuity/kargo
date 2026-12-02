@@ -32,6 +32,7 @@ system to access the git repos.
 | `repoURL` | `string` | Y | The URL of a remote Git repository to clone. Only HTTP(S) URLs are supported. |
 | `insecureSkipTLSVerify` | `boolean` | N | Whether to bypass TLS certificate verification when cloning (and for all subsequent operations involving this clone). Setting this to `true` is highly discouraged in production. |
 | `blobless` | `boolean` | N | Whether to perform a [blobless clone][] (`--filter=blob:none`). Defaults to `false`. Useful for large repositories, especially when combined with sparse checkouts. Requires that the Git server support partial clones; the clone will fail if it does not. |
+| `depth` | `integer` | N | Limits the clone to the specified number of commits for each fetched ref (a [shallow clone][]). Must be at least `1`. If unset, the full history of each fetched ref is cloned. Useful for repositories with a very long history. See [Shallow Clone](#shallow-clone). |
 | `recurseSubmodules` | `boolean` | N | Whether to recursively initialize and update [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules) for every checkout. Defaults to `false`. When `true`, the equivalent of `git submodule update --init --recursive` is run for each working tree. Any credentials provided for `repoURL` must also be valid for all submodule repositories, or the step will fail. |
 | `author` | `[]object` | N | Default authorship information for any commits made to the cloned repository. If provided, this overrides any system-level defaults. |
 | `author.name` | `string` | Y | The committer's name. |
@@ -41,10 +42,19 @@ system to access the git repos.
 | `checkout[].as` | `string` | N | Used as the key in the `commits` output map. If not specified, the value of the `path` field is used as a key instead. Providing a value for this field is useful when expressions in downstream steps may need to reference specific commits checked out by this step. |
 | `checkout[].branch` | `string` | N | A branch to check out. Mutually exclusive with `commit` and `tag`. If none of these is specified, the default branch will be checked out. |
 | `checkout[].create` | `boolean` | N | In the event `branch` does not already exist on the remote, whether a new, empty, orphaned branch should be created. Default is `false`, but should commonly be set to `true` for Stage-specific branches, which may not exist yet at the time of a Stage's first promotion. |
-| `checkout[].commit` | `string` | N | A specific commit to check out. Mutually exclusive with `branch` and `tag`. If none of these is specified, the default branch will be checked out. |
+| `checkout[].commit` | `string` | N | A specific commit (full SHA-1 or SHA-256 commit ID) to check out. Mutually exclusive with `branch` and `tag`. If none of these is specified, the default branch will be checked out. |
 | `checkout[].path` | `string` | Y | The path for a working tree that will be created from the checked out revision. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process. |
 | `checkout[].tag` | `string` | N | A tag to check out. Mutually exclusive with `branch` and `commit`. If none of these is specified, the default branch will be checked out. |
 | `checkout[].sparse` | `[]string` | N | Directory paths for sparse checkout. Only the specified directories (and their contents) will be checked out. Paths must be relative to the repository root (e.g., `src/app`, `configs/prod`). Glob patterns are not supported. |
+
+:::note
+
+Kargo limits the clone to the branches, tags, and commits specified in
+`checkout` (or the default branch if none of these are specified). Other
+branches and tags are fetched only as a fallback when a specified commit is not
+already present in the fetched refs.
+
+:::
 
 ## Output
 
@@ -170,6 +180,54 @@ not, in which case the clone will fail.
 
 :::
 
+### Shallow Clone
+
+For repositories with a very long history, cloning can be slow and use a lot of
+disk space. Setting `depth` limits the clone to the most recent commits of each
+fetched ref, which can reduce clone time dramatically.
+
+```yaml
+vars:
+- name: gitRepo
+  value: https://github.com/example/repo.git
+steps:
+- uses: git-clone
+  config:
+    repoURL: ${{ vars.gitRepo }}
+    depth: 100
+    checkout:
+    - commit: ${{ commitFrom(vars.gitRepo).ID }}
+      path: ./src
+    - branch: stage/${{ ctx.stage }}
+      create: true
+      path: ./out
+# Work with the checkouts...
+```
+
+:::note
+
+Keep the following in mind when choosing a value for `depth`:
+
+* When a branch is later pushed with the [`git-push`](git-push.md) or
+  [`github-push`](github-push.md) step and the branch has diverged from its
+  remote target, Kargo will attempt to deepen the shallow clone to safely
+  integrate remote changes. If the shallow clone cannot be deepened enough to
+  integrate remote changes safely, the push fails; increase `depth` or remove
+  it altogether and rerun the promotion.
+
+* Choosing a `depth` large enough to cover typical divergence (such as `100`
+  rather than `1`) avoids extra deepening fetches.
+
+* If a checked-out commit is not at the tip of any branch or tag and is not
+  already within the fetched history of another checked-out ref, Kargo fetches
+  all branches and tags and deepens the clone until the commit is found.
+
+* Each fetched ref is limited to `depth` commits from its own tip. When fetched
+  refs share history, the overlapping commit ranges can leave a ref with more
+  than `depth` commits locally.
+
+:::
+
 ### Submodules
 
 If the repository references [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules),
@@ -206,3 +264,4 @@ additional configuration.
 :::
 
 [blobless clone]: https://github.blog/open-source/git/get-up-to-speed-with-partial-clone-and-shallow-clone/
+[shallow clone]: https://github.blog/open-source/git/get-up-to-speed-with-partial-clone-and-shallow-clone/
