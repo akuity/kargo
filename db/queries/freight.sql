@@ -31,11 +31,11 @@ SELECT * FROM projects WHERE name = sqlc.arg(name);
 
 -- name: GetFreight :one
 SELECT * FROM freight
-WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name);
+WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name) AND deleted_at IS NULL;
 
 -- name: GetFreightByAlias :one
 SELECT * FROM freight
-WHERE project_name = sqlc.arg(project_name) AND alias = sqlc.arg(alias);
+WHERE project_name = sqlc.arg(project_name) AND alias = sqlc.arg(alias) AND deleted_at IS NULL;
 
 -- The named Freight of a Project, for a reader that already knows which
 -- pieces it wants. Names that do not exist are simply absent from the result.
@@ -43,18 +43,22 @@ WHERE project_name = sqlc.arg(project_name) AND alias = sqlc.arg(alias);
 SELECT * FROM freight
 WHERE project_name = sqlc.arg(project_name)
     AND name = ANY(sqlc.arg(names)::text[])
+    AND deleted_at IS NULL
 ORDER BY name;
 
+-- List without continue_time does not return deleted freight
 -- name: ListProjectFreight :many
 SELECT * FROM freight
 WHERE project_name = sqlc.arg(project_name)
+    AND deleted_at IS NULL
 ORDER BY name;
 
+-- List with continue_time returns freight deleted since continue_time
 -- name: ListProjectFreightNext :many
 SELECT * FROM freight
 WHERE project_name = sqlc.arg(project_name)
-    AND updated_at > sqlc.arg(continue_token)
-ORDER BY name;
+    AND GREATEST(updated_at, deleted_at) > sqlc.arg(continue_time)
+ORDER BY GREATEST(updated_at, deleted_at);
 
 -- The Freight that originated from one Warehouse, or other origin, newest
 -- first.
@@ -63,6 +67,7 @@ SELECT * FROM freight
 WHERE project_name = sqlc.arg(project_name)
     AND origin_kind = sqlc.arg(origin_kind)
     AND origin_name = sqlc.arg(origin_name)
+    AND deleted_at IS NULL
 ORDER BY discovered_at DESC, id DESC;
 
 -- The Freight currently in a Stage, verified in it, or approved for it, by
@@ -72,6 +77,7 @@ SELECT freight.* FROM freight
 JOIN freight_current_stages ON freight_current_stages.freight_id = freight.id
 WHERE freight_current_stages.project_name = sqlc.arg(project_name)
     AND freight_current_stages.stage_name = sqlc.arg(stage_name)
+    AND freight.deleted_at IS NULL
 ORDER BY freight.name;
 
 -- name: ListFreightVerifiedInStage :many
@@ -79,6 +85,7 @@ SELECT freight.* FROM freight
 JOIN freight_verified_stages ON freight_verified_stages.freight_id = freight.id
 WHERE freight_verified_stages.project_name = sqlc.arg(project_name)
     AND freight_verified_stages.stage_name = sqlc.arg(stage_name)
+    AND freight.deleted_at IS NULL
 ORDER BY freight.name;
 
 -- name: ListFreightApprovedForStage :many
@@ -86,23 +93,16 @@ SELECT freight.* FROM freight
 JOIN freight_approved_stages ON freight_approved_stages.freight_id = freight.id
 WHERE freight_approved_stages.project_name = sqlc.arg(project_name)
     AND freight_approved_stages.stage_name = sqlc.arg(stage_name)
+    AND freight.deleted_at IS NULL
 ORDER BY freight.name;
 
--- updated_at doubles as the row's version, so it must grow with every write
--- to a row even across a clock step or two writes in one microsecond. A
--- non-null id or updated_at is a precondition; a row that fails one is left
--- alone and nothing is returned. A NULL alias removes the Freight's alias.
 -- name: UpdateFreightAlias :one
 UPDATE freight SET
     alias = sqlc.narg(alias)::text,
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE project_name = sqlc.arg(project_name)
     AND name = sqlc.arg(name)
-    AND (sqlc.narg(id)::uuid IS NULL OR id = sqlc.narg(id))
-    AND (
-        sqlc.narg(updated_at)::timestamptz IS NULL
-        OR updated_at = sqlc.narg(updated_at)
-    )
+    AND deleted_at IS NULL
 RETURNING *;
 
 -- Merges the given keys into the Freight's status metadata, replacing the
@@ -111,12 +111,15 @@ RETURNING *;
 UPDATE freight SET
     metadata = metadata || sqlc.arg(metadata)::jsonb,
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name)
+WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: DeleteFreight :execrows
-DELETE FROM freight
-WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name);
+UPDATE freight SET
+    deleted_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE project_name = sqlc.arg(project_name) 
+    AND name = sqlc.arg(name)
+    AND deleted_at IS NULL;
 
 -- The Stage records of the given pieces of Freight, in Stage name order
 -- within each piece.
@@ -148,6 +151,7 @@ SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(si
 FROM freight
 WHERE freight.project_name = sqlc.arg(project_name)
     AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
 ON CONFLICT (freight_id, stage_name) DO NOTHING;
 
 -- name: RemoveFreightCurrentStage :execrows
@@ -156,6 +160,7 @@ WHERE freight_id = (
     SELECT id FROM freight
     WHERE freight.project_name = sqlc.arg(project_name)
         AND freight.name = sqlc.arg(name)
+        AND freight.deleted_at IS NULL
 )
     AND stage_name = sqlc.arg(stage_name);
 
@@ -165,6 +170,7 @@ SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(ve
 FROM freight
 WHERE freight.project_name = sqlc.arg(project_name)
     AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
 ON CONFLICT (freight_id, stage_name) DO NOTHING;
 
 -- Raises the longest soak recorded for a Stage the Freight has been verified
@@ -176,6 +182,7 @@ WHERE freight_id = (
     SELECT id FROM freight
     WHERE freight.project_name = sqlc.arg(project_name)
         AND freight.name = sqlc.arg(name)
+        AND freight.deleted_at IS NULL
 )
     AND stage_name = sqlc.arg(stage_name);
 
@@ -185,6 +192,7 @@ SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(ap
 FROM freight
 WHERE freight.project_name = sqlc.arg(project_name)
     AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
 ON CONFLICT (freight_id, stage_name) DO NOTHING;
 
 -- Removes every record of a Stage from the Project's Freight: which of it is

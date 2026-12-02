@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -11,14 +10,16 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 )
 
 // freightNextResult is one result of a fakeFreightNextLister.
 type freightNextResult struct {
-	freight       []kargoapi.Freight
+	events        []dbstorage.FreightDBWatchEvent
 	continueToken string
 	err           error
 }
@@ -31,11 +32,11 @@ type fakeFreightNextLister struct {
 	tokens  []string
 }
 
-func (f *fakeFreightNextLister) ListFreightNext(
+func (f *fakeFreightNextLister) ListFreightWatch(
 	_ context.Context,
 	_ string,
 	continueToken string,
-) ([]kargoapi.Freight, string, error) {
+) ([]dbstorage.FreightDBWatchEvent, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tokens = append(f.tokens, continueToken)
@@ -44,7 +45,7 @@ func (f *fakeFreightNextLister) ListFreightNext(
 	}
 	result := f.results[0]
 	f.results = f.results[1:]
-	return result.freight, result.continueToken, result.err
+	return result.events, result.continueToken, result.err
 }
 
 func (f *fakeFreightNextLister) calledTokens() []string {
@@ -53,166 +54,130 @@ func (f *fakeFreightNextLister) calledTokens() []string {
 	return append([]string(nil), f.tokens...)
 }
 
-func microsToken(t time.Time) string {
-	return strconv.FormatInt(t.UnixMicro(), 10)
-}
-
 func receiveFreightDBEvent(
 	t *testing.T,
 	w *storageEventsWatcherFreightDB,
-) (freightDBWatchEvent, bool) {
+) (dbstorage.FreightDBWatchEvent, bool) {
 	t.Helper()
 	select {
 	case e, ok := <-w.ResultChan():
 		return e, ok
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for watch event")
-		return freightDBWatchEvent{}, false
+		return dbstorage.FreightDBWatchEvent{}, false
 	}
+}
+
+// requireFreightDBEvent receives the next event and requires it to be the
+// given one, carrying the very same Freight.
+func requireFreightDBEvent(
+	t *testing.T,
+	w *storageEventsWatcherFreightDB,
+	want dbstorage.FreightDBWatchEvent,
+) {
+	t.Helper()
+	e, ok := receiveFreightDBEvent(t, w)
+	require.True(t, ok)
+	require.NoError(t, w.ErrorFromEvent(e))
+	require.Equal(t, want.Type, w.EventType(e))
+	obj, ok := w.ObjectFromEvent(context.Background(), e)
+	require.True(t, ok)
+	require.Same(t, want.Object, obj)
+}
+
+func testFreight(name string, uid types.UID) *kargoapi.Freight {
+	return &kargoapi.Freight{ObjectMeta: metav1.ObjectMeta{Name: name, UID: uid}}
 }
 
 func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 	t.Parallel()
 
-	seed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	before := seed.Add(-time.Hour)
-	after := seed.Add(time.Hour)
-	next := seed.Add(2 * time.Hour)
+	const seedToken = "1000"
+	const nextToken = "2000"
+
+	// The deleted and re-created Freight share a name, but not a UID.
+	updatedEvent := dbstorage.FreightDBWatchEvent{
+		Type:   watch.Modified,
+		Object: testFreight("updated", "uid-updated"),
+	}
+	deletedEvent := dbstorage.FreightDBWatchEvent{
+		Type:   watch.Deleted,
+		Object: testFreight("recreated", "uid-deleted"),
+	}
+	recreatedEvent := dbstorage.FreightDBWatchEvent{
+		Type:   watch.Added,
+		Object: testFreight("recreated", "uid-recreated"),
+	}
+	createdEvent := dbstorage.FreightDBWatchEvent{
+		Type:   watch.Added,
+		Object: testFreight("created", "uid-created"),
+	}
 
 	testCases := []struct {
 		name    string
-		token   string
 		results []freightNextResult
-		assert  func(*testing.T, *fakeFreightNextLister, *storageEventsWatcherFreightDB, error)
+		assert  func(*testing.T, *fakeFreightNextLister, *storageEventsWatcherFreightDB)
 	}{
 		{
-			name:  "invalid continue token",
-			token: "not-a-number",
-			assert: func(t *testing.T, _ *fakeFreightNextLister, _ *storageEventsWatcherFreightDB, err error) {
-				require.ErrorContains(t, err, "error parsing continue token")
-			},
-		},
-		{
-			name:  "created and updated Freight",
-			token: microsToken(seed),
+			name: "events are sent in the order listed",
 			results: []freightNextResult{{
-				freight: []kargoapi.Freight{
-					{ObjectMeta: metav1.ObjectMeta{
-						Name:              "old",
-						CreationTimestamp: metav1.NewTime(before),
-					}},
-					{ObjectMeta: metav1.ObjectMeta{
-						Name:              "new",
-						CreationTimestamp: metav1.NewTime(after),
-					}},
+				// Freight deleted and created again under the same name must
+				// reach the client deleted first, or the client drops it
+				events: []dbstorage.FreightDBWatchEvent{
+					updatedEvent,
+					deletedEvent,
+					recreatedEvent,
+					createdEvent,
 				},
-				continueToken: microsToken(next),
+				continueToken: nextToken,
 			}},
 			assert: func(
 				t *testing.T,
 				lister *fakeFreightNextLister,
 				w *storageEventsWatcherFreightDB,
-				err error,
 			) {
-				require.NoError(t, err)
-
-				e, ok := receiveFreightDBEvent(t, w)
-				require.True(t, ok)
-				require.NoError(t, w.ErrorFromEvent(e))
-				require.Equal(t, watch.Modified, w.EventType(e))
-				obj, ok := w.ObjectFromEvent(context.Background(), e)
-				require.True(t, ok)
-				require.Equal(t, "old", obj.Name)
-
-				e, ok = receiveFreightDBEvent(t, w)
-				require.True(t, ok)
-				require.Equal(t, watch.Added, w.EventType(e))
-				obj, ok = w.ObjectFromEvent(context.Background(), e)
-				require.True(t, ok)
-				require.Equal(t, "new", obj.Name)
+				requireFreightDBEvent(t, w, updatedEvent)
+				requireFreightDBEvent(t, w, deletedEvent)
+				requireFreightDBEvent(t, w, recreatedEvent)
+				requireFreightDBEvent(t, w, createdEvent)
 
 				// The next polls continue from the returned tokens
 				require.Eventually(t, func() bool {
 					return len(lister.calledTokens()) >= 3
 				}, 5*time.Second, time.Millisecond)
 				tokens := lister.calledTokens()
-				require.Equal(t, microsToken(seed), tokens[0])
-				require.Equal(t, microsToken(next), tokens[1])
-				require.Equal(t, microsToken(next), tokens[2])
+				require.Equal(t, seedToken, tokens[0])
+				require.Equal(t, nextToken, tokens[1])
+				require.Equal(t, nextToken, tokens[2])
 			},
 		},
 		{
-			name:  "Freight created after the token of a later poll",
-			token: microsToken(seed),
+			name: "token returned with no Freight is used",
 			results: []freightNextResult{
+				{continueToken: nextToken},
 				{
-					freight: []kargoapi.Freight{{ObjectMeta: metav1.ObjectMeta{
-						Name:              "first",
-						CreationTimestamp: metav1.NewTime(after),
-					}}},
-					continueToken: microsToken(next),
-				},
-				{
-					freight: []kargoapi.Freight{{ObjectMeta: metav1.ObjectMeta{
-						Name:              "first",
-						CreationTimestamp: metav1.NewTime(after),
-					}}},
-					continueToken: microsToken(next.Add(time.Hour)),
-				},
-			},
-			assert: func(
-				t *testing.T,
-				_ *fakeFreightNextLister,
-				w *storageEventsWatcherFreightDB,
-				err error,
-			) {
-				require.NoError(t, err)
-				e, ok := receiveFreightDBEvent(t, w)
-				require.True(t, ok)
-				require.Equal(t, watch.Added, w.EventType(e))
-				e, ok = receiveFreightDBEvent(t, w)
-				require.True(t, ok)
-				require.Equal(t, watch.Modified, w.EventType(e))
-			},
-		},
-		{
-			name:  "token returned with no Freight is used",
-			token: microsToken(seed),
-			results: []freightNextResult{
-				{continueToken: microsToken(next)},
-				{
-					freight: []kargoapi.Freight{{ObjectMeta: metav1.ObjectMeta{
-						Name:              "first",
-						CreationTimestamp: metav1.NewTime(after),
-					}}},
-					continueToken: microsToken(next),
+					events:        []dbstorage.FreightDBWatchEvent{deletedEvent},
+					continueToken: nextToken,
 				},
 			},
 			assert: func(
 				t *testing.T,
 				lister *fakeFreightNextLister,
 				w *storageEventsWatcherFreightDB,
-				err error,
 			) {
-				require.NoError(t, err)
-				e, ok := receiveFreightDBEvent(t, w)
-				require.True(t, ok)
-				require.Equal(t, watch.Modified, w.EventType(e))
+				requireFreightDBEvent(t, w, deletedEvent)
 				tokens := lister.calledTokens()
-				require.Equal(t, microsToken(next), tokens[1])
+				require.Equal(t, nextToken, tokens[1])
 			},
 		},
 		{
 			name:    "list error",
-			token:   microsToken(seed),
 			results: []freightNextResult{{err: errors.New("connection refused")}},
 			assert: func(
 				t *testing.T,
 				_ *fakeFreightNextLister,
 				w *storageEventsWatcherFreightDB,
-				err error,
 			) {
-				require.NoError(t, err)
 				e, ok := receiveFreightDBEvent(t, w)
 				require.True(t, ok)
 				require.Equal(t, watch.Error, w.EventType(e))
@@ -228,28 +193,22 @@ func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 			},
 		},
 		{
-			name:  "invalid returned continue token",
-			token: microsToken(seed),
-			results: []freightNextResult{{
-				freight: []kargoapi.Freight{{ObjectMeta: metav1.ObjectMeta{
-					Name:              "first",
-					CreationTimestamp: metav1.NewTime(after),
-				}}},
-				continueToken: "garbage",
-			}},
+			name: "continue token rejected by the storage",
+			results: []freightNextResult{{err: &dbstorage.ContinueTokenError{
+				Token: seedToken,
+				Err:   errors.New("expired"),
+			}}},
 			assert: func(
 				t *testing.T,
 				_ *fakeFreightNextLister,
 				w *storageEventsWatcherFreightDB,
-				err error,
 			) {
-				require.NoError(t, err)
 				e, ok := receiveFreightDBEvent(t, w)
 				require.True(t, ok)
-				require.Equal(t, watch.Added, w.EventType(e))
-				e, ok = receiveFreightDBEvent(t, w)
-				require.True(t, ok)
-				require.ErrorContains(t, w.ErrorFromEvent(e), "error parsing continue token")
+				require.Equal(t, watch.Error, w.EventType(e))
+				watchErr := w.ErrorFromEvent(e)
+				require.Equal(t, connect.CodeOutOfRange, connect.CodeOf(watchErr))
+				require.ErrorContains(t, watchErr, "watch resource version expired")
 				_, ok = receiveFreightDBEvent(t, w)
 				require.False(t, ok)
 			},
@@ -259,31 +218,28 @@ func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			lister := &fakeFreightNextLister{results: testCase.results}
-			w, err := newStorageEventsWatcherFreightDB(
+			w := newStorageEventsWatcherFreightDB(
 				context.Background(),
 				lister,
 				"demo",
-				testCase.token,
+				seedToken,
 				time.Millisecond,
 			)
-			if w != nil {
-				t.Cleanup(w.Stop)
-			}
-			testCase.assert(t, lister, w, err)
+			t.Cleanup(w.Stop)
+			testCase.assert(t, lister, w)
 		})
 	}
 }
 
 func Test_storageEventsWatcherFreightDB_Stop(t *testing.T) {
 	t.Parallel()
-	w, err := newStorageEventsWatcherFreightDB(
+	w := newStorageEventsWatcherFreightDB(
 		context.Background(),
 		&fakeFreightNextLister{},
 		"demo",
 		"0",
 		time.Millisecond,
 	)
-	require.NoError(t, err)
 	w.Stop()
 	w.Stop() // Stopping twice is harmless
 	_, ok := receiveFreightDBEvent(t, w)
@@ -297,33 +253,33 @@ func Test_storageEventsWatcherFreightDB_ErrorFromEvent(t *testing.T) {
 
 	testCases := []struct {
 		name   string
-		event  freightDBWatchEvent
+		event  dbstorage.FreightDBWatchEvent
 		assert func(*testing.T, error)
 	}{
 		{
 			name:  "not an error event",
-			event: freightDBWatchEvent{Type: watch.Added, Err: errors.New("ignored")},
+			event: dbstorage.FreightDBWatchEvent{Type: watch.Added, Err: errors.New("ignored")},
 			assert: func(t *testing.T, err error) {
 				require.NoError(t, err)
 			},
 		},
 		{
 			name:  "error event without error",
-			event: freightDBWatchEvent{Type: watch.Error},
+			event: dbstorage.FreightDBWatchEvent{Type: watch.Error},
 			assert: func(t *testing.T, err error) {
 				require.Equal(t, connect.CodeUnknown, connect.CodeOf(err))
 			},
 		},
 		{
 			name:  "connect error passes through",
-			event: freightDBWatchEvent{Type: watch.Error, Err: connectErr},
+			event: dbstorage.FreightDBWatchEvent{Type: watch.Error, Err: connectErr},
 			assert: func(t *testing.T, err error) {
 				require.Same(t, connectErr, err)
 			},
 		},
 		{
 			name:  "other error is wrapped",
-			event: freightDBWatchEvent{Type: watch.Error, Err: errors.New("boom")},
+			event: dbstorage.FreightDBWatchEvent{Type: watch.Error, Err: errors.New("boom")},
 			assert: func(t *testing.T, err error) {
 				require.Equal(t, connect.CodeUnknown, connect.CodeOf(err))
 				require.ErrorContains(t, err, "watch error: boom")

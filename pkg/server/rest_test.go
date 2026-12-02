@@ -28,6 +28,7 @@ import (
 	rollouts "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
@@ -395,14 +396,14 @@ type watchStartedFreightStorage struct {
 	*watchStarted
 }
 
-func (s *watchStartedFreightStorage) ListFreightNext(
+func (s *watchStartedFreightStorage) ListFreightWatch(
 	ctx context.Context,
 	project string,
 	continueToken string,
-) ([]kargoapi.Freight, string, error) {
-	freight, nextToken, err := s.freightStorage.ListFreightNext(ctx, project, continueToken)
+) ([]dbstorage.FreightDBWatchEvent, string, error) {
+	events, nextToken, err := s.freightStorage.ListFreightWatch(ctx, project, continueToken)
 	s.signal()
-	return freight, nextToken, err
+	return events, nextToken, err
 }
 
 // mustJSONBody marshals the given value to JSON and returns it as an io.Reader.

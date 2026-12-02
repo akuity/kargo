@@ -18,6 +18,7 @@ SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
 FROM freight
 WHERE freight.project_name = $3
     AND freight.name = $4
+    AND freight.deleted_at IS NULL
 ON CONFLICT (freight_id, stage_name) DO NOTHING
 `
 
@@ -48,6 +49,7 @@ SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
 FROM freight
 WHERE freight.project_name = $3
     AND freight.name = $4
+    AND freight.deleted_at IS NULL
 ON CONFLICT (freight_id, stage_name) DO NOTHING
 `
 
@@ -83,6 +85,7 @@ SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
 FROM freight
 WHERE freight.project_name = $3
     AND freight.name = $4
+    AND freight.deleted_at IS NULL
 ON CONFLICT (freight_id, stage_name) DO NOTHING
 `
 
@@ -156,7 +159,7 @@ VALUES (
     $7::timestamptz,
     $8::jsonb
 )
-RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata
+RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata
 `
 
 type CreateFreightParams struct {
@@ -195,14 +198,18 @@ func (q *Queries) CreateFreight(ctx context.Context, arg CreateFreightParams) (F
 		&i.DiscoveredAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 		&i.Metadata,
 	)
 	return i, err
 }
 
 const deleteFreight = `-- name: DeleteFreight :execrows
-DELETE FROM freight
-WHERE project_name = $1 AND name = $2
+UPDATE freight SET
+    deleted_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE project_name = $1 
+    AND name = $2
+    AND deleted_at IS NULL
 `
 
 type DeleteFreightParams struct {
@@ -219,8 +226,8 @@ func (q *Queries) DeleteFreight(ctx context.Context, arg DeleteFreightParams) (i
 }
 
 const getFreight = `-- name: GetFreight :one
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
-WHERE project_name = $1 AND name = $2
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
+WHERE project_name = $1 AND name = $2 AND deleted_at IS NULL
 `
 
 type GetFreightParams struct {
@@ -242,14 +249,15 @@ func (q *Queries) GetFreight(ctx context.Context, arg GetFreightParams) (Freight
 		&i.DiscoveredAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 		&i.Metadata,
 	)
 	return i, err
 }
 
 const getFreightByAlias = `-- name: GetFreightByAlias :one
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
-WHERE project_name = $1 AND alias = $2
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
+WHERE project_name = $1 AND alias = $2 AND deleted_at IS NULL
 `
 
 type GetFreightByAliasParams struct {
@@ -271,6 +279,7 @@ func (q *Queries) GetFreightByAlias(ctx context.Context, arg GetFreightByAliasPa
 		&i.DiscoveredAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 		&i.Metadata,
 	)
 	return i, err
@@ -295,10 +304,11 @@ func (q *Queries) GetProject(ctx context.Context, name string) (ProjectRow, erro
 }
 
 const listFreightApprovedForStage = `-- name: ListFreightApprovedForStage :many
-SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.metadata FROM freight
+SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.deleted_at, freight.metadata FROM freight
 JOIN freight_approved_stages ON freight_approved_stages.freight_id = freight.id
 WHERE freight_approved_stages.project_name = $1
     AND freight_approved_stages.stage_name = $2
+    AND freight.deleted_at IS NULL
 ORDER BY freight.name
 `
 
@@ -327,6 +337,7 @@ func (q *Queries) ListFreightApprovedForStage(ctx context.Context, arg ListFreig
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -371,9 +382,10 @@ func (q *Queries) ListFreightApprovedStages(ctx context.Context, ids []uuid.UUID
 }
 
 const listFreightByName = `-- name: ListFreightByName :many
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
 WHERE project_name = $1
     AND name = ANY($2::text[])
+    AND deleted_at IS NULL
 ORDER BY name
 `
 
@@ -404,6 +416,7 @@ func (q *Queries) ListFreightByName(ctx context.Context, arg ListFreightByNamePa
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -450,10 +463,11 @@ func (q *Queries) ListFreightCurrentStages(ctx context.Context, ids []uuid.UUID)
 }
 
 const listFreightCurrentlyInStage = `-- name: ListFreightCurrentlyInStage :many
-SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.metadata FROM freight
+SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.deleted_at, freight.metadata FROM freight
 JOIN freight_current_stages ON freight_current_stages.freight_id = freight.id
 WHERE freight_current_stages.project_name = $1
     AND freight_current_stages.stage_name = $2
+    AND freight.deleted_at IS NULL
 ORDER BY freight.name
 `
 
@@ -484,6 +498,7 @@ func (q *Queries) ListFreightCurrentlyInStage(ctx context.Context, arg ListFreig
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -497,10 +512,11 @@ func (q *Queries) ListFreightCurrentlyInStage(ctx context.Context, arg ListFreig
 }
 
 const listFreightVerifiedInStage = `-- name: ListFreightVerifiedInStage :many
-SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.metadata FROM freight
+SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.deleted_at, freight.metadata FROM freight
 JOIN freight_verified_stages ON freight_verified_stages.freight_id = freight.id
 WHERE freight_verified_stages.project_name = $1
     AND freight_verified_stages.stage_name = $2
+    AND freight.deleted_at IS NULL
 ORDER BY freight.name
 `
 
@@ -529,6 +545,7 @@ func (q *Queries) ListFreightVerifiedInStage(ctx context.Context, arg ListFreigh
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -574,10 +591,11 @@ func (q *Queries) ListFreightVerifiedStages(ctx context.Context, ids []uuid.UUID
 }
 
 const listOriginFreight = `-- name: ListOriginFreight :many
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
 WHERE project_name = $1
     AND origin_kind = $2
     AND origin_name = $3
+    AND deleted_at IS NULL
 ORDER BY discovered_at DESC, id DESC
 `
 
@@ -609,6 +627,7 @@ func (q *Queries) ListOriginFreight(ctx context.Context, arg ListOriginFreightPa
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -622,11 +641,13 @@ func (q *Queries) ListOriginFreight(ctx context.Context, arg ListOriginFreightPa
 }
 
 const listProjectFreight = `-- name: ListProjectFreight :many
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
 WHERE project_name = $1
+    AND deleted_at IS NULL
 ORDER BY name
 `
 
+// List without continue_time does not return deleted freight
 func (q *Queries) ListProjectFreight(ctx context.Context, projectName string) ([]FreightRow, error) {
 	rows, err := q.db.Query(ctx, listProjectFreight, projectName)
 	if err != nil {
@@ -647,6 +668,7 @@ func (q *Queries) ListProjectFreight(ctx context.Context, projectName string) ([
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -660,19 +682,20 @@ func (q *Queries) ListProjectFreight(ctx context.Context, projectName string) ([
 }
 
 const listProjectFreightNext = `-- name: ListProjectFreightNext :many
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata FROM freight
+SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
 WHERE project_name = $1
-    AND updated_at > $2
-ORDER BY name
+    AND GREATEST(updated_at, deleted_at) > $2
+ORDER BY GREATEST(updated_at, deleted_at)
 `
 
 type ListProjectFreightNextParams struct {
-	ProjectName   string
-	ContinueToken time.Time
+	ProjectName  string
+	ContinueTime time.Time
 }
 
+// List with continue_time returns freight deleted since continue_time
 func (q *Queries) ListProjectFreightNext(ctx context.Context, arg ListProjectFreightNextParams) ([]FreightRow, error) {
-	rows, err := q.db.Query(ctx, listProjectFreightNext, arg.ProjectName, arg.ContinueToken)
+	rows, err := q.db.Query(ctx, listProjectFreightNext, arg.ProjectName, arg.ContinueTime)
 	if err != nil {
 		return nil, err
 	}
@@ -691,6 +714,7 @@ func (q *Queries) ListProjectFreightNext(ctx context.Context, arg ListProjectFre
 			&i.DiscoveredAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 			&i.Metadata,
 		); err != nil {
 			return nil, err
@@ -707,8 +731,8 @@ const mergeFreightMetadata = `-- name: MergeFreightMetadata :one
 UPDATE freight SET
     metadata = metadata || $1::jsonb,
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-WHERE project_name = $2 AND name = $3
-RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata
+WHERE project_name = $2 AND name = $3 AND deleted_at IS NULL
+RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata
 `
 
 type MergeFreightMetadataParams struct {
@@ -733,6 +757,7 @@ func (q *Queries) MergeFreightMetadata(ctx context.Context, arg MergeFreightMeta
 		&i.DiscoveredAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 		&i.Metadata,
 	)
 	return i, err
@@ -744,6 +769,7 @@ WHERE freight_id = (
     SELECT id FROM freight
     WHERE freight.project_name = $1
         AND freight.name = $2
+        AND freight.deleted_at IS NULL
 )
     AND stage_name = $3
 `
@@ -768,34 +794,18 @@ UPDATE freight SET
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE project_name = $2
     AND name = $3
-    AND ($4::uuid IS NULL OR id = $4)
-    AND (
-        $5::timestamptz IS NULL
-        OR updated_at = $5
-    )
-RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, metadata
+    AND deleted_at IS NULL
+RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata
 `
 
 type UpdateFreightAliasParams struct {
 	Alias       *string
 	ProjectName string
 	Name        string
-	ID          *uuid.UUID
-	UpdatedAt   *time.Time
 }
 
-// updated_at doubles as the row's version, so it must grow with every write
-// to a row even across a clock step or two writes in one microsecond. A
-// non-null id or updated_at is a precondition; a row that fails one is left
-// alone and nothing is returned. A NULL alias removes the Freight's alias.
 func (q *Queries) UpdateFreightAlias(ctx context.Context, arg UpdateFreightAliasParams) (FreightRow, error) {
-	row := q.db.QueryRow(ctx, updateFreightAlias,
-		arg.Alias,
-		arg.ProjectName,
-		arg.Name,
-		arg.ID,
-		arg.UpdatedAt,
-	)
+	row := q.db.QueryRow(ctx, updateFreightAlias, arg.Alias, arg.ProjectName, arg.Name)
 	var i FreightRow
 	err := row.Scan(
 		&i.ID,
@@ -808,6 +818,7 @@ func (q *Queries) UpdateFreightAlias(ctx context.Context, arg UpdateFreightAlias
 		&i.DiscoveredAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 		&i.Metadata,
 	)
 	return i, err
@@ -820,6 +831,7 @@ WHERE freight_id = (
     SELECT id FROM freight
     WHERE freight.project_name = $2
         AND freight.name = $3
+        AND freight.deleted_at IS NULL
 )
     AND stage_name = $4
 `

@@ -15,7 +15,6 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	libhttp "github.com/akuity/kargo/pkg/http"
-	"github.com/akuity/kargo/pkg/logging"
 )
 
 type freightGroupList struct {
@@ -266,18 +265,9 @@ func (s *server) queryFreight(c *gin.Context) {
 // every existing Freight as an ADDED event.
 func (s *server) watchFreight(c *gin.Context, project string, origins []string, resourceVersion string) {
 	ctx := c.Request.Context()
-	logger := logging.LoggerFromContext(ctx)
 
-	watcher, err := s.watchFreightEvents(ctx, project, resourceVersion)
+	watcher := s.watchFreightEvents(ctx, project, resourceVersion)
 
-	if err != nil {
-		if SendSSEWatchStartError(c, err) {
-			return
-		}
-		logger.Error(err, "failed to start watch")
-		_ = c.Error(fmt.Errorf("watch freight: %w", err))
-		return
-	}
 	s.watchResources(c, watcher, func(freight *kargoapi.Freight) bool {
 		if len(origins) > 0 {
 			return slices.Contains(origins, freight.Origin.Name)

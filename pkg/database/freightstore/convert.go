@@ -57,12 +57,17 @@ func ToAPI(freight Freight) (*kargoapi.Freight, error) {
 	if freight.Alias != nil {
 		alias = *freight.Alias
 	}
+	var deleteTimestamp *metav1.Time
+	if freight.DeletedAt != nil {
+		deleteTimestamp = &metav1.Time{Time: *freight.DeletedAt}
+	}
 	return &kargoapi.Freight{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace:         freight.ProjectName,
 			Name:              freight.Name,
 			UID:               types.UID(freight.ID.String()),
 			CreationTimestamp: metav1.Time{Time: freight.CreatedAt},
+			DeletionTimestamp: deleteTimestamp,
 		},
 		Alias:        alias,
 		DiscoveredAt: &metav1.Time{Time: freight.DiscoveredAt},

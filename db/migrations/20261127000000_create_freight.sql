@@ -27,28 +27,33 @@ CREATE TABLE freight (
     discovered_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ NULL,
     -- The Freight's status.metadata: arbitrary JSON values by key. Which
     -- Stages the Freight is in, verified in or approved for is recorded in
     -- the tables below.
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata) = 'object'),
     CONSTRAINT freight_project_name_fkey
         FOREIGN KEY (project_name) REFERENCES projects (name) ON DELETE CASCADE,
-    -- Keep this declared before the alias key. Unique constraints are checked
-    -- in the order they were created, and the first violated is the one
-    -- reported, so a row clashing on both is reported as a clash on its name:
-    -- the Freight already exists.
-    CONSTRAINT freight_project_name_name_key UNIQUE (project_name, name),
-    -- NULLs are distinct, so any number of pieces of Freight may have none.
-    CONSTRAINT freight_alias_key UNIQUE (alias),
     -- A foreign key must reference a unique key. The id alone is one, so
     -- this one adds nothing but the target of the references below, which
     -- hold each Stage record to its Freight's Project.
     CONSTRAINT freight_id_project_name_key UNIQUE (id, project_name)
 );
 
+
+-- Unique indexes are partial to filter out deleted freight
+CREATE UNIQUE INDEX freight_project_name_name_idx ON freight (project_name, name) WHERE deleted_at IS NULL;
+-- NULLs are distinct, so any number of pieces of Freight may have none.
+-- TODO: Alias is unique per-cluster right now. We can make it per-project in the future
+CREATE UNIQUE INDEX freight_alias_idx ON freight (alias) WHERE deleted_at IS NULL;
+
+-- Index to track changed freight. updated_at for live freight, deleted_at for soft-deleted.
+CREATE INDEX freight_project_changed_at_idx
+      ON freight (project_name, (GREATEST(updated_at, deleted_at)));
+
 -- A Warehouse's Freight, newest first.
 CREATE INDEX freight_origin_idx
-    ON freight (project_name, origin_kind, origin_name, discovered_at);
+    ON freight (project_name, origin_kind, origin_name, discovered_at) WHERE deleted_at IS NULL;
 
 -- The Freight's records of Stages: the Stages it is currently in, has been
 -- verified in, and has been approved for, one row per Stage in each. A
@@ -56,7 +61,7 @@ CREATE INDEX freight_origin_idx
 -- what was verified in or approved for a Stage outlives the Stage's row,
 -- and a Stage the mirror has not recorded may still be named. Each row
 -- carries its Freight's Project, so that a Stage's Freight is found by the
--- Stage's names alone. Deleting a piece of Freight removes its records.
+-- Stage's names alone.
 
 -- The Stages a piece of Freight is currently in, and since when.
 CREATE TABLE freight_current_stages (

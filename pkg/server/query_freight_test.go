@@ -7,16 +7,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -283,19 +286,20 @@ func Test_server_queryFreight(t *testing.T) {
 }
 
 // freightOnFirstPoll returns a mockFreightStorage whose first
-// ListFreightNext poll returns the given Freight and whose later polls return
-// nothing, as if the Freight had changed once, right after the watch began.
-func freightOnFirstPoll(freight ...kargoapi.Freight) *mockFreightStorage {
+// ListFreightWatch poll returns the given created, updated and deleted Freight
+// and whose later polls return nothing, as if the Freight had changed once,
+// right after the watch began.
+func freightOnFirstPoll(events []dbstorage.FreightDBWatchEvent) *mockFreightStorage {
 	m := &mockFreightStorage{}
-	m.ListFreightNextFun = func(
+	m.ListFreightWatchFun = func(
 		_ context.Context,
 		_ string,
 		continueToken string,
-	) ([]kargoapi.Freight, string, error) {
-		if len(m.CallsTo("ListFreightNext")) > 1 {
+	) ([]dbstorage.FreightDBWatchEvent, string, error) {
+		if len(m.CallsTo("ListFreightWatch")) > 1 {
 			return nil, continueToken, nil
 		}
-		return freight, continueToken, nil
+		return events, continueToken, nil
 	}
 	return m
 }
@@ -326,12 +330,27 @@ func Test_server_queryFreight_watch(t *testing.T) {
 		}
 	}
 
-	allStorage := freightOnFirstPoll(newFreight("freight-2", "warehouse-1"))
-	originsStorage := freightOnFirstPoll(
-		newFreight("freight-wh1", "warehouse-1"),
-		newFreight("freight-wh2", "warehouse-2"),
+	allStorage := freightOnFirstPoll(
+		[]dbstorage.FreightDBWatchEvent{
+			{Type: watch.Added, Object: new(newFreight("freight-2", "warehouse-1"))},
+		},
 	)
-	emptyStorage := freightOnFirstPoll()
+
+	changesStorage := freightOnFirstPoll(
+		[]dbstorage.FreightDBWatchEvent{
+			{Type: watch.Added, Object: new(newFreight("created", "warehouse-1"))},
+			{Type: watch.Modified, Object: new(newFreight("updated", "warehouse-1"))},
+			{Type: watch.Deleted, Object: new(newFreight("deleted", "warehouse-1"))},
+		},
+	)
+	originsStorage := freightOnFirstPoll(
+		[]dbstorage.FreightDBWatchEvent{
+			{Type: watch.Added, Object: new(newFreight("freight-wh1", "warehouse-1"))},
+			{Type: watch.Added, Object: new(newFreight("freight-wh2", "warehouse-2"))},
+			{Type: watch.Modified, Object: new(newFreight("updated-wh2", "warehouse-2"))},
+			{Type: watch.Deleted, Object: new(newFreight("deleted-wh2", "warehouse-2"))},
+		})
+	emptyStorage := freightOnFirstPoll(nil)
 
 	testRESTWatchEndpoint(
 		t, &config.ServerConfig{},
@@ -365,9 +384,30 @@ func Test_server_queryFreight_watch(t *testing.T) {
 					require.Contains(t, body, "freight-2")
 
 					// The watch polls from the resourceVersion it was given
-					calls := allStorage.CallsTo("ListFreightNext")
+					calls := allStorage.CallsTo("ListFreightWatch")
 					require.NotEmpty(t, calls)
 					require.Equal(t, []any{projectName, resourceVersion}, calls[0])
+				},
+			},
+			{
+				name:           "streams created, updated and deleted Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				freightStorage: changesStorage,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusOK, w.Code)
+
+					// Each kind of change is streamed as its own event type,
+					// created first, then updated, then deleted
+					body := w.Body.String()
+					added := strings.Index(body, `"type":"ADDED"`)
+					modified := strings.Index(body, `"type":"MODIFIED"`)
+					deleted := strings.Index(body, `"type":"DELETED"`)
+					require.NotEqual(t, -1, added)
+					require.Less(t, added, modified)
+					require.Less(t, modified, deleted)
+					require.Less(t, added, strings.Index(body, `"name":"created"`))
+					require.Less(t, modified, strings.Index(body, `"name":"updated"`))
+					require.Less(t, deleted, strings.Index(body, `"name":"deleted"`))
 				},
 			},
 			{
@@ -382,6 +422,14 @@ func Test_server_queryFreight_watch(t *testing.T) {
 					body := w.Body.String()
 					require.Contains(t, body, "freight-wh1")
 					require.NotContains(t, body, "freight-wh2")
+					require.NotContains(t, body, "deleted-wh2")
+					// Updated Freight that does not match is sent as deleted,
+					// as a Kubernetes selector would, since the client may
+					// have had it
+					deleted := strings.Index(body, `"type":"DELETED"`)
+					require.NotEqual(t, -1, deleted)
+					require.Less(t, deleted, strings.Index(body, `"name":"updated-wh2"`))
+					require.Equal(t, 1, strings.Count(body, `"type":"DELETED"`))
 				},
 			},
 			{

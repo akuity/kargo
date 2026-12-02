@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -17,19 +16,11 @@ import (
 // freightNextLister lists the Freight of a Project that changed after the time
 // a continue token stands for, returning the token to continue from.
 type freightNextLister interface {
-	ListFreightNext(
+	ListFreightWatch(
 		ctx context.Context,
 		project string,
 		continueToken string,
-	) ([]kargoapi.Freight, string, error)
-}
-
-// freightDBWatchEvent is an event of a storageEventsWatcherFreightDB. Err is
-// set for watch.Error events only; Object is set for all the others.
-type freightDBWatchEvent struct {
-	Type   watch.EventType
-	Object *kargoapi.Freight
-	Err    error
+	) ([]dbstorage.FreightDBWatchEvent, string, error)
 }
 
 // storageEventsWatcherFreightDB watches the Freight of a Project kept in the
@@ -41,13 +32,12 @@ type storageEventsWatcherFreightDB struct {
 	lister   freightNextLister
 	project  string
 	interval time.Duration
-	events   chan freightDBWatchEvent
+	events   chan dbstorage.FreightDBWatchEvent
 	cancel   context.CancelFunc
 
 	// continueToken and since are the token to poll from and the time it stands
 	// for. They are only used by the polling goroutine.
 	continueToken string
-	since         time.Time
 }
 
 // newStorageEventsWatcherFreightDB starts watching the Freight of the Project
@@ -60,37 +50,18 @@ func newStorageEventsWatcherFreightDB(
 	project string,
 	continueToken string,
 	interval time.Duration,
-) (*storageEventsWatcherFreightDB, error) {
-	since, err := continueTokenTime(continueToken)
-	if err != nil {
-		return nil, err
-	}
+) *storageEventsWatcherFreightDB {
 	ctx, cancel := context.WithCancel(ctx)
 	w := &storageEventsWatcherFreightDB{
 		lister:        lister,
 		project:       project,
 		interval:      interval,
-		events:        make(chan freightDBWatchEvent),
+		events:        make(chan dbstorage.FreightDBWatchEvent),
 		cancel:        cancel,
 		continueToken: continueToken,
-		since:         since,
 	}
 	go w.run(ctx)
-	return w, nil
-}
-
-// continueTokenTime returns the time a continue token of the database storage
-// stands for: microseconds since the Unix epoch.
-func continueTokenTime(continueToken string) (time.Time, error) {
-	micros, err := strconv.ParseInt(continueToken, 10, 64)
-	if err != nil {
-		return time.Time{}, fmt.Errorf(
-			"error parsing continue token %q: %w",
-			continueToken,
-			err,
-		)
-	}
-	return time.UnixMicro(micros), nil
+	return w
 }
 
 func (w *storageEventsWatcherFreightDB) run(ctx context.Context) {
@@ -112,36 +83,23 @@ func (w *storageEventsWatcherFreightDB) run(ctx context.Context) {
 // poll sends an event for each piece of Freight changed since the last poll
 // and advances the continue token. It reports whether polling should go on.
 func (w *storageEventsWatcherFreightDB) poll(ctx context.Context) bool {
-	freight, continueToken, err := w.lister.ListFreightNext(
+	events, continueToken, err := w.lister.ListFreightWatch(
 		ctx,
 		w.project,
 		w.continueToken,
 	)
 	if err != nil {
 		if ctx.Err() == nil {
-			w.send(ctx, freightDBWatchEvent{Type: watch.Error, Err: err})
+			w.send(ctx, dbstorage.FreightDBWatchEvent{Type: watch.Error, Err: err})
 		}
 		return false
 	}
-	for i := range freight {
-		eventType := watch.Modified
-		if freight[i].CreationTimestamp.After(w.since) {
-			eventType = watch.Added
-		}
-		if !w.send(ctx, freightDBWatchEvent{
-			Type:   eventType,
-			Object: &freight[i],
-		}) {
+	for _, event := range events {
+		if !w.send(ctx, event) {
 			return false
 		}
 	}
-	since, err := continueTokenTime(continueToken)
-	if err != nil {
-		w.send(ctx, freightDBWatchEvent{Type: watch.Error, Err: err})
-		return false
-	}
 	w.continueToken = continueToken
-	w.since = since
 	return true
 }
 
@@ -149,7 +107,7 @@ func (w *storageEventsWatcherFreightDB) poll(ctx context.Context) bool {
 // event was sent.
 func (w *storageEventsWatcherFreightDB) send(
 	ctx context.Context,
-	e freightDBWatchEvent,
+	e dbstorage.FreightDBWatchEvent,
 ) bool {
 	select {
 	case <-ctx.Done():
@@ -163,13 +121,13 @@ func (w *storageEventsWatcherFreightDB) Stop() {
 	w.cancel()
 }
 
-func (w *storageEventsWatcherFreightDB) ResultChan() <-chan freightDBWatchEvent {
+func (w *storageEventsWatcherFreightDB) ResultChan() <-chan dbstorage.FreightDBWatchEvent {
 	return w.events
 }
 
 // ErrorFromEvent maps watch.Error events into client-visible errors that watch
 // handlers can return or stream.
-func (w *storageEventsWatcherFreightDB) ErrorFromEvent(e freightDBWatchEvent) error {
+func (w *storageEventsWatcherFreightDB) ErrorFromEvent(e dbstorage.FreightDBWatchEvent) error {
 	if e.Type != watch.Error {
 		return nil
 	}
@@ -180,8 +138,7 @@ func (w *storageEventsWatcherFreightDB) ErrorFromEvent(e freightDBWatchEvent) er
 		return e.Err
 	}
 
-	var continueErr *dbstorage.ContinueTokenError
-	if errors.Is(e.Err, continueErr) {
+	if _, ok := errors.AsType[*dbstorage.ContinueTokenError](e.Err); ok {
 		return connect.NewError(
 			connect.CodeOutOfRange,
 			fmt.Errorf("watch resource version expired: %w", e.Err),
@@ -195,14 +152,14 @@ func (w *storageEventsWatcherFreightDB) ErrorFromEvent(e freightDBWatchEvent) er
 
 func (w *storageEventsWatcherFreightDB) ObjectFromEvent(
 	_ context.Context,
-	e freightDBWatchEvent,
+	e dbstorage.FreightDBWatchEvent,
 ) (*kargoapi.Freight, bool) {
 	return e.Object, e.Object != nil
 }
 
-func (w *storageEventsWatcherFreightDB) EventType(e freightDBWatchEvent) watch.EventType {
+func (w *storageEventsWatcherFreightDB) EventType(e dbstorage.FreightDBWatchEvent) watch.EventType {
 	return e.Type
 }
 
 // Assertion that the database watcher implements the interface
-var _ storageEventsWatcher[*kargoapi.Freight, freightDBWatchEvent] = (*storageEventsWatcherFreightDB)(nil)
+var _ storageEventsWatcher[*kargoapi.Freight, dbstorage.FreightDBWatchEvent] = (*storageEventsWatcherFreightDB)(nil)

@@ -14,6 +14,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -478,6 +480,23 @@ func freightNames(freight []kargoapi.Freight) []string {
 	return names
 }
 
+// watchEvent identifies a watch event by its type and the UID of its Freight,
+// which, unlike the name, tells a re-created piece of Freight from the one
+// deleted before it.
+type watchEvent struct {
+	Type watch.EventType
+	UID  types.UID
+}
+
+// watchEvents identifies the given watch events, in order.
+func watchEvents(events []FreightDBWatchEvent) []watchEvent {
+	identified := make([]watchEvent, len(events))
+	for i, e := range events {
+		identified[i] = watchEvent{Type: e.Type, UID: e.Object.UID}
+	}
+	return identified
+}
+
 func mustGet(t *testing.T, c *Client, name string) *kargoapi.Freight {
 	t.Helper()
 	freight, err := c.GetFreight(context.Background(), testProject, name)
@@ -803,7 +822,7 @@ func TestListFreightForWatchSeedIntegration(t *testing.T) {
 	freight, token, err := c.ListFreightForWatchSeed(ctx, testProject)
 	require.NoError(t, err)
 	require.Empty(t, freight)
-	_, _, err = c.ListFreightNext(ctx, testProject, token)
+	_, _, err = c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
 
 	first := mustCreate(t, c, "a", "1.0")
@@ -829,9 +848,15 @@ func TestListFreightForWatchSeedIntegration(t *testing.T) {
 		}
 	}
 	require.Equal(t, strconv.FormatInt(latest.UnixMicro(), 10), token)
+
+	// Deleted Freight is left out of the seed.
+	require.NoError(t, c.DeleteFreight(ctx, testProject, first.Name))
+	freight, _, err = c.ListFreightForWatchSeed(ctx, testProject)
+	require.NoError(t, err)
+	require.Equal(t, []string{second.Name}, freightNames(freight))
 }
 
-func TestListFreightNextIntegration(t *testing.T) {
+func TestListFreightWatchIntegration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	prod := &kargoapi.Stage{
@@ -846,36 +871,80 @@ func TestListFreightNextIntegration(t *testing.T) {
 	require.NoError(t, err)
 
 	// Freight written at or before the token is not returned; Freight
-	// created after it is, and the token moves past it.
+	// created after it is reported added, and the token moves past it.
 	after := mustCreate(t, c, "b", "2.0")
-	freight, next, err := c.ListFreightNext(ctx, testProject, token)
+	events, next, err := c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
-	require.Equal(t, []string{after.Name}, freightNames(freight))
+	require.Equal(t, []watchEvent{{watch.Added, after.UID}}, watchEvents(events))
+	require.Equal(t, *after, *events[0].Object)
 	require.NotEqual(t, token, next)
 	token = next
 
 	// Nothing changed: nothing is returned and the token stays.
-	freight, next, err = c.ListFreightNext(ctx, testProject, token)
+	events, next, err = c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
-	require.Empty(t, freight)
+	require.Empty(t, events)
 	require.Equal(t, token, next)
 
-	// A changed alias is a change.
+	// A changed alias is reported modified, with the Freight as it is now.
 	require.NoError(t, c.PatchFreightAlias(ctx, testProject, before.Name, "calm-cat"))
-	freight, token, err = c.ListFreightNext(ctx, testProject, token)
+	events, token, err = c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
-	require.Equal(t, []string{before.Name}, freightNames(freight))
+	require.Equal(t, []watchEvent{{watch.Modified, before.UID}}, watchEvents(events))
+	require.Equal(t, *mustGet(t, c, before.Name), *events[0].Object)
 
-	// Deleted Freight is not reported.
+	// Deleted Freight is reported deleted, with its deletion time set.
 	require.NoError(t, c.DeleteFreight(ctx, testProject, after.Name))
-	freight, token, err = c.ListFreightNext(ctx, testProject, token)
+	events, token, err = c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
-	require.Empty(t, freight)
+	require.Equal(t, []watchEvent{{watch.Deleted, after.UID}}, watchEvents(events))
+	require.NotNil(t, events[0].Object.DeletionTimestamp)
+
+	// The deletion is reported once: the token moved past it.
+	events, next, err = c.ListFreightWatch(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Empty(t, events)
+	require.Equal(t, token, next)
+
+	// Freight re-created after being deleted is reported added, as a new
+	// piece of Freight under the same name.
+	recreated := mustCreate(t, c, "b", "2.0")
+	require.Equal(t, after.Name, recreated.Name)
+	require.NotEqual(t, after.UID, recreated.UID)
+	events, token, err = c.ListFreightWatch(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Equal(t, []watchEvent{{watch.Added, recreated.UID}}, watchEvents(events))
+
+	// Freight deleted and re-created between two polls is reported in the
+	// order it changed: deleted, then added. The other way round, a client
+	// keeping Freight by name would drop the live piece.
+	require.NoError(t, c.DeleteFreight(ctx, testProject, recreated.Name))
+	again := mustCreate(t, c, "b", "2.0")
+	events, token, err = c.ListFreightWatch(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Equal(t, []watchEvent{
+		{watch.Deleted, recreated.UID},
+		{watch.Added, again.UID},
+	}, watchEvents(events))
+
+	// A "0" token lists all Freight there is as added, leaving out the
+	// deleted Freight.
+	events, _, err = c.ListFreightWatch(ctx, testProject, "0")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []watchEvent{
+		{watch.Added, before.UID},
+		{watch.Added, again.UID},
+	}, watchEvents(events))
 
 	// A changed status is a change too: the UI watches Freight to see it
 	// approved, verified and promoted.
 	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", before.Name))
-	freight, _, err = c.ListFreightNext(ctx, testProject, token)
+	events, _, err = c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
-	require.Equal(t, []string{before.Name}, freightNames(freight), "approval is not reported")
+	require.Equal(
+		t,
+		[]watchEvent{{watch.Modified, before.UID}},
+		watchEvents(events),
+		"approval is not reported",
+	)
 }

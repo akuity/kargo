@@ -406,11 +406,11 @@ func TestFilterFreightForOrigin(t *testing.T) {
 	}
 }
 
-func TestListFreightNextRejectsBadToken(t *testing.T) {
+func TestListFreightWatchRejectsBadToken(t *testing.T) {
 	t.Parallel()
 	// The token is parsed before the database is used, so the Client needs
 	// none.
-	_, _, err := (&Client{}).ListFreightNext(context.Background(), "fake-project", "not-a-time")
+	_, _, err := (&Client{}).ListFreightWatch(context.Background(), "fake-project", "not-a-time")
 	var tokenErr *ContinueTokenError
 	require.ErrorAs(t, err, &tokenErr)
 	require.Equal(t, "not-a-time", tokenErr.Token)
@@ -423,7 +423,15 @@ func TestParseContinueToken(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, at.Equal(*parsed))
 
-	_, err = parseContinueToken("")
+	// "0", which legacy clients send, and no token at all stand for no time:
+	// everything.
+	for _, token := range []string{"0", ""} {
+		parsed, err = parseContinueToken(token)
+		require.NoError(t, err)
+		require.True(t, parsed.IsZero(), token)
+	}
+
+	_, err = parseContinueToken("not-a-time")
 	require.Error(t, err)
 }
 

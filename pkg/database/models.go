@@ -36,6 +36,7 @@ type FreightRow struct {
 	DiscoveredAt  time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	DeletedAt     *time.Time
 	Metadata      json.RawMessage
 }
 
