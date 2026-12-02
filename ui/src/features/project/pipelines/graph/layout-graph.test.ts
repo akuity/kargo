@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { WarehouseExpanded } from '@ui/extend/types';
 import { Stage } from '@ui/gen/api/v2/models';
 
-import { layoutGraph } from './layout-graph';
+import { getMergeEdges, layoutGraph } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 
 const warehouse = {
@@ -44,5 +44,115 @@ describe('layoutGraph', () => {
     expect(graph.hasNode(warehouseNode)).toBe(true);
     expect(graph.predecessors(warehouseNode)).toEqual([]);
     expect(graph.successors(warehouseNode)).toEqual([stageIndexer.index(stage)]);
+  });
+});
+
+describe('layoutGraph merging edges', () => {
+  const otherWarehouse = {
+    metadata: { name: 'other', uid: 'other-uid' }
+  } as unknown as WarehouseExpanded;
+
+  const fromWarehouses = (names: string[], sources: object) =>
+    names.map((name) => ({ origin: { kind: 'Warehouse', name }, sources }));
+
+  const dev = {
+    metadata: { name: 'dev', uid: 'dev-uid' },
+    spec: { requestedFreight: fromWarehouses(['wh', 'other'], { direct: true }) }
+  } as unknown as Stage;
+
+  const prod = (warehouseNames: string[]) =>
+    ({
+      metadata: { name: 'prod', uid: 'prod-uid' },
+      spec: { requestedFreight: fromWarehouses(warehouseNames, { stages: ['dev'] }) }
+    }) as unknown as Stage;
+
+  const devNode = stageIndexer.index(dev);
+  const prodNode = stageIndexer.index(prod([]));
+  const colors = { wh: 'red', other: 'blue' };
+
+  const layoutPipeline = (prodWarehouses: string[], mergeEdges?: boolean) =>
+    layoutGraph(
+      { stages: [dev, prod(prodWarehouses)] },
+      { warehouses: [warehouse, otherWarehouse] },
+      colors,
+      true,
+      mergeEdges
+    ).graph;
+
+  test('draws an edge between two Stages for each Warehouse by default', () => {
+    const graph = layoutPipeline(['wh', 'other']);
+    const edges = graph.outEdges(devNode, prodNode) || [];
+
+    expect(edges.map((e) => e.name)).toEqual([
+      warehouseNode,
+      warehouseIndexer.index(otherWarehouse)
+    ]);
+    expect(edges.map((e) => graph.edge(e).edgeColor)).toEqual(['red', 'blue']);
+  });
+
+  test('draws one uncolored edge between two Stages for every Warehouse it carries', () => {
+    const graph = layoutPipeline(['wh', 'other'], true);
+    const edges = graph.outEdges(devNode, prodNode) || [];
+
+    expect(edges).toHaveLength(1);
+    expect(graph.edge(edges[0]).warehouseNames).toEqual(['wh', 'other']);
+    expect(graph.edge(edges[0]).edgeColor).toBeUndefined();
+  });
+
+  test('keeps an edge from each Warehouse to the Stage it feeds directly', () => {
+    const graph = layoutPipeline(['wh', 'other'], true);
+
+    expect(graph.inEdges(devNode)?.map((e) => e.v)).toEqual([
+      warehouseNode,
+      warehouseIndexer.index(otherWarehouse)
+    ]);
+  });
+
+  test('keeps the color of the one Warehouse a merged edge carries', () => {
+    const graph = layoutPipeline(['other'], true);
+    const edges = graph.outEdges(devNode, prodNode) || [];
+
+    expect(edges).toHaveLength(1);
+    expect(graph.edge(edges[0]).warehouseNames).toEqual(['other']);
+    expect(graph.edge(edges[0]).edgeColor).toBe('blue');
+  });
+
+  test('leaves a Warehouse filtered out of the graph off a merged edge', () => {
+    const graph = layoutGraph(
+      { stages: [dev, prod(['wh', 'other'])] },
+      {
+        warehouses: [warehouse, otherWarehouse],
+        ignore: (w) => w?.metadata?.name === 'other'
+      },
+      colors,
+      true,
+      true
+    ).graph;
+    const edges = graph.outEdges(devNode, prodNode) || [];
+
+    expect(edges).toHaveLength(1);
+    expect(graph.edge(edges[0]).warehouseNames).toEqual(['wh']);
+    expect(graph.edge(edges[0]).edgeColor).toBe('red');
+  });
+});
+
+describe('getMergeEdges', () => {
+  const warehouses = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, i) => ({ metadata: { name: `wh-${i}` } }) as WarehouseExpanded
+    );
+
+  test('is off by default for up to six Warehouses', () => {
+    expect(getMergeEdges(undefined, warehouses(6))).toBe(false);
+  });
+
+  test('is on by default for more than six Warehouses', () => {
+    expect(getMergeEdges(undefined, warehouses(7))).toBe(true);
+  });
+
+  test("follows the user's choice whatever the number of Warehouses", () => {
+    expect(getMergeEdges(false, warehouses(7))).toBe(false);
+    expect(getMergeEdges(true, warehouses(1))).toBe(true);
   });
 });

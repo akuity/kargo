@@ -26,6 +26,10 @@ export type FreightTimelineControllerContextType = {
     stackedNodesParents: string[];
     // whether the graph draws each Warehouse's subscriptions
     showSubscriptions: boolean;
+    // whether the graph draws one edge between two Stages for every Warehouse
+    // whose freight passes along it, rather than one edge per Warehouse; unset
+    // until the user chooses, when getMergeEdges decides
+    mergeEdges?: boolean;
     images: boolean;
     view: 'graph' | 'list';
     showMinimap: boolean;

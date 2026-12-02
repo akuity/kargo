@@ -22,6 +22,18 @@ export type GraphMeta = {
 // Stages); the pipeline's loading placeholder spaces its nodes the same way.
 export const RANK_SEPARATION = 150;
 
+// Past this many Warehouses, the edges they each draw between the same two
+// Stages crowd the graph.
+const MANY_WAREHOUSES = 6;
+
+// getMergeEdges is whether the graph draws one edge between two Stages for
+// every Warehouse whose freight passes along it: as the user chose, or, until
+// they choose, when the project has more than MANY_WAREHOUSES Warehouses.
+export const getMergeEdges = (
+  choice: boolean | undefined,
+  warehouses: WarehouseExpanded[]
+): boolean => choice ?? warehouses.length > MANY_WAREHOUSES;
+
 export const layoutGraph = (
   stage: {
     stages: Stage[];
@@ -32,7 +44,8 @@ export const layoutGraph = (
     ignore?: (w: WarehouseExpanded) => boolean;
   },
   warehouseColorMap?: ColorMap,
-  hideSubscriptions?: boolean
+  hideSubscriptions?: boolean,
+  mergeEdges?: boolean
 ) => {
   const graph = new graphlib.Graph<GraphMeta>({ multigraph: true });
 
@@ -115,12 +128,27 @@ export const layoutGraph = (
       }
 
       for (const sourceStage of requestedOrigin?.sources?.stages || []) {
-        graph.setEdge(
-          stageIndexer.index(stageByName[sourceStage]),
-          stageNodeIndex,
-          { edgeColor },
-          warehouseNodeIndex
-        );
+        const sourceStageNodeIndex = stageIndexer.index(stageByName[sourceStage]);
+
+        if (!mergeEdges) {
+          graph.setEdge(sourceStageNodeIndex, stageNodeIndex, { edgeColor }, warehouseNodeIndex);
+          continue;
+        }
+
+        // One unnamed edge between the two Stages, recording every Warehouse
+        // whose freight passes along it. It keeps a lone Warehouse's color;
+        // shared by several, it takes none of theirs.
+        const merged = graph.edge(sourceStageNodeIndex, stageNodeIndex);
+        const warehouseNames: string[] = merged?.warehouseNames || [];
+
+        if (!warehouseNames.includes(warehouseName)) {
+          warehouseNames.push(warehouseName);
+        }
+
+        graph.setEdge(sourceStageNodeIndex, stageNodeIndex, {
+          edgeColor: warehouseNames.length === 1 ? edgeColor : undefined,
+          warehouseNames
+        });
       }
     }
   }

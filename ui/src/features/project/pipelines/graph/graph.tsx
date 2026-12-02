@@ -1,4 +1,4 @@
-import { faShareNodes, faMap } from '@fortawesome/free-solid-svg-icons';
+import { faMap } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   ControlButton,
@@ -32,10 +32,16 @@ import {
 } from '../nodes/warehouse-state';
 
 import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from './custom-node';
+import { opaqueEdgeStyle } from './edge-style';
+import { getMergeEdges } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 import { useEventsWatcher } from './use-events-watcher';
 import { useHeldDiscovering } from './use-held-discovering';
-import { reactFlowNodeConstants, useReactFlowPipelineGraph } from './use-pipeline-graph';
+import {
+  NEUTRAL_EDGE_COLOR,
+  reactFlowNodeConstants,
+  useReactFlowPipelineGraph
+} from './use-pipeline-graph';
 import { useStageSearch } from './use-stage-search';
 import { ViewportControls } from './viewport-controls';
 
@@ -99,6 +105,7 @@ export const Graph = (props: GraphProps) => {
   }, []);
 
   const hideSubscriptions = filterContext?.preferredFilter?.showSubscriptions === false;
+  const mergeEdges = getMergeEdges(filterContext?.preferredFilter?.mergeEdges, props.warehouses);
 
   const graph = useReactFlowPipelineGraph(
     props.stages,
@@ -108,7 +115,8 @@ export const Graph = (props: GraphProps) => {
     {
       afterNodes: stackedNodesParents
     },
-    hideSubscriptions
+    hideSubscriptions,
+    mergeEdges
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
@@ -275,8 +283,17 @@ export const Graph = (props: GraphProps) => {
 
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
 
+  // Step edges take none of their Warehouses' colors. The states drawn below,
+  // such as discovering, still color them.
   const typedEdges = useMemo(
-    () => graph.edges.map((e) => (e.type === edgeType ? e : { ...e, type: edgeType })),
+    () =>
+      graph.edges.map((e) => {
+        if (edgeType === 'step') {
+          return { ...e, type: edgeType, style: { ...e.style, stroke: NEUTRAL_EDGE_COLOR } };
+        }
+
+        return e.type === edgeType ? e : { ...e, type: edgeType };
+      }),
     [graph.edges, edgeType]
   );
 
@@ -315,7 +332,9 @@ export const Graph = (props: GraphProps) => {
   }, [typedEdges, stateByWarehouse, discoveringWarehouses]);
 
   const edges = useMemo(() => {
-    if (!hoveredWarehouseName || distinctEdgeWarehouses < 2) {
+    // Merged edges between Stages are shared by Warehouses, so no edge is
+    // highlighted while they are drawn.
+    if (!hoveredWarehouseName || distinctEdgeWarehouses < 2 || mergeEdges) {
       return discoveryEdges;
     }
 
@@ -335,7 +354,18 @@ export const Graph = (props: GraphProps) => {
         }
       };
     });
-  }, [discoveryEdges, hoveredWarehouseName, distinctEdgeWarehouses]);
+  }, [discoveryEdges, hoveredWarehouseName, distinctEdgeWarehouses, mergeEdges]);
+
+  // Step edges are drawn opaque, in the color each shows see-through, whatever
+  // state they are drawn in. This comes last, after every state that sets an
+  // opacity, such as a hovered Warehouse's.
+  const shownEdges = useMemo(
+    () =>
+      edgeType === 'step'
+        ? edges.map((edge) => ({ ...edge, style: opaqueEdgeStyle(edge.style) }))
+        : edges,
+    [edges, edgeType]
+  );
 
   // Fitting leaves out the subscriptions when there are too many of them.
   const fitNodeIds = useMemo(() => {
@@ -432,7 +462,7 @@ export const Graph = (props: GraphProps) => {
             onNodesChange={(changes) =>
               onNodesChange(changes.filter((c) => c.type === 'dimensions'))
             }
-            edges={edges}
+            edges={shownEdges}
             nodeTypes={nodeTypes}
             fitView
             fitViewOptions={fitViewOptions}
@@ -481,19 +511,6 @@ export const Graph = (props: GraphProps) => {
                 }
               >
                 <FontAwesomeIcon icon={faMap} />
-              </ControlButton>
-              <ControlButton
-                title={
-                  filterContext?.preferredFilter?.stepEdges ? 'Use Curved Edges' : 'Use Step Edges'
-                }
-                onClick={() =>
-                  filterContext?.setPreferredFilter({
-                    ...filterContext?.preferredFilter,
-                    stepEdges: !filterContext?.preferredFilter?.stepEdges
-                  })
-                }
-              >
-                <FontAwesomeIcon icon={faShareNodes} />
               </ControlButton>
             </Controls>
           </ReactFlow>

@@ -158,6 +158,7 @@ export const CustomStageNode = (props: {
     label: string;
     value: Stage;
     warehouseY?: Record<string, number>;
+    mergeEdges?: boolean;
   };
   id?: string;
 }) => {
@@ -203,8 +204,14 @@ export const CustomStageNode = (props: {
     return yA - yB;
   });
 
+  // A merged edge between two Stages names no Warehouse, so it is drawn from
+  // and to the node's first handle. Every handle is then put in the middle,
+  // so that it and the edges straight from Warehouses meet the Stage at one
+  // point.
   const handleTop = (idx: number) =>
-    `calc(50% + ${-((sortedRequestedFreight.length - 1) * EDGE_GAP) / 2 + idx * EDGE_GAP}px)`;
+    props.data.mergeEdges
+      ? '50%'
+      : `calc(50% + ${-((sortedRequestedFreight.length - 1) * EDGE_GAP) / 2 + idx * EDGE_GAP}px)`;
 
   return (
     <>

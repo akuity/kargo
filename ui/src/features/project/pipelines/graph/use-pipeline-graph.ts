@@ -28,6 +28,9 @@ export const reactFlowNodeConstants = {
   CUSTOM_STAGE_NODE: 'custom-stage-node'
 };
 
+// the color of an edge that takes none of a Warehouse's
+export const NEUTRAL_EDGE_COLOR = '#9ca3af';
+
 export const useReactFlowPipelineGraph = (
   stages: Stage[],
   warehouses: WarehouseExpanded[],
@@ -37,7 +40,8 @@ export const useReactFlowPipelineGraph = (
   stack?: {
     afterNodes?: string[];
   },
-  hideSubscriptions?: boolean
+  hideSubscriptions?: boolean,
+  mergeEdges?: boolean
 ) => {
   const { warehouseColorMap } = useContext(ColorContext);
 
@@ -47,13 +51,13 @@ export const useReactFlowPipelineGraph = (
   });
   const lastRunRef = useRef(0);
   const functionCalled = useRef(false);
-  // what the current layout was computed with
-  const laidOutHideSubscriptions = useRef(hideSubscriptions);
+  // the display settings the current layout was computed with
+  const laidOut = useRef({ hideSubscriptions, mergeEdges });
 
   useEffect(() => {
     const compute = () => {
       lastRunRef.current = Date.now();
-      laidOutHideSubscriptions.current = hideSubscriptions;
+      laidOut.current = { hideSubscriptions, mergeEdges };
 
       // eslint-disable-next-line prefer-const
       let { graph, stageByName, maxStageHeight } = layoutGraph(
@@ -73,7 +77,8 @@ export const useReactFlowPipelineGraph = (
           }
         },
         warehouseColorMap,
-        hideSubscriptions
+        hideSubscriptions,
+        mergeEdges
       );
 
       graph = stackNodes(stack?.afterNodes || [], graph, stageByName, maxStageHeight);
@@ -151,7 +156,8 @@ export const useReactFlowPipelineGraph = (
             label: node,
             value: dagreNode?.warehouse || dagreNode?.subscription || dagreNode?.stage,
             subscriptionParent: dagreNode?.subscriptionParent,
-            warehouseY
+            warehouseY,
+            mergeEdges
           }
         });
       }
@@ -187,7 +193,7 @@ export const useReactFlowPipelineGraph = (
             // a subscription only feeds its Warehouse, so its edge is drawn
             // thinner than the edges Freight travels along
             strokeWidth: dagreEdge.subscription ? 2 : 4,
-            stroke: dagreEdge.edgeColor || '#9ca3af',
+            stroke: dagreEdge.edgeColor || NEUTRAL_EDGE_COLOR,
             strokeOpacity: 0.3,
             transition: 'd 0.3s ease, stroke-opacity 0.5s ease, filter 0.2s ease'
           }
@@ -198,13 +204,17 @@ export const useReactFlowPipelineGraph = (
     };
 
     // Run the first layout immediately so the graph paints without delay, and
-    // likewise one that shows or hides subscriptions, which the user has just
-    // asked for and is waiting on.
+    // likewise one that changes a display setting, such as showing or hiding
+    // subscriptions, which the user has just asked for and is waiting on.
     // Subsequent recomputes are throttled to at most once per 3s, since layout
     // is expensive and watch-driven redraws can fire frequently. The watch
     // hooks coalesce their event bursts (see watch-utils debounce), which keeps
     // this throttle from being starved by a constant stream of redraw triggers.
-    if (!functionCalled.current || laidOutHideSubscriptions.current !== hideSubscriptions) {
+    const displayChanged =
+      laidOut.current.hideSubscriptions !== hideSubscriptions ||
+      laidOut.current.mergeEdges !== mergeEdges;
+
+    if (!functionCalled.current || displayChanged) {
       functionCalled.current = true;
       compute();
       return;
@@ -214,7 +224,7 @@ export const useReactFlowPipelineGraph = (
     const delay = Math.max(0, 3000 - elapsed);
     const id = setTimeout(compute, delay);
     return () => clearTimeout(id);
-  }, [stack?.afterNodes, pipeline, redraw, warehouseColorMap, hideSubscriptions]);
+  }, [stack?.afterNodes, pipeline, redraw, warehouseColorMap, hideSubscriptions, mergeEdges]);
 
   return result;
 };

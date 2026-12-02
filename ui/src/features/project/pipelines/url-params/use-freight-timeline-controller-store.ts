@@ -21,6 +21,7 @@ export const useFreightTimelineControllerStore = (project: string) => {
       freightTimelineWarehouse: '',
       stackedNodesParents: [],
       showSubscriptions: true,
+      mergeEdges: undefined,
       images: false,
       view: 'graph',
       showMinimap: true,
@@ -106,6 +107,11 @@ export const useFreightTimelineControllerStore = (project: string) => {
       filters.showSubscriptions = showSubscriptionsParam === 'true';
     }
 
+    const mergeEdgesParam = searchParams.get('mergeEdges');
+    if (mergeEdgesParam && mergeEdgesParam !== '') {
+      filters.mergeEdges = mergeEdgesParam === 'true';
+    }
+
     return { ...getFreightTimelineFiltersLocalStorage(project), ...filters };
   }, [searchParams]);
 
@@ -171,6 +177,14 @@ export const useFreightTimelineControllerStore = (project: string) => {
         currentSearchParams.set('showSubscriptions', `${nextPartial.showSubscriptions}`);
         // left in links from when subscriptions were hidden per Warehouse
         currentSearchParams.delete('hideSubscriptions');
+
+        // left out until the user chooses, so the default can follow the
+        // Warehouses
+        if (nextPartial.mergeEdges === undefined) {
+          currentSearchParams.delete('mergeEdges');
+        } else {
+          currentSearchParams.set('mergeEdges', `${nextPartial.mergeEdges}`);
+        }
 
         setSearchParams(currentSearchParams);
       },
