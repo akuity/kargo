@@ -2,7 +2,7 @@ import { faGear, faObjectGroup } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Popover, Switch } from 'antd';
 import classNames from 'classnames';
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useId, useMemo, useState } from 'react';
 
 import { WarehouseExpanded } from '@ui/extend/types';
 import { Stage } from '@ui/gen/api/v2/models';
@@ -19,17 +19,29 @@ const buttonLabel = 'Display settings';
 // name, so settings with like names, such as subscription names on the
 // freight timeline and subscriptions in the graph, are told apart. Rows that
 // change every part go in a section with no title.
-const SettingsSection = (props: { title?: string; children: ReactNode }) => (
-  // a rule above every section but the first
-  <div className='flex flex-col gap-2.5 py-2.5 first:pt-0 last:pb-0 border-0 border-t first:border-t-0 border-solid border-gray-200 dark:border-neutral-700'>
-    {props.title && (
-      <div className='text-[10px] uppercase tracking-wide font-semibold text-gray-500 dark:text-neutral-400'>
-        {props.title}
-      </div>
-    )}
-    {props.children}
-  </div>
-);
+const SettingsSection = (props: { title?: string; children: ReactNode }) => {
+  const titleId = useId();
+
+  return (
+    // A rule above every section but the first. A titled section is a group
+    // named by its title, so a screen reader tells its rows apart too.
+    <div
+      role={props.title ? 'group' : undefined}
+      aria-labelledby={props.title ? titleId : undefined}
+      className='flex flex-col gap-2.5 py-2.5 first:pt-0 last:pb-0 border-0 border-t first:border-t-0 border-solid border-gray-200 dark:border-neutral-700'
+    >
+      {props.title && (
+        <div
+          id={titleId}
+          className='text-[10px] uppercase tracking-wide font-semibold text-gray-500 dark:text-neutral-400'
+        >
+          {props.title}
+        </div>
+      )}
+      {props.children}
+    </div>
+  );
+};
 
 // SettingSwitch is one row of the dropdown: the setting's name, then its
 // switch. The label wraps both, so clicking the name flips the switch too.

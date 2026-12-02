@@ -358,9 +358,11 @@ export const Graph = (props: GraphProps) => {
   );
 
   // Showing or hiding subscriptions moves every node, so the view is fitted
-  // again. The fit waits for the new layout: that is computed in an effect
-  // after the setting changes, so a fit asked for at once lands on the layout
-  // it replaces.
+  // again. Running on the new layout only gets the fit close: React Flow does
+  // not hold the new nodes yet. What lands it on them is that React Flow
+  // queues a fit until its nodes are measured, which the new ones are not
+  // until they render. Moving the view directly here, e.g. with setViewport,
+  // would fit the layout they replace.
   const fittedHideSubscriptions = useRef(hideSubscriptions);
   useEffect(() => {
     if (fittedHideSubscriptions.current === hideSubscriptions) {
