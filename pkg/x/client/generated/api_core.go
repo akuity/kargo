@@ -511,8 +511,7 @@ CreateFreight Create a piece of Freight
 
 Create a Freight resource, optionally recording status metadata on
 it. The operation is idempotent: creating a piece of Freight that
-already exists is not an error, and any metadata is applied
-fill-if-missing so existing metadata is preserved.
+already exists is not an error.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name

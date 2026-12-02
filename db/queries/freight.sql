@@ -190,7 +190,7 @@ ON CONFLICT (freight_id, stage_name) DO NOTHING;
 -- Removes every record of a Stage from the Project's Freight: which of it is
 -- in the Stage, verified in it, or approved for it. A data-modifying CTE
 -- always runs, so all three are removed in the one statement.
--- name: ClearFreightStage :exec
+-- name: ClearStageFreight :exec
 WITH current_stages AS (
     DELETE FROM freight_current_stages
     WHERE freight_current_stages.project_name = sqlc.arg(project_name)

@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
@@ -16,19 +15,16 @@ import (
 type createFreightRequest struct {
 	// Freight is the Freight resource to create. Its namespace is overridden with
 	// the Project from the request path.
+	// Freight Metadata is the only field from Freight.Status that is used on create
+	// all other Status fields are ignored.
 	Freight *kargoapi.Freight `json:"freight"`
-	// Metadata is optional status metadata to record on the Freight. Each key is
-	// set only if absent (fill-if-missing), so re-creating an already-existing
-	// piece of Freight never overwrites metadata already recorded for it.
-	Metadata map[string]apiextensionsv1.JSON `json:"metadata,omitempty"`
 } // @name CreateFreightRequest
 
 // @id CreateFreight
 // @Summary Create a piece of Freight
 // @Description Create a Freight resource, optionally recording status metadata on
 // @Description it. The operation is idempotent: creating a piece of Freight that
-// @Description already exists is not an error, and any metadata is applied
-// @Description fill-if-missing so existing metadata is preserved.
+// @Description already exists is not an error.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json
@@ -60,7 +56,7 @@ func (s *server) createFreight(c *gin.Context) {
 	// the Project the request is scoped to.
 	freight.Namespace = project
 
-	current, created, err := s.freightClientFn().CreateFreight(ctx, freight, req.Metadata)
+	current, created, err := s.freightClientFn().CreateFreight(ctx, freight)
 	if err != nil {
 		_ = c.Error(fmt.Errorf("create freight: %w", err))
 		return

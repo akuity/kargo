@@ -80,7 +80,6 @@ func (c *Client) getFreightReq(
 func (c *Client) CreateFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
-	metadata map[string]apiextensionsv1.JSON,
 ) (*kargoapi.Freight, bool, error) {
 	project := freight.Namespace
 	genFreight := &kargogen.Freight{}
@@ -88,13 +87,6 @@ func (c *Client) CreateFreight(
 		return nil, false, fmt.Errorf("error encoding Freight for Project %q: %w", project, err)
 	}
 	body := kargogen.CreateFreightRequest{Freight: genFreight}
-	if len(metadata) > 0 {
-		md := map[string]any{}
-		if err := convert(metadata, &md); err != nil {
-			return nil, false, fmt.Errorf("error encoding Freight metadata for Project %q: %w", project, err)
-		}
-		body.Metadata = md
-	}
 	model, resp, err := c.api.CoreAPI.CreateFreight(ctx, project).Body(body).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()

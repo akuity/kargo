@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dbstorage"
 )
 
 // freightNextLister lists the Freight of a Project that changed after the time
@@ -177,6 +178,14 @@ func (w *storageEventsWatcherFreightDB) ErrorFromEvent(e freightDBWatchEvent) er
 	}
 	if _, ok := errors.AsType[*connect.Error](e.Err); ok {
 		return e.Err
+	}
+
+	var continueErr *dbstorage.ContinueTokenError
+	if errors.Is(e.Err, continueErr) {
+		return connect.NewError(
+			connect.CodeOutOfRange,
+			fmt.Errorf("watch resource version expired: %w", e.Err),
+		)
 	}
 	return connect.NewError(
 		connect.CodeUnknown,

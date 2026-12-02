@@ -58,7 +58,6 @@ const (
 func (storage *Client) CreateFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
-	metadata map[string]apiextensionsv1.JSON,
 ) (*kargoapi.Freight, bool, error) {
 	aliasGenerated := storage.createDefaults(freight)
 	if err := storage.validateCreate(ctx, freight); err != nil {
@@ -69,6 +68,9 @@ func (storage *Client) CreateFreight(
 	if err != nil {
 		return nil, false, fmt.Errorf("create freight: %w", err)
 	}
+	// Metadata is the only status field read from the freight on create.
+	// TODO: freight API type needs to be updated to move metadata to the top level
+	metadata := freight.Status.Metadata
 	data := []byte("{}")
 	if len(metadata) > 0 {
 		if data, err = json.Marshal(metadata); err != nil {
@@ -388,6 +390,15 @@ func (storage *Client) ListFreightFromOrigin(
 	if err != nil {
 		return nil, err
 	}
+	return filterFreightForOrigin(all, opts), nil
+}
+
+// filterFreightForOrigin returns, in name order, the Freight that ListFreightFromOrigin
+// selects from all of an origin's Freight by the given options.
+func filterFreightForOrigin(
+	all []kargoapi.Freight,
+	opts *freightclient.ListFreightFromOriginOptions,
+) []kargoapi.Freight {
 	freight := make([]kargoapi.Freight, 0, len(all))
 	for _, f := range all {
 		// FIXME: this should be a DB query
@@ -401,7 +412,7 @@ func (storage *Client) ListFreightFromOrigin(
 
 	if len(opts.VerifiedIn) == 0 || opts.RequiredSoakTime == nil {
 		// Nothing left to do
-		return freight, nil
+		return freight
 	}
 
 	// Filter out Freight whose soak time has not yet elapsed
@@ -441,7 +452,7 @@ func (storage *Client) ListFreightFromOrigin(
 			filtered = append(filtered, f)
 		}
 	}
-	return filtered, nil
+	return filtered
 }
 
 // matchesListOptions reports whether ListFreightFromOrigin's field selectors
@@ -480,7 +491,7 @@ func matchesListOptions(
 }
 
 func (storage *Client) ClearStageFreights(ctx context.Context, project string, stageName string) error {
-	if err := storage.db.ClearFreightStage(ctx, database.ClearFreightStageParams{
+	if err := storage.db.ClearStageFreight(ctx, database.ClearStageFreightParams{
 		ProjectName: project,
 		StageName:   stageName,
 	}); err != nil {
@@ -586,6 +597,7 @@ func (storage *Client) removeCurrentStage(
 		return nil
 	}
 	if record.Since != nil && freight.IsVerifiedIn(stageName) {
+		// This request updates verified_stages, RemoveFreightCurrentStage updates current_stages
 		if _, err := storage.db.UpdateFreightVerifiedStageLongestSoak(
 			ctx,
 			database.UpdateFreightVerifiedStageLongestSoakParams{
@@ -814,18 +826,35 @@ func (storage *Client) ListFreightForWatchSeed(
 	return all, continueToken, nil
 }
 
+type ContinueTokenError struct {
+	Token string
+	Err   error
+}
+
+func (e *ContinueTokenError) Error() string {
+	return fmt.Sprintf("cannot parse continue token %q: %v", e.Token, e.Err)
+}
+
+func parseContinueToken(continueToken string) (*time.Time, error) {
+	timestamp, err := strconv.ParseInt(continueToken, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	return new(time.UnixMicro(timestamp)), nil
+}
+
 func (storage *Client) ListFreightNext(
 	ctx context.Context,
 	project string,
 	continueToken string,
 ) ([]kargoapi.Freight, string, error) {
-	timestamp, err := strconv.ParseInt(continueToken, 10, 64)
+	continueTime, err := parseContinueToken(continueToken)
 	if err != nil {
-		return nil, "", fmt.Errorf("cannot parse continue token %q: %w", continueToken, err)
+		return nil, "", &ContinueTokenError{Token: continueToken, Err: err}
 	}
-	continueTime := time.UnixMicro(timestamp)
+
 	rows, err := storage.db.ListProjectFreightNext(ctx, database.ListProjectFreightNextParams{
-		ProjectName: project, ContinueToken: continueTime,
+		ProjectName: project, ContinueToken: *continueTime,
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf(
@@ -841,7 +870,7 @@ func (storage *Client) ListFreightNext(
 	}
 
 	// FIXME: we might return that from the SQL query directly
-	latestUpdate := continueTime
+	latestUpdate := *continueTime
 	for _, row := range rows {
 		if row.UpdatedAt.After(latestUpdate) {
 			latestUpdate = row.UpdatedAt

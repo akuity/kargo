@@ -106,7 +106,7 @@ func (q *Queries) AddFreightVerifiedStage(ctx context.Context, arg AddFreightVer
 	return result.RowsAffected(), nil
 }
 
-const clearFreightStage = `-- name: ClearFreightStage :exec
+const clearStageFreight = `-- name: ClearStageFreight :exec
 WITH current_stages AS (
     DELETE FROM freight_current_stages
     WHERE freight_current_stages.project_name = $1
@@ -121,7 +121,7 @@ WHERE freight_approved_stages.project_name = $1
     AND freight_approved_stages.stage_name = $2
 `
 
-type ClearFreightStageParams struct {
+type ClearStageFreightParams struct {
 	ProjectName string
 	StageName   string
 }
@@ -129,8 +129,8 @@ type ClearFreightStageParams struct {
 // Removes every record of a Stage from the Project's Freight: which of it is
 // in the Stage, verified in it, or approved for it. A data-modifying CTE
 // always runs, so all three are removed in the one statement.
-func (q *Queries) ClearFreightStage(ctx context.Context, arg ClearFreightStageParams) error {
-	_, err := q.db.Exec(ctx, clearFreightStage, arg.ProjectName, arg.StageName)
+func (q *Queries) ClearStageFreight(ctx context.Context, arg ClearStageFreightParams) error {
+	_, err := q.db.Exec(ctx, clearStageFreight, arg.ProjectName, arg.StageName)
 	return err
 }
 

@@ -45,6 +45,30 @@ import (
 //go:embed all:ui
 var ui embed.FS
 
+// freightStorage captures everything the server needs from the Freight
+// storage backend: the FreightClient shared with other components, plus the
+// operations only the API server performs.
+type freightStorage interface {
+	freightclient.FreightClient
+	freightNextLister
+
+	// DeleteFreight deletes the Freight with the given name or alias.
+	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
+
+	// ApproveFreight approves the Freight with the given name or alias for
+	// promotion to the given Stage.
+	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
+
+	// ListFreightForWatchSeed lists all Freight in the Project along with a
+	// continue token from which a watch can resume.
+	ListFreightForWatchSeed(
+		ctx context.Context,
+		project string,
+	) ([]kargoapi.Freight, string, error)
+}
+
+var _ freightStorage = (*dbstorage.Client)(nil)
+
 type server struct {
 	cfg     config.ServerConfig
 	client  kubernetes.Client
@@ -61,7 +85,7 @@ type server struct {
 	// in which case nothing is published.
 	events *nats.Publisher
 
-	storageClient *dbstorage.Client
+	storageClient freightStorage
 
 	freightClientFn func() freightclient.FreightClient
 

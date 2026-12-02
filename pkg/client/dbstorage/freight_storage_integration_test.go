@@ -5,10 +5,10 @@ package dbstorage
 import (
 	"context"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
-	cloudevents "github.com/cloudevents/sdk-go/v2"
 	"github.com/stretchr/testify/require"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -21,6 +21,8 @@ import (
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/databasetest"
+	"github.com/akuity/kargo/pkg/event"
+	"github.com/akuity/kargo/pkg/server/user"
 )
 
 const (
@@ -31,38 +33,6 @@ const (
 var testOrigin = kargoapi.FreightOrigin{
 	Kind: kargoapi.FreightOriginKindWarehouse,
 	Name: "wh",
-}
-
-type recordingSender struct {
-	events []cloudevents.Event
-}
-
-func (s *recordingSender) Send(_ context.Context, evt cloudevents.Event) error {
-	s.events = append(s.events, evt)
-	return nil
-}
-
-func (s *recordingSender) Shutdown() {}
-
-func (s *recordingSender) types() []string {
-	types := make([]string, len(s.events))
-	for i, evt := range s.events {
-		types[i] = evt.Type()
-	}
-	return types
-}
-
-// fakeNamer returns its names in turn, then the last one over and over.
-type fakeNamer struct {
-	names []string
-}
-
-func (n *fakeNamer) Name() string {
-	name := n.names[0]
-	if len(n.names) > 1 {
-		n.names = n.names[1:]
-	}
-	return name
 }
 
 // newWarehouse returns a Warehouse subscribed to the nginx image, as the
@@ -116,7 +86,7 @@ func newFreight(alias, tag string) *kargoapi.Freight {
 
 func mustCreate(t *testing.T, c *Client, alias, tag string) *kargoapi.Freight {
 	t.Helper()
-	freight, created, err := c.CreateFreight(context.Background(), newFreight(alias, tag), nil)
+	freight, created, err := c.CreateFreight(context.Background(), newFreight(alias, tag))
 	require.NoError(t, err)
 	require.True(t, created)
 	return freight
@@ -133,11 +103,8 @@ func TestCreateFreightIntegration(t *testing.T) {
 		input := newFreight("happy-cat", "1.0")
 		input.Name = "ignored"
 		input.DiscoveredAt = &discovered
-		freight, created, err := c.CreateFreight(
-			ctx,
-			input,
-			map[string]apiextensionsv1.JSON{"k": {Raw: []byte(`"first"`)}},
-		)
+		input.Status.Metadata = map[string]apiextensionsv1.JSON{"k": {Raw: []byte(`"first"`)}}
+		freight, created, err := c.CreateFreight(ctx, input)
 		require.NoError(t, err)
 		require.True(t, created)
 		// The name is derived from the contents, as the webhook does.
@@ -146,15 +113,16 @@ func TestCreateFreightIntegration(t *testing.T) {
 		require.Equal(t, "happy-cat", freight.Alias)
 		require.True(t, freight.DiscoveredAt.Equal(&discovered))
 		require.Equal(t, []kargoapi.Image{{RepoURL: "nginx", Tag: "1.0"}}, freight.Images)
+		require.Equal(t, map[string]apiextensionsv1.JSON{
+			"k": {Raw: []byte(`"first"`)},
+		}, freight.Status.Metadata)
 
-		again, created, err := c.CreateFreight(
-			ctx,
-			newFreight("happy-cat", "1.0"),
-			map[string]apiextensionsv1.JSON{
-				"k":     {Raw: []byte(`"second"`)},
-				"other": {Raw: []byte(`1`)},
-			},
-		)
+		existing := newFreight("happy-cat", "1.0")
+		existing.Status.Metadata = map[string]apiextensionsv1.JSON{
+			"k":     {Raw: []byte(`"second"`)},
+			"other": {Raw: []byte(`1`)},
+		}
+		again, created, err := c.CreateFreight(ctx, existing)
 		require.NoError(t, err)
 		require.False(t, created)
 		require.Equal(t, freight.UID, again.UID)
@@ -169,7 +137,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestClient(t)
 		existing := mustCreate(t, c, "happy-cat", "1.0")
 		mustCreate(t, c, "sad-dog", "2.0")
-		freight, created, err := c.CreateFreight(ctx, newFreight("sad-dog", "1.0"), nil)
+		freight, created, err := c.CreateFreight(ctx, newFreight("sad-dog", "1.0"))
 		require.NoError(t, err)
 		require.False(t, created)
 		require.Equal(t, existing.UID, freight.UID)
@@ -188,7 +156,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		t.Parallel()
 		c, _ := newTestClient(t)
 		mustCreate(t, c, "happy-cat", "1.0")
-		_, _, err := c.CreateFreight(ctx, newFreight("happy-cat", "2.0"), nil)
+		_, _, err := c.CreateFreight(ctx, newFreight("happy-cat", "2.0"))
 		require.True(t, apierrors.IsInvalid(err), err)
 	})
 
@@ -198,7 +166,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		mustCreate(t, c, "happy-cat", "1.0")
 		freight := newFreight("happy-cat", "1.0")
 		freight.Namespace = otherProject
-		_, _, err := c.CreateFreight(ctx, freight, nil)
+		_, _, err := c.CreateFreight(ctx, freight)
 		require.True(t, apierrors.IsInvalid(err), err)
 	})
 
@@ -223,7 +191,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestClient(t)
 		mustCreate(t, c, "happy-cat", "1.0")
 		c.aliasNamer = &fakeNamer{names: []string{"happy-cat"}}
-		_, _, err := c.CreateFreight(ctx, newFreight("", "2.0"), nil)
+		_, _, err := c.CreateFreight(ctx, newFreight("", "2.0"))
 		require.ErrorContains(t, err, "no available alias after 10 attempts")
 	})
 
@@ -232,7 +200,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestClient(t)
 		freight := newFreight("happy-cat", "1.0")
 		freight.Namespace = "missing"
-		_, _, err := c.CreateFreight(ctx, freight, nil)
+		_, _, err := c.CreateFreight(ctx, freight)
 		require.True(t, apierrors.IsNotFound(err), err)
 	})
 
@@ -241,7 +209,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestClient(t)
 		freight := newFreight("happy-cat", "1.0")
 		freight.Images = nil
-		_, _, err := c.CreateFreight(ctx, freight, nil)
+		_, _, err := c.CreateFreight(ctx, freight)
 		require.True(t, apierrors.IsInvalid(err), err)
 		require.ErrorContains(t, err, "freight must contain at least one commit, image, or chart")
 	})
@@ -251,7 +219,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestClient(t)
 		freight := newFreight("happy-cat", "1.0")
 		freight.Origin.Name = "missing"
-		_, _, err := c.CreateFreight(ctx, freight, nil)
+		_, _, err := c.CreateFreight(ctx, freight)
 		require.True(t, apierrors.IsInvalid(err), err)
 		require.ErrorContains(t, err, "warehouse does not exist")
 	})
@@ -261,7 +229,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestClient(t)
 		freight := newFreight("happy-cat", "1.0")
 		freight.Images[0].RepoURL = "redis"
-		_, _, err := c.CreateFreight(ctx, freight, nil)
+		_, _, err := c.CreateFreight(ctx, freight)
 		require.True(t, apierrors.IsInvalid(err), err)
 		require.ErrorContains(t, err, "no subscription found for image repository")
 	})
@@ -411,7 +379,7 @@ func TestListFreightFromOriginIntegration(t *testing.T) {
 	plain := mustCreate(t, c, "c", "3.0")
 	otherOrigin := newFreight("d", "4.0")
 	otherOrigin.Origin.Name = "other-wh"
-	_, _, err := c.CreateFreight(ctx, otherOrigin, nil)
+	_, _, err := c.CreateFreight(ctx, otherOrigin)
 	require.NoError(t, err)
 
 	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{verified.Name}, time.Now()))
@@ -469,7 +437,9 @@ func TestMarkFreightsInStageIntegration(t *testing.T) {
 	second := mustCreate(t, c, "b", "2.0")
 
 	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{first.Name, "missing"}))
-	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{first.Name, "missing"}, time.Now()))
+	require.NoError(t, c.MarkFreightsVerifiedInStage(
+		ctx, testProject, "dev", []string{first.Name, "missing"}, time.Now(),
+	))
 	// Re-marking announces nothing new.
 	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{first.Name}))
 	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{first.Name}, time.Now()))
@@ -497,4 +467,415 @@ func TestMarkFreightsInStageIntegration(t *testing.T) {
 		require.False(t, freight.IsCurrentlyIn("dev"))
 		require.False(t, freight.IsVerifiedIn("dev"))
 	}
+}
+
+// freightNames returns the names of the Freight, in order.
+func freightNames(freight []kargoapi.Freight) []string {
+	names := make([]string, len(freight))
+	for i, f := range freight {
+		names[i] = f.Name
+	}
+	return names
+}
+
+func mustGet(t *testing.T, c *Client, name string) *kargoapi.Freight {
+	t.Helper()
+	freight, err := c.GetFreight(context.Background(), testProject, name)
+	require.NoError(t, err)
+	require.NotNil(t, freight)
+	return freight
+}
+
+func TestFreightRoundTripIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	prod := &kargoapi.Stage{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: "prod"},
+		Spec: kargoapi.StageSpec{
+			RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+		},
+	}
+	c, _ := newTestClient(t, prod)
+	created := mustCreate(t, c, "happy-cat", "1.0")
+	// The database keeps microseconds.
+	verifiedAt := time.Date(2026, 11, 20, 10, 0, 0, 123456000, time.UTC)
+
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", created.Name))
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{created.Name}, verifiedAt))
+	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "qa", []string{created.Name}))
+	require.NoError(t, c.PatchFreightMetadata(ctx, testProject, created.Name, map[string]apiextensionsv1.JSON{
+		"nested": {Raw: []byte(`{"list":[1,2]}`)},
+	}))
+
+	// Every handler of the API server relies on what is read back being what
+	// was written.
+	for _, get := range []func() (*kargoapi.Freight, error){
+		func() (*kargoapi.Freight, error) { return c.GetFreight(ctx, testProject, created.Name) },
+		func() (*kargoapi.Freight, error) { return c.GetFreightByAlias(ctx, testProject, "happy-cat") },
+	} {
+		freight, err := get()
+		require.NoError(t, err)
+		require.Equal(t, testProject, freight.Namespace)
+		require.Equal(t, created.Name, freight.Name)
+		require.Equal(t, "happy-cat", freight.Alias)
+		require.Equal(t, testOrigin, freight.Origin)
+		require.True(t, freight.IsApprovedFor("prod"))
+		require.True(t, freight.Status.VerifiedIn["qa"].VerifiedAt.Time.Equal(verifiedAt))
+		require.NotNil(t, freight.Status.CurrentlyIn["qa"].Since)
+		require.JSONEq(t, `{"list":[1,2]}`, string(freight.Status.Metadata["nested"].Raw))
+		// The Freight watch tells additions from modifications by it.
+		require.False(t, freight.CreationTimestamp.IsZero(), "CreationTimestamp is not set")
+	}
+}
+
+func TestPatchFreightAliasEdgeCasesIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := newTestClient(t)
+	created := mustCreate(t, c, "happy-cat", "1.0")
+
+	// Setting the alias the Freight already has is no conflict.
+	require.NoError(t, c.PatchFreightAlias(ctx, testProject, created.Name, "happy-cat"))
+
+	// Renamed by its old alias, it is no longer found by it.
+	require.NoError(t, c.PatchFreightAlias(ctx, testProject, "happy-cat", "calm-cat"))
+	freight, err := c.GetFreightByAlias(ctx, testProject, "happy-cat")
+	require.NoError(t, err)
+	require.Nil(t, freight)
+	require.Equal(t, "calm-cat", mustGet(t, c, created.Name).Alias)
+}
+
+func TestDeleteFreightIsScopedToProjectIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := newTestClient(t)
+	created := mustCreate(t, c, "happy-cat", "1.0")
+
+	err := c.DeleteFreight(ctx, otherProject, created.Name)
+	require.True(t, apierrors.IsNotFound(err), err)
+	mustGet(t, c, created.Name)
+}
+
+func TestApproveFreightEdgeCasesIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	prod := &kargoapi.Stage{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: "prod"},
+		Spec: kargoapi.StageSpec{
+			RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+		},
+	}
+	c, sender := newTestClient(t, prod)
+	created := mustCreate(t, c, "happy-cat", "1.0")
+
+	err := c.ApproveFreight(ctx, testProject, "missing", created.Name)
+	require.True(t, apierrors.IsNotFound(err), err)
+	require.False(t, mustGet(t, c, created.Name).IsApprovedFor("missing"))
+	require.Empty(t, sender.events)
+
+	// The event names who approved.
+	adminCtx := user.ContextWithIdentity(ctx, user.Admin{})
+	require.NoError(t, c.ApproveFreight(adminCtx, testProject, "prod", created.Name))
+	require.Len(t, sender.events, 1)
+	data := &event.FreightApproved{}
+	require.NoError(t, sender.events[0].DataAs(data))
+	require.Equal(t, `Freight approved for Stage "prod" by "`+user.Admin{}.Actor()+`"`, data.Message)
+}
+
+func TestMarkFreightsCurrentlyInStageCasesIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("unmarks Freight of every origin, in the Stage only", func(t *testing.T) {
+		t.Parallel()
+		c, _ := newTestClient(t, newWarehouse(testProject, "other-wh"))
+		replaced := mustCreate(t, c, "a", "1.0")
+		otherOrigin := newFreight("b", "2.0")
+		otherOrigin.Origin.Name = "other-wh"
+		otherOrigin, _, err := c.CreateFreight(ctx, otherOrigin)
+		require.NoError(t, err)
+		next := mustCreate(t, c, "c", "3.0")
+		for _, stage := range []string{"dev", "qa"} {
+			require.NoError(t, c.MarkFreightsCurrentlyInStage(
+				ctx, testProject, stage, []string{replaced.Name, otherOrigin.Name},
+			))
+		}
+
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{next.Name}))
+		require.True(t, mustGet(t, c, next.Name).IsCurrentlyIn("dev"))
+		for _, name := range []string{replaced.Name, otherOrigin.Name} {
+			freight := mustGet(t, c, name)
+			require.False(t, freight.IsCurrentlyIn("dev"))
+			require.True(t, freight.IsCurrentlyIn("qa"))
+		}
+	})
+
+	t.Run("empty list unmarks all Freight", func(t *testing.T) {
+		t.Parallel()
+		c, _ := newTestClient(t)
+		created := mustCreate(t, c, "a", "1.0")
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}))
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", nil))
+		require.False(t, mustGet(t, c, created.Name).IsCurrentlyIn("dev"))
+	})
+
+	t.Run("event tells whether the Freight is verified in the Stage", func(t *testing.T) {
+		t.Parallel()
+		c, sender := newTestClient(t)
+		unverified := mustCreate(t, c, "a", "1.0")
+		verified := mustCreate(t, c, "b", "2.0")
+		require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{verified.Name}, time.Now()))
+		sender.events = nil
+
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(
+			ctx, testProject, "dev", []string{unverified.Name, verified.Name},
+		))
+		require.Len(t, sender.events, 2)
+		verifiedInStage := map[string]bool{}
+		for _, evt := range sender.events {
+			data := &event.FreightCurrentlyInStage{}
+			require.NoError(t, evt.DataAs(data))
+			verifiedInStage[data.Name] = data.VerifiedInStage
+		}
+		require.Equal(t, map[string]bool{
+			unverified.Name: false,
+			verified.Name:   true,
+		}, verifiedInStage)
+	})
+
+	t.Run("re-marking keeps the time the Freight became current", func(t *testing.T) {
+		t.Parallel()
+		c, sender := newTestClient(t)
+		created := mustCreate(t, c, "a", "1.0")
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}))
+		since := mustGet(t, c, created.Name).Status.CurrentlyIn["dev"].Since
+
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}))
+		require.True(t, mustGet(t, c, created.Name).Status.CurrentlyIn["dev"].Since.Equal(since))
+		require.Len(t, sender.events, 1)
+	})
+}
+
+func TestMarkFreightsVerifiedInStageCasesIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, sender := newTestClient(t)
+	created := mustCreate(t, c, "a", "1.0")
+	// The database keeps microseconds.
+	first := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	second := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{created.Name}, first))
+	freight := mustGet(t, c, created.Name)
+	require.True(t, freight.Status.VerifiedIn["dev"].VerifiedAt.Time.Equal(first))
+	require.False(t, freight.IsCurrentlyIn("dev"))
+
+	// Verifying again keeps the first verification and announces nothing.
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{created.Name}, second))
+	require.True(t, mustGet(t, c, created.Name).Status.VerifiedIn["dev"].VerifiedAt.Time.Equal(first))
+	require.Equal(t, []string{string(kargoapi.EventTypeFreightVerifiedInStage)}, sender.types())
+}
+
+func TestClearStageFreightsCasesIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stages := []client.Object{}
+	for _, name := range []string{"dev", "qa"} {
+		stages = append(stages, &kargoapi.Stage{
+			ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: name},
+			Spec: kargoapi.StageSpec{
+				RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+			},
+		})
+	}
+	c, _ := newTestClient(t, stages...)
+
+	// Nothing references the Stage yet.
+	require.NoError(t, c.ClearStageFreights(ctx, testProject, "dev"))
+
+	both := mustCreate(t, c, "a", "1.0")
+	unrelated := mustCreate(t, c, "b", "2.0")
+	for _, stage := range []string{"dev", "qa"} {
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, stage, []string{both.Name}))
+		require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, stage, []string{both.Name}, time.Now()))
+		require.NoError(t, c.ApproveFreight(ctx, testProject, stage, both.Name))
+	}
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{unrelated.Name}, time.Now()))
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "qa", unrelated.Name))
+	unrelatedBefore := mustGet(t, c, unrelated.Name)
+
+	require.NoError(t, c.ClearStageFreights(ctx, testProject, "dev"))
+	freight := mustGet(t, c, both.Name)
+	require.False(t, freight.IsCurrentlyIn("dev"))
+	require.False(t, freight.IsVerifiedIn("dev"))
+	require.False(t, freight.IsApprovedFor("dev"))
+	require.True(t, freight.IsCurrentlyIn("qa"))
+	require.True(t, freight.IsVerifiedIn("qa"))
+	require.True(t, freight.IsApprovedFor("qa"))
+	require.Equal(t, unrelatedBefore, mustGet(t, c, unrelated.Name))
+}
+
+func TestListFreightFromOriginFiltersIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := newTestClient(t)
+	verifiedA := mustCreate(t, c, "a", "1.0")
+	verifiedAB := mustCreate(t, c, "b", "2.0")
+	current := mustCreate(t, c, "c", "3.0")
+	require.NoError(t, c.MarkFreightsVerifiedInStage(
+		ctx, testProject, "up-a", []string{verifiedA.Name, verifiedAB.Name, current.Name}, time.Now(),
+	))
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "up-b", []string{verifiedAB.Name}, time.Now()))
+	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "up-a", []string{current.Name}))
+	// Soaking takes time to happen; it is recorded directly instead.
+	_, err := c.db.UpdateFreightVerifiedStageLongestSoak(ctx, database.UpdateFreightVerifiedStageLongestSoakParams{
+		ProjectName: testProject,
+		Name:        verifiedA.Name,
+		StageName:   "up-a",
+		LongestSoak: 2 * time.Hour,
+	})
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name   string
+		origin kargoapi.FreightOrigin
+		opts   *freightclient.ListFreightFromOriginOptions
+		want   []*kargoapi.Freight
+	}{
+		{
+			name:   "origin without Freight",
+			origin: kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse, Name: "missing"},
+		},
+		{
+			name: "verified in all of the Stages",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:           []string{"up-a", "up-b"},
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
+			},
+			want: []*kargoapi.Freight{verifiedAB},
+		},
+		{
+			name: "verified in one of the Stages",
+			opts: &freightclient.ListFreightFromOriginOptions{VerifiedIn: []string{"up-a", "up-b"}},
+			want: []*kargoapi.Freight{verifiedA, verifiedAB, current},
+		},
+		{
+			name: "currently in the Stage",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:  []string{"up-a"},
+				CurrentlyIn: "up-a",
+			},
+			want: []*kargoapi.Freight{current},
+		},
+		{
+			name: "soaked in the Stage",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:       []string{"up-a"},
+				RequiredSoakTime: &metav1.Duration{Duration: time.Hour},
+			},
+			want: []*kargoapi.Freight{verifiedA},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			origin := testOrigin
+			if testCase.origin.Name != "" {
+				origin = testCase.origin
+			}
+			freight, err := c.ListFreightFromOrigin(ctx, testProject, origin, testCase.opts)
+			require.NoError(t, err)
+			want := make([]string, len(testCase.want))
+			for i, f := range testCase.want {
+				want[i] = f.Name
+			}
+			slices.Sort(want)
+			require.Equal(t, want, freightNames(freight))
+		})
+	}
+}
+
+func TestListFreightForWatchSeedIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := newTestClient(t)
+
+	// An empty Project still yields a token to continue from.
+	freight, token, err := c.ListFreightForWatchSeed(ctx, testProject)
+	require.NoError(t, err)
+	require.Empty(t, freight)
+	_, _, err = c.ListFreightNext(ctx, testProject, token)
+	require.NoError(t, err)
+
+	first := mustCreate(t, c, "a", "1.0")
+	second := mustCreate(t, c, "b", "2.0")
+	other := newFreight("c", "3.0")
+	other.Namespace = otherProject
+	_, _, err = c.CreateFreight(ctx, other)
+	require.NoError(t, err)
+
+	freight, token, err = c.ListFreightForWatchSeed(ctx, testProject)
+	require.NoError(t, err)
+	want := []string{first.Name, second.Name}
+	slices.Sort(want)
+	require.Equal(t, want, freightNames(freight))
+
+	// The token is the time of the latest write, in microseconds.
+	rows, err := c.db.ListProjectFreight(ctx, testProject)
+	require.NoError(t, err)
+	var latest time.Time
+	for _, row := range rows {
+		if row.UpdatedAt.After(latest) {
+			latest = row.UpdatedAt
+		}
+	}
+	require.Equal(t, strconv.FormatInt(latest.UnixMicro(), 10), token)
+}
+
+func TestListFreightNextIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	prod := &kargoapi.Stage{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: "prod"},
+		Spec: kargoapi.StageSpec{
+			RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+		},
+	}
+	c, _ := newTestClient(t, prod)
+	before := mustCreate(t, c, "a", "1.0")
+	_, token, err := c.ListFreightForWatchSeed(ctx, testProject)
+	require.NoError(t, err)
+
+	// Freight written at or before the token is not returned; Freight
+	// created after it is, and the token moves past it.
+	after := mustCreate(t, c, "b", "2.0")
+	freight, next, err := c.ListFreightNext(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Equal(t, []string{after.Name}, freightNames(freight))
+	require.NotEqual(t, token, next)
+	token = next
+
+	// Nothing changed: nothing is returned and the token stays.
+	freight, next, err = c.ListFreightNext(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Empty(t, freight)
+	require.Equal(t, token, next)
+
+	// A changed alias is a change.
+	require.NoError(t, c.PatchFreightAlias(ctx, testProject, before.Name, "calm-cat"))
+	freight, token, err = c.ListFreightNext(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Equal(t, []string{before.Name}, freightNames(freight))
+
+	// Deleted Freight is not reported.
+	require.NoError(t, c.DeleteFreight(ctx, testProject, after.Name))
+	freight, token, err = c.ListFreightNext(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Empty(t, freight)
+
+	// A changed status is a change too: the UI watches Freight to see it
+	// approved, verified and promoted.
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", before.Name))
+	freight, _, err = c.ListFreightNext(ctx, testProject, token)
+	require.NoError(t, err)
+	require.Equal(t, []string{before.Name}, freightNames(freight), "approval is not reported")
 }

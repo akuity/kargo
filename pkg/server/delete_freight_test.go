@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,15 +25,25 @@ func Test_server_deleteFreight(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: testProject.Name,
 			Name:      "fake-freight",
-			Labels: map[string]string{
-				kargoapi.LabelKeyAlias: "fake-alias",
-			},
 		},
 		Alias: "fake-alias",
 	}
+	testBaseURL := "/v1beta1/projects/" + testProject.Name + "/freight/"
+
+	freightGR := kargoapi.GroupVersion.WithResource("freights").GroupResource()
+	deleteSucceeds := func(context.Context, string, string) error { return nil }
+
+	notFoundStorage := &mockFreightStorage{
+		DeleteFreightFun: func(_ context.Context, _, nameOrAlias string) error {
+			return apierrors.NewNotFound(freightGR, nameOrAlias)
+		},
+	}
+	byNameStorage := &mockFreightStorage{DeleteFreightFun: deleteSucceeds}
+	byAliasStorage := &mockFreightStorage{DeleteFreightFun: deleteSucceeds}
+
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
-		http.MethodDelete, "/v1beta1/projects/"+testProject.Name+"/freight/"+testFreight.Name,
+		http.MethodDelete, testBaseURL+testFreight.Name,
 		[]restTestCase{
 			{
 				name: "Project does not exist",
@@ -40,50 +52,55 @@ func Test_server_deleteFreight(t *testing.T) {
 				},
 			},
 			{
-				name:          "Freight does not exist",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
+				name:           "Freight does not exist",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: notFoundStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testFreight.Name}},
+						notFoundStorage.CallsTo("DeleteFreight"),
+					)
 				},
 			},
 			{
-				name: "deletes Freight by name",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testFreight,
-				),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusNoContent, w.Code)
-
-					// Verify the Freight was deleted from the cluster
-					freight := &kargoapi.Freight{}
-					err := c.Get(
-						t.Context(),
-						client.ObjectKeyFromObject(testFreight),
-						freight,
-					)
-					require.Error(t, err)
+				name:          "error deleting Freight",
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: &mockFreightStorage{
+					DeleteFreightFun: func(context.Context, string, string) error {
+						return errors.New("something went wrong")
+					},
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusInternalServerError, w.Code)
 				},
 			},
 			{
-				name: "deletes Freight by alias",
-				url:  "/v1beta1/projects/" + testProject.Name + "/freight/" + testFreight.Alias,
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testFreight,
-				),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
+				name:           "deletes Freight by name",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: byNameStorage,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNoContent, w.Code)
-
-					// Verify the Freight was deleted from the cluster
-					freight := &kargoapi.Freight{}
-					err := c.Get(
-						t.Context(),
-						client.ObjectKeyFromObject(testFreight),
-						freight,
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testFreight.Name}},
+						byNameStorage.CallsTo("DeleteFreight"),
 					)
-					require.Error(t, err)
-					require.True(t, apierrors.IsNotFound(err))
+				},
+			},
+			{
+				name:           "deletes Freight by alias",
+				url:            testBaseURL + testFreight.Alias,
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: byAliasStorage,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusNoContent, w.Code)
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testFreight.Alias}},
+						byAliasStorage.CallsTo("DeleteFreight"),
+					)
 				},
 			},
 		},

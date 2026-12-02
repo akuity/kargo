@@ -1646,10 +1646,7 @@ func HandleDelete(
 }
 
 // clearFreightStatus removes the Stage from the status of every Freight that
-// references it -- all Freight verified in or approved for the Stage. Both the
-// read (ListFreightReferencingStage) and the status writes (ClearFreightStageStatus,
-// which removes the Stage from the Freight's currentlyIn, verifiedIn, and
-// approvedFor maps in one call) go through the API server.
+// references it -- all Freight verified in or approved for the Stage.
 func clearFreightStatus(
 	ctx context.Context,
 	freightClient freightclient.FreightClient,

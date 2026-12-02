@@ -59,9 +59,10 @@ func ToAPI(freight Freight) (*kargoapi.Freight, error) {
 	}
 	return &kargoapi.Freight{
 		ObjectMeta: metav1.ObjectMeta{
-			Namespace: freight.ProjectName,
-			Name:      freight.Name,
-			UID:       types.UID(freight.ID.String()),
+			Namespace:         freight.ProjectName,
+			Name:              freight.Name,
+			UID:               types.UID(freight.ID.String()),
+			CreationTimestamp: metav1.Time{Time: freight.CreatedAt},
 		},
 		Alias:        alias,
 		DiscoveredAt: &metav1.Time{Time: freight.DiscoveredAt},

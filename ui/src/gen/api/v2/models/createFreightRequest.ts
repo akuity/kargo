@@ -5,19 +5,14 @@
  * REST API for Kargo
  * OpenAPI spec version: v1alpha1
  */
-import type { CreateFreightRequestMetadata } from './createFreightRequestMetadata';
 import type { Freight } from './freight';
 
 export interface CreateFreightRequest {
   /**
    * Freight is the Freight resource to create. Its namespace is overridden with
    * the Project from the request path.
+   * Freight Metadata is the only field from Freight.Status that is used on create
+   * all other Status fields are ignored.
    */
   freight?: Freight;
-  /**
-   * Metadata is optional status metadata to record on the Freight. Each key is
-   * set only if absent (fill-if-missing), so re-creating an already-existing
-   * piece of Freight never overwrites metadata already recorded for it.
-   */
-  metadata?: CreateFreightRequestMetadata;
 }
