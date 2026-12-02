@@ -93,6 +93,9 @@ func CloneBare(
 	clientOpts *ClientOptions,
 	cloneOpts *BareCloneOptions,
 ) (_ BareRepo, err error) {
+	if err = validateRepoURL(repoURL); err != nil {
+		return nil, err
+	}
 	if clientOpts == nil {
 		clientOpts = &ClientOptions{}
 	}

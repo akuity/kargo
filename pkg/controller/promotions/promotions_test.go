@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -1317,4 +1319,92 @@ func fakeReaderWithObjects(t *testing.T, objs ...client.Object) client.Reader {
 	require.NoError(t, kargoapi.SchemeBuilder.AddToScheme(scheme))
 	return fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(objs...).WithStatusSubresource(objs...).Build()
+}
+
+func Test_reconciler_promote_createsPromotionDirs(t *testing.T) {
+	freight := &kargoapi.Freight{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-freight",
+			Namespace: "fake-namespace",
+		},
+		Origin: kargoapi.FreightOrigin{
+			Kind: kargoapi.FreightOriginKindWarehouse,
+			Name: "fake-warehouse",
+		},
+	}
+	stage := &kargoapi.Stage{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-stage",
+			Namespace: "fake-namespace",
+		},
+		Spec: kargoapi.StageSpec{
+			RequestedFreight: []kargoapi.FreightRequest{{
+				Origin:  freight.Origin,
+				Sources: kargoapi.FreightSources{Direct: true},
+			}},
+		},
+	}
+	promo := kargoapi.Promotion{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-promotion",
+			Namespace: "fake-namespace",
+			UID:       types.UID("promote-" + t.Name()),
+		},
+		Spec: kargoapi.PromotionSpec{
+			Stage:   stage.Name,
+			Freight: freight.Name,
+			Steps:   []kargoapi.PromotionStep{{Uses: "fake-step"}},
+		},
+	}
+	t.Cleanup(func() {
+		require.NoError(t, os.RemoveAll(promotionDir(promo.UID)))
+	})
+
+	var workDir string
+	r := &reconciler{
+		promoEngine: &promotion.MockEngine{
+			PromoteFn: func(
+				_ context.Context,
+				promoCtx promotion.Context,
+				_ []promotion.Step,
+			) (promotion.Result, error) {
+				workDir = promoCtx.WorkDir
+				require.DirExists(t, promoCtx.WorkDir)
+				require.DirExists(
+					t,
+					filepath.Join(
+						filepath.Dir(promoCtx.WorkDir),
+						promotion.GitStorageDirName,
+					),
+				)
+				return promotion.Result{
+					Status: kargoapi.PromotionPhaseSucceeded,
+				}, nil
+			},
+		},
+	}
+
+	status, _, err := r.promote(t.Context(), promo, stage, freight)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionPhaseSucceeded, status.Phase)
+	require.Equal(t, promotionWorkDir(promo.UID), workDir)
+}
+
+func Test_promotionWorkDir(t *testing.T) {
+	require.Equal(
+		t,
+		filepath.Join(promotionDir("abc"), promotion.WorkDirName),
+		promotionWorkDir("abc"),
+	)
+}
+
+func Test_reconciler_cleanupWorkDir(t *testing.T) {
+	uid := types.UID("cleanup-" + t.Name())
+	require.NoError(t, os.MkdirAll(promotionWorkDir(uid), 0o700))
+	require.NoError(t, os.MkdirAll(
+		filepath.Join(promotionGitDir(uid), "repo-1"),
+		0o700,
+	))
+	(&reconciler{}).cleanupWorkDir(t.Context(), uid)
+	require.NoDirExists(t, promotionDir(uid))
 }

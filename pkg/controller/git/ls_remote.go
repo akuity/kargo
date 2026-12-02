@@ -40,6 +40,9 @@ func LsRemote(
 	clientOpts *ClientOptions,
 	patterns ...string,
 ) ([]RemoteRef, error) {
+	if err := validateRepoURL(repoURL); err != nil {
+		return nil, err
+	}
 	if clientOpts == nil {
 		clientOpts = &ClientOptions{}
 	}
