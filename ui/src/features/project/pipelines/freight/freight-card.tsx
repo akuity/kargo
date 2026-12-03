@@ -115,9 +115,14 @@ export const FreightCard = (props: FreightCardProps) => {
 
   const soakTimeFormatted = useMemo(() => (soakTime ? formatDuration(soakTime) : ''), [soakTime]);
 
+  // Freight is promoted by dropping it on a Stage's node, and the list view
+  // has none to drop it on
+  const dragDisabled = props.preferredFilter?.view === 'list';
+
   const { attributes, listeners, setNodeRef, transform } = useDraggable({
     id: freightName || 'name',
-    data: { originName: props.freight.origin?.name }
+    data: { originName: props.freight.origin?.name },
+    disabled: dragDisabled
   });
 
   const showManualApproveModal = useManualApprovalModal();
@@ -336,9 +341,13 @@ export const FreightCard = (props: FreightCardProps) => {
                 {...listeners}
                 {...attributes}
                 className={classNames(
-                  'shrink-0 flex items-center justify-center w-7 h-6 -my-[3px] -mr-1.5 cursor-grab active:cursor-grabbing',
+                  'shrink-0 flex items-center justify-center w-7 h-6 -my-[3px] -mr-1.5',
+                  dragDisabled
+                    ? 'cursor-not-allowed opacity-40'
+                    : 'cursor-grab active:cursor-grabbing',
                   MUTED_TEXT_CLASS
                 )}
+                title={dragDisabled ? 'Drag to promote in the graph view' : undefined}
                 onClick={(e) => e.stopPropagation()}
                 onMouseEnter={(e) => e.stopPropagation()}
                 // no focus on press, or pressing Shift mid-drag rings the grip
