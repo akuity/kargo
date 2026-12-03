@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -60,7 +59,16 @@ func (storage *Client) CreateFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
-	aliasGenerated := storage.createDefaults(freight)
+	// Create defaults: name and alias
+
+	freight.Name = api.GenerateFreightID(freight)
+
+	// If we generated an alias here, we may retry on alias conflict
+	aliasGenerated := false
+	if freight.Alias == "" {
+		freight.Alias = storage.aliasNamer.Name()
+		aliasGenerated = true
+	}
 	if err := storage.validateCreate(ctx, freight); err != nil {
 		return nil, false, err
 	}
@@ -101,21 +109,20 @@ func (storage *Client) CreateFreight(
 			}
 			return current, true, nil
 		case isUniqueViolation(err, nameConstraint):
-			// The Freight already exists. It is returned as it is, metadata
-			// included.
-			if current, err = storage.GetFreight(ctx, freight.Namespace, freight.Name); err != nil {
+			// The Freight already exists. It is returned as it is.
+			if current, err = storage.GetFreight(ctx, stored.ProjectName, stored.Name); err != nil {
 				return nil, false, fmt.Errorf("get freight: %w", err)
 			}
 			if current == nil {
-				return nil, false, fmt.Errorf("get freight: %w", apierrors.NewNotFound(freightGR, freight.Name))
+				return nil, false, fmt.Errorf("get freight: %w", apierrors.NewNotFound(freightGR, stored.Name))
 			}
 			return current, false, nil
 		case isUniqueViolation(err, aliasConstraint):
 			if !aliasGenerated {
-				return nil, false, apierrors.NewInvalid(freightGK, freight.Name, field.ErrorList{
+				return nil, false, apierrors.NewInvalid(freightGK, stored.Name, field.ErrorList{
 					field.Invalid(
 						field.NewPath("alias"),
-						freight.Alias,
+						stored.Alias,
 						"alias already used by another piece of Freight",
 					),
 				})
@@ -126,37 +133,13 @@ func (storage *Client) CreateFreight(
 					maxAliasAttempts,
 				)
 			}
-			freight.Alias = storage.aliasNamer.Name()
-			stored.Alias = &freight.Alias
+			stored.Alias = new(storage.aliasNamer.Name())
 		case isForeignKeyViolation(err, projectConstraint):
-			return nil, false, projectNotFound(freight.Namespace)
+			return nil, false, projectNotFound(stored.ProjectName)
 		default:
 			return nil, false, fmt.Errorf("create freight: %w", err)
 		}
 	}
-}
-
-// createDefaults does the defaulting done by the Freight admission webhook,
-// which does not run for Freight written to the database. It reports whether
-// it generated the Freight's alias.
-func (storage *Client) createDefaults(freight *kargoapi.Freight) bool {
-	// Re-calculate ID in case it wasn't set correctly to begin with -- possible
-	// when users create their own Freight.
-	freight.Name = api.GenerateFreightID(freight)
-	if freight.DiscoveredAt == nil {
-		if !freight.CreationTimestamp.IsZero() {
-			freight.DiscoveredAt = &freight.CreationTimestamp
-		} else {
-			freight.DiscoveredAt = new(metav1.Now())
-		}
-	}
-	if freight.Alias != "" {
-		return false
-	}
-	// Whether the alias is in use is left to the database to report, so that
-	// CreateFreight can try another.
-	freight.Alias = storage.aliasNamer.Name()
-	return true
 }
 
 // DeleteFreight deletes existing freight.
@@ -252,8 +235,6 @@ func (storage *Client) PatchFreightAlias(
 		case errors.Is(err, pgx.ErrNoRows):
 			return apierrors.NewNotFound(freightGR, nameOrAlias)
 		case isUniqueViolation(err, aliasConstraint):
-			// Make sure this alias isn't already used by some other piece of
-			// Freight
 			return apierrors.NewConflict(freightGR, nameOrAlias, fmt.Errorf(
 				"alias %q already used by another piece of Freight",
 				newAlias,
@@ -586,8 +567,7 @@ func (storage *Client) MarkFreightsCurrentlyInStage(
 
 // removeCurrentStage records that the Freight is no longer in the Stage. If
 // the Freight was verified in the Stage, the longest completed soak time is
-// raised to the time the Freight spent in it, if that is longer, as
-// kargoapi.FreightStatus.RemoveCurrentStage does.
+// raised to the time the Freight spent in it, if that is longer.
 func (storage *Client) removeCurrentStage(
 	ctx context.Context,
 	freight *kargoapi.Freight,
@@ -800,13 +780,20 @@ func (storage *Client) ListFreightForWatchSeed(
 	project string,
 ) ([]kargoapi.Freight, string, error) {
 	var timeZero time.Time
-	freight, latestUpdate, err := storage.listFreightUpdatesSince(ctx, project, timeZero)
+	rows, err := storage.db.ListProjectFreight(ctx, project)
 	if err != nil {
 		return nil, "", fmt.Errorf(
 			"error listing Freight for Project %q: %w",
 			project,
 			err,
 		)
+	}
+
+	latestUpdate := storage.calculateLatestUpdate(timeZero, rows)
+
+	freight, err := storage.toAPI(ctx, rows)
+	if err != nil {
+		return nil, "", err
 	}
 	continueToken := strconv.FormatInt(latestUpdate.UnixMicro(), 10)
 	return freight, continueToken, nil
@@ -819,12 +806,12 @@ type FreightDBWatchEvent struct {
 	Err    error
 }
 
-// ListFreightWatch returns freights updated since continueToken and a new continueToken.
+// ListFreightWatch returns freight events for changes since continueToken and a new continueToken.
 // continueToken is a string representation of a unix timestamp (can be negative), opaque to the callers.
 // If continueToken is "0", "" or "-62135596800000000" (go 0 time in unix),
-// it returns all non-deleted freights as created.
+// it returns all non-deleted freights as ADDED events.
 // If continueToken is not "0", "" or "-62135596800000000" (go 0 time in unix),
-// it returns freights created, updated or deleted after the continueToken time.
+// it returns freights created, updated or deleted after the continueToken time as ADDED, MODIFIED or DELETED events.
 func (storage *Client) ListFreightWatch(
 	ctx context.Context,
 	project string,
@@ -835,13 +822,24 @@ func (storage *Client) ListFreightWatch(
 		return nil, "", &ContinueTokenError{Token: continueToken, Err: err}
 	}
 
-	freight, latestUpdate, err := storage.listFreightUpdatesSince(ctx, project, *continueTime)
+	rows, err := storage.db.ListProjectFreightForWatch(ctx, database.ListProjectFreightForWatchParams{
+		ProjectName: project, ContinueTime: *continueTime,
+	})
 	if err != nil {
 		return nil, "", fmt.Errorf(
 			"error listing Freight for Project %q: %w",
 			project,
 			err,
 		)
+	}
+
+	// FIXME: we might return that from the SQL query directly
+	latestUpdate := storage.calculateLatestUpdate(*continueTime, rows)
+	// Rendering all freights at once is more efficient than one-by-one
+	// because of the stage freight tables queries.
+	freight, err := storage.toAPI(ctx, rows)
+	if err != nil {
+		return nil, "", err
 	}
 
 	newContinueToken := strconv.FormatInt(latestUpdate.UnixMicro(), 10)
@@ -859,58 +857,31 @@ func (storage *Client) ListFreightWatch(
 		return events, newContinueToken, nil
 	}
 
-	for _, fr := range freight {
+	// freight and rows are matching slices we use index to walk them at the same time
+	for i, row := range rows {
 		switch {
-		case fr.DeletionTimestamp != nil:
+		case row.DeletedAt != nil:
 			events = append(events, FreightDBWatchEvent{
 				Type:   watch.Deleted,
-				Object: &fr,
+				Object: &freight[i],
 			})
-		case fr.CreationTimestamp.After(*continueTime):
+		case row.CreatedAt.After(*continueTime):
 			events = append(events, FreightDBWatchEvent{
 				Type:   watch.Added,
-				Object: &fr,
+				Object: &freight[i],
 			})
 		default:
 			events = append(events, FreightDBWatchEvent{
 				Type:   watch.Modified,
-				Object: &fr,
+				Object: &freight[i],
 			})
 		}
 	}
 	return events, newContinueToken, nil
 }
 
-// listFreightUpdatesSince lists freights updates after `since` time.
-// If `since` is zero time, it returns all NON DELETED freight in project.
-// If `since` is not zero, it returns all freight updated OR DELETED after `since` time.
-func (storage *Client) listFreightUpdatesSince(
-	ctx context.Context,
-	project string,
-	since time.Time,
-) ([]kargoapi.Freight, time.Time, error) {
-	var rows []database.FreightRow
-	var err error
-	if since.IsZero() {
-		// If `since` is 0, we list all freight for project. This would not return deletes
-		rows, err = storage.db.ListProjectFreight(ctx, project)
-	} else {
-		// If continutToken is not 0, we list updates since `since`. This would include deletes
-		rows, err = storage.db.ListProjectFreightNext(ctx, database.ListProjectFreightNextParams{
-			ProjectName: project, ContinueTime: since,
-		})
-	}
-
-	if err != nil {
-		return nil, since, fmt.Errorf(
-			"error listing Freight for Project %q: %w",
-			project,
-			err,
-		)
-	}
-
-	// FIXME: we might return that from the SQL query directly
-	latestUpdate := since
+func (storage *Client) calculateLatestUpdate(base time.Time, rows []database.FreightRow) time.Time {
+	latestUpdate := base
 	for _, row := range rows {
 		if row.UpdatedAt.After(latestUpdate) {
 			latestUpdate = row.UpdatedAt
@@ -919,13 +890,7 @@ func (storage *Client) listFreightUpdatesSince(
 			latestUpdate = *row.DeletedAt
 		}
 	}
-
-	all, err := storage.toAPI(ctx, rows)
-	if err != nil {
-		return nil, since, err
-	}
-
-	return all, latestUpdate, nil
+	return latestUpdate
 }
 
 type ContinueTokenError struct {

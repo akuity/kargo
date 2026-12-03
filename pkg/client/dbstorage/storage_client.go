@@ -27,7 +27,7 @@ func NewStorageClient(
 	db *database.Queries,
 	aliasNamer namer.Namer,
 ) *Client {
-	// FIXME: enforce no nil pointer ref for DB
+	// FIXME: enforce no nil pointer ref for DB and namer
 	return &Client{
 		client:      cl,
 		eventSender: eventSender,

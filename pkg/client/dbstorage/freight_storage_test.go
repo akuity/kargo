@@ -13,7 +13,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/event"
 	"github.com/akuity/kargo/pkg/server/user"
@@ -36,112 +35,6 @@ func (s *recordingSender) types() []string {
 		types[i] = evt.Type()
 	}
 	return types
-}
-
-// fakeNamer returns its names in turn, then the last one over and over.
-type fakeNamer struct {
-	names []string
-}
-
-func (n *fakeNamer) Name() string {
-	name := n.names[0]
-	if len(n.names) > 1 {
-		n.names = n.names[1:]
-	}
-	return name
-}
-
-func TestCreateDefaults(t *testing.T) {
-	t.Parallel()
-	discovered := metav1.NewTime(time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC))
-	created := metav1.NewTime(time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC))
-	newInput := func() *kargoapi.Freight {
-		return &kargoapi.Freight{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project", Name: "ignored"},
-			Origin: kargoapi.FreightOrigin{
-				Kind: kargoapi.FreightOriginKindWarehouse,
-				Name: "fake-warehouse",
-			},
-			Images: []kargoapi.Image{{RepoURL: "nginx", Tag: "1.0"}},
-		}
-	}
-	testCases := []struct {
-		name       string
-		freight    func() *kargoapi.Freight
-		assertions func(*testing.T, *kargoapi.Freight, bool)
-	}{
-		{
-			name: "name is derived from the contents",
-			freight: func() *kargoapi.Freight {
-				f := newInput()
-				f.Alias = "happy-cat"
-				return f
-			},
-			assertions: func(t *testing.T, f *kargoapi.Freight, _ bool) {
-				require.Equal(t, api.GenerateFreightID(newInput()), f.Name)
-			},
-		},
-		{
-			name: "given alias is kept",
-			freight: func() *kargoapi.Freight {
-				f := newInput()
-				f.Alias = "happy-cat"
-				return f
-			},
-			assertions: func(t *testing.T, f *kargoapi.Freight, generated bool) {
-				require.False(t, generated)
-				require.Equal(t, "happy-cat", f.Alias)
-			},
-		},
-		{
-			name:    "missing alias is generated",
-			freight: newInput,
-			assertions: func(t *testing.T, f *kargoapi.Freight, generated bool) {
-				require.True(t, generated)
-				require.Equal(t, "generated", f.Alias)
-			},
-		},
-		{
-			name: "given discoveredAt is kept",
-			freight: func() *kargoapi.Freight {
-				f := newInput()
-				f.DiscoveredAt = &discovered
-				f.CreationTimestamp = created
-				return f
-			},
-			assertions: func(t *testing.T, f *kargoapi.Freight, _ bool) {
-				require.True(t, f.DiscoveredAt.Equal(&discovered))
-			},
-		},
-		{
-			name: "discoveredAt defaults to the creation timestamp",
-			freight: func() *kargoapi.Freight {
-				f := newInput()
-				f.CreationTimestamp = created
-				return f
-			},
-			assertions: func(t *testing.T, f *kargoapi.Freight, _ bool) {
-				require.True(t, f.DiscoveredAt.Equal(&created))
-			},
-		},
-		{
-			name:    "discoveredAt defaults to now",
-			freight: newInput,
-			assertions: func(t *testing.T, f *kargoapi.Freight, _ bool) {
-				require.NotNil(t, f.DiscoveredAt)
-				require.WithinDuration(t, time.Now(), f.DiscoveredAt.Time, time.Minute)
-			},
-		},
-	}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-			c := &Client{aliasNamer: &fakeNamer{names: []string{"generated"}}}
-			freight := testCase.freight()
-			generated := c.createDefaults(freight)
-			testCase.assertions(t, freight, generated)
-		})
-	}
 }
 
 func TestListFreightFromOriginRejectsBadOptions(t *testing.T) {

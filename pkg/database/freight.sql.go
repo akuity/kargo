@@ -13,13 +13,20 @@ import (
 )
 
 const addFreightApprovedStage = `-- name: AddFreightApprovedStage :execrows
-INSERT INTO freight_approved_stages (freight_id, project_name, stage_name, approved_at)
-SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
-FROM freight
-WHERE freight.project_name = $3
-    AND freight.name = $4
-    AND freight.deleted_at IS NULL
-ON CONFLICT (freight_id, stage_name) DO NOTHING
+WITH approve_stage AS (
+    INSERT INTO freight_approved_stages (freight_id, project_name, stage_name, approved_at)
+    SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
+    FROM freight
+    WHERE freight.project_name = $3
+        AND freight.name = $4
+        AND freight.deleted_at IS NULL
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+    RETURNING freight_id
+)
+UPDATE freight SET
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+FROM approve_stage
+WHERE id = approve_stage.freight_id
 `
 
 type AddFreightApprovedStageParams struct {
@@ -44,13 +51,20 @@ func (q *Queries) AddFreightApprovedStage(ctx context.Context, arg AddFreightApp
 
 const addFreightCurrentStage = `-- name: AddFreightCurrentStage :execrows
 
-INSERT INTO freight_current_stages (freight_id, project_name, stage_name, since)
-SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
-FROM freight
-WHERE freight.project_name = $3
-    AND freight.name = $4
-    AND freight.deleted_at IS NULL
-ON CONFLICT (freight_id, stage_name) DO NOTHING
+WITH add_current AS (
+    INSERT INTO freight_current_stages (freight_id, project_name, stage_name, since)
+    SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
+    FROM freight
+    WHERE freight.project_name = $3
+        AND freight.name = $4
+        AND freight.deleted_at IS NULL
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+    RETURNING freight_id
+)
+UPDATE freight SET
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+FROM add_current
+WHERE id = add_current.freight_id
 `
 
 type AddFreightCurrentStageParams struct {
@@ -60,12 +74,17 @@ type AddFreightCurrentStageParams struct {
 	Name        string
 }
 
+// ===
+// Modifying stages status tables
+// Each modification updates the freight updated_at to make it watchable
+//
 // Each of the writes below finds the Freight by its names. One that does not
 // exist is not written to, and nothing is affected.
 //
 // Recording a Stage the Freight already has a record of keeps the record as
 // it was: the Freight entered the Stage, was verified in it, or was
 // approved for it when it first did.
+// ===
 func (q *Queries) AddFreightCurrentStage(ctx context.Context, arg AddFreightCurrentStageParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addFreightCurrentStage,
 		arg.StageName,
@@ -80,13 +99,20 @@ func (q *Queries) AddFreightCurrentStage(ctx context.Context, arg AddFreightCurr
 }
 
 const addFreightVerifiedStage = `-- name: AddFreightVerifiedStage :execrows
-INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at)
-SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
-FROM freight
-WHERE freight.project_name = $3
-    AND freight.name = $4
-    AND freight.deleted_at IS NULL
-ON CONFLICT (freight_id, stage_name) DO NOTHING
+WITH add_verified AS (
+    INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at)
+    SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
+    FROM freight
+    WHERE freight.project_name = $3
+        AND freight.name = $4
+        AND freight.deleted_at IS NULL
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+    RETURNING freight_id
+)
+UPDATE freight SET
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+FROM add_verified
+WHERE id = add_verified.freight_id
 `
 
 type AddFreightVerifiedStageParams struct {
@@ -114,14 +140,25 @@ WITH current_stages AS (
     DELETE FROM freight_current_stages
     WHERE freight_current_stages.project_name = $1
         AND freight_current_stages.stage_name = $2
+    RETURNING freight_id
 ), verified_stages AS (
     DELETE FROM freight_verified_stages
     WHERE freight_verified_stages.project_name = $1
         AND freight_verified_stages.stage_name = $2
+    RETURNING freight_id
+), approved_stages AS (
+    DELETE FROM freight_approved_stages
+    WHERE freight_approved_stages.project_name = $1
+        AND freight_approved_stages.stage_name = $2
+    RETURNING freight_id
 )
-DELETE FROM freight_approved_stages
-WHERE freight_approved_stages.project_name = $1
-    AND freight_approved_stages.stage_name = $2
+UPDATE freight SET
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE id IN (
+    SELECT freight_id FROM current_stages
+    UNION SELECT freight_id FROM verified_stages
+    UNION SELECT freight_id FROM approved_stages
+)
 `
 
 type ClearStageFreightParams struct {
@@ -173,8 +210,8 @@ type CreateFreightParams struct {
 	Metadata      []byte
 }
 
-// Freight is addressed by Project name and Freight name everywhere, in the
-// database as outside it.
+// Freight is soft-deletable, most queries must set deleted_at IS NULL
+// Watch queries are an exception.
 func (q *Queries) CreateFreight(ctx context.Context, arg CreateFreightParams) (FreightRow, error) {
 	row := q.db.QueryRow(ctx, createFreight,
 		arg.ProjectName,
@@ -207,7 +244,7 @@ func (q *Queries) CreateFreight(ctx context.Context, arg CreateFreightParams) (F
 const deleteFreight = `-- name: DeleteFreight :execrows
 UPDATE freight SET
     deleted_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-WHERE project_name = $1 
+WHERE project_name = $1
     AND name = $2
     AND deleted_at IS NULL
 `
@@ -281,24 +318,6 @@ func (q *Queries) GetFreightByAlias(ctx context.Context, arg GetFreightByAliasPa
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.Metadata,
-	)
-	return i, err
-}
-
-const getProject = `-- name: GetProject :one
-SELECT id, name, created_at, synced_at FROM projects WHERE name = $1
-`
-
-// The mirrored Project of the given name, for writers that check it exists
-// before writing Freight to it.
-func (q *Queries) GetProject(ctx context.Context, name string) (ProjectRow, error) {
-	row := q.db.QueryRow(ctx, getProject, name)
-	var i ProjectRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.CreatedAt,
-		&i.SyncedAt,
 	)
 	return i, err
 }
@@ -381,60 +400,16 @@ func (q *Queries) ListFreightApprovedStages(ctx context.Context, ids []uuid.UUID
 	return items, nil
 }
 
-const listFreightByName = `-- name: ListFreightByName :many
-SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
-WHERE project_name = $1
-    AND name = ANY($2::text[])
-    AND deleted_at IS NULL
-ORDER BY name
-`
-
-type ListFreightByNameParams struct {
-	ProjectName string
-	Names       []string
-}
-
-// The named Freight of a Project, for a reader that already knows which
-// pieces it wants. Names that do not exist are simply absent from the result.
-func (q *Queries) ListFreightByName(ctx context.Context, arg ListFreightByNameParams) ([]FreightRow, error) {
-	rows, err := q.db.Query(ctx, listFreightByName, arg.ProjectName, arg.Names)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FreightRow
-	for rows.Next() {
-		var i FreightRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectName,
-			&i.Name,
-			&i.Alias,
-			&i.OriginKind,
-			&i.OriginName,
-			&i.ArtifactsData,
-			&i.DiscoveredAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.Metadata,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listFreightCurrentStages = `-- name: ListFreightCurrentStages :many
+
 SELECT freight_id, project_name, stage_name, since FROM freight_current_stages
 WHERE freight_id = ANY($1::uuid[])
 ORDER BY freight_id, stage_name
 `
 
+// ===
+// Queries to render freight status including stages status
+// ===
 // The Stage records of the given pieces of Freight, in Stage name order
 // within each piece.
 func (q *Queries) ListFreightCurrentStages(ctx context.Context, ids []uuid.UUID) ([]FreightCurrentStageRow, error) {
@@ -463,6 +438,7 @@ func (q *Queries) ListFreightCurrentStages(ctx context.Context, ids []uuid.UUID)
 }
 
 const listFreightCurrentlyInStage = `-- name: ListFreightCurrentlyInStage :many
+
 SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.deleted_at, freight.metadata FROM freight
 JOIN freight_current_stages ON freight_current_stages.freight_id = freight.id
 WHERE freight_current_stages.project_name = $1
@@ -476,8 +452,9 @@ type ListFreightCurrentlyInStageParams struct {
 	StageName   string
 }
 
-// The Freight currently in a Stage, verified in it, or approved for it, by
-// name.
+// ===
+// List queries based on stage relation tables:
+// ===
 func (q *Queries) ListFreightCurrentlyInStage(ctx context.Context, arg ListFreightCurrentlyInStageParams) ([]FreightRow, error) {
 	rows, err := q.db.Query(ctx, listFreightCurrentlyInStage, arg.ProjectName, arg.StageName)
 	if err != nil {
@@ -605,8 +582,7 @@ type ListOriginFreightParams struct {
 	OriginName  string
 }
 
-// The Freight that originated from one Warehouse, or other origin, newest
-// first.
+// The Freight that originated from one Origin, newest first.
 func (q *Queries) ListOriginFreight(ctx context.Context, arg ListOriginFreightParams) ([]FreightRow, error) {
 	rows, err := q.db.Query(ctx, listOriginFreight, arg.ProjectName, arg.OriginKind, arg.OriginName)
 	if err != nil {
@@ -647,7 +623,7 @@ WHERE project_name = $1
 ORDER BY name
 `
 
-// List without continue_time does not return deleted freight
+// List freight from project ignoring deleted
 func (q *Queries) ListProjectFreight(ctx context.Context, projectName string) ([]FreightRow, error) {
 	rows, err := q.db.Query(ctx, listProjectFreight, projectName)
 	if err != nil {
@@ -681,21 +657,22 @@ func (q *Queries) ListProjectFreight(ctx context.Context, projectName string) ([
 	return items, nil
 }
 
-const listProjectFreightNext = `-- name: ListProjectFreightNext :many
+const listProjectFreightForWatch = `-- name: ListProjectFreightForWatch :many
 SELECT id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata FROM freight
 WHERE project_name = $1
     AND GREATEST(updated_at, deleted_at) > $2
 ORDER BY GREATEST(updated_at, deleted_at)
 `
 
-type ListProjectFreightNextParams struct {
+type ListProjectFreightForWatchParams struct {
 	ProjectName  string
 	ContinueTime time.Time
 }
 
-// List with continue_time returns freight deleted since continue_time
-func (q *Queries) ListProjectFreightNext(ctx context.Context, arg ListProjectFreightNextParams) ([]FreightRow, error) {
-	rows, err := q.db.Query(ctx, listProjectFreightNext, arg.ProjectName, arg.ContinueTime)
+// List freight from project for watch, returns freight updated or deleted since continue_time
+// This is the only query returning deleted freight ATM
+func (q *Queries) ListProjectFreightForWatch(ctx context.Context, arg ListProjectFreightForWatchParams) ([]FreightRow, error) {
+	rows, err := q.db.Query(ctx, listProjectFreightForWatch, arg.ProjectName, arg.ContinueTime)
 	if err != nil {
 		return nil, err
 	}
@@ -764,14 +741,21 @@ func (q *Queries) MergeFreightMetadata(ctx context.Context, arg MergeFreightMeta
 }
 
 const removeFreightCurrentStage = `-- name: RemoveFreightCurrentStage :execrows
-DELETE FROM freight_current_stages
-WHERE freight_id = (
-    SELECT id FROM freight
-    WHERE freight.project_name = $1
-        AND freight.name = $2
-        AND freight.deleted_at IS NULL
-)
+WITH delete_current AS (
+    DELETE FROM freight_current_stages
+    WHERE freight_id = (
+        SELECT id FROM freight
+        WHERE freight.project_name = $1
+            AND freight.name = $2
+            AND freight.deleted_at IS NULL
+    )
     AND stage_name = $3
+    RETURNING freight_id
+)
+UPDATE freight SET
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+FROM delete_current
+WHERE id = delete_current.freight_id
 `
 
 type RemoveFreightCurrentStageParams struct {
@@ -789,6 +773,7 @@ func (q *Queries) RemoveFreightCurrentStage(ctx context.Context, arg RemoveFreig
 }
 
 const updateFreightAlias = `-- name: UpdateFreightAlias :one
+
 UPDATE freight SET
     alias = $1::text,
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
@@ -804,6 +789,9 @@ type UpdateFreightAliasParams struct {
 	Name        string
 }
 
+// ===
+// Updating freight fields:
+// ===
 func (q *Queries) UpdateFreightAlias(ctx context.Context, arg UpdateFreightAliasParams) (FreightRow, error) {
 	row := q.db.QueryRow(ctx, updateFreightAlias, arg.Alias, arg.ProjectName, arg.Name)
 	var i FreightRow
@@ -825,15 +813,22 @@ func (q *Queries) UpdateFreightAlias(ctx context.Context, arg UpdateFreightAlias
 }
 
 const updateFreightVerifiedStageLongestSoak = `-- name: UpdateFreightVerifiedStageLongestSoak :execrows
-UPDATE freight_verified_stages SET
-    longest_soak = GREATEST(longest_soak, $1::interval)
-WHERE freight_id = (
-    SELECT id FROM freight
-    WHERE freight.project_name = $2
-        AND freight.name = $3
-        AND freight.deleted_at IS NULL
+WITH update_soak AS (
+    UPDATE freight_verified_stages SET
+        longest_soak = GREATEST(longest_soak, $1::interval)
+    WHERE freight_id = (
+        SELECT id FROM freight
+        WHERE freight.project_name = $2
+            AND freight.name = $3
+            AND freight.deleted_at IS NULL
+    )
+        AND stage_name = $4
+    RETURNING freight_id
 )
-    AND stage_name = $4
+UPDATE freight SET
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+FROM update_soak
+WHERE id = update_soak.freight_id
 `
 
 type UpdateFreightVerifiedStageLongestSoakParams struct {
@@ -843,8 +838,9 @@ type UpdateFreightVerifiedStageLongestSoakParams struct {
 	StageName   string
 }
 
-// Raises the longest soak recorded for a Stage the Freight has been verified
-// in to the given one, if it is longer.
+// Raises the longest soak recorded for a Stage the Freight has been verified in to the given one, if it is longer.
+// NOTE: this query is followed by RemoveFreightCurrentStage and cause double bump to updated_at, which is fine
+// we could skip that, but keeping it for consistency.
 func (q *Queries) UpdateFreightVerifiedStageLongestSoak(ctx context.Context, arg UpdateFreightVerifiedStageLongestSoakParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateFreightVerifiedStageLongestSoak,
 		arg.LongestSoak,

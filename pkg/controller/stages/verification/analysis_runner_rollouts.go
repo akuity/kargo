@@ -238,15 +238,6 @@ func (runner *analysisRunnerRollouts) CreateAnalysisRun(
 			kargoapi.AnnotationKeyStage: stage.Name,
 		}))
 	}
-	// FIXME: remove that when switching freight to DB
-	// FIXME: add cleanup to garbage collector
-	// for _, freightRef := range freightCollection.Freight {
-	// 	builderOpts = append(builderOpts, rollouts.WithOwner{
-	// 		APIVersion: kargoapi.GroupVersion.String(),
-	// 		Kind:       "Freight",
-	// 		Reference:  types.NamespacedName{Namespace: stage.Namespace, Name: freightRef.Name},
-	// 	})
-	// }
 
 	if lastPromoName != "" {
 		builderOpts = append(builderOpts, rollouts.WithExtraAnnotations{

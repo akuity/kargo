@@ -18,9 +18,6 @@ import (
 	"github.com/akuity/kargo/pkg/urls"
 )
 
-// The following is copied from pkg/webhook/kubernetes/freight, whose
-// admission webhook does not run for Freight written to the database.
-
 type artifactType string
 
 func (a artifactType) FreightPath() string {
@@ -47,9 +44,6 @@ type artifactSubscription struct {
 	Type artifactType
 }
 
-// validateCreate does the validation done by the Freight admission webhook,
-// which does not run for Freight written to the database. Alias uniqueness is
-// left to the database.
 func (storage *Client) validateCreate(ctx context.Context, freight *kargoapi.Freight) error {
 	if _, err := storage.db.GetProject(ctx, freight.Namespace); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

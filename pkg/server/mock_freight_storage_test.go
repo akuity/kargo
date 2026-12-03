@@ -22,9 +22,7 @@ type mockFreightStorageCall struct {
 }
 
 // mockFreightStorage is a freightStorage for tests. Every call is recorded and
-// then delegated to the matching *Fun field. The mock has no behavior of its
-// own: tests supply fixtures and results through the *Fun fields, and calling
-// a method whose *Fun is unset panics.
+// then delegated to the matching *Fun field.
 type mockFreightStorage struct {
 	GetFreightFun              func(ctx context.Context, project, name string) (*kargoapi.Freight, error)
 	GetFreightByAliasFun       func(ctx context.Context, project, alias string) (*kargoapi.Freight, error)
