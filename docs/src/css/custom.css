@@ -136,3 +136,328 @@ main.landing-page {
 .sidebar-step-catalog > .menu__list-item-collapsible > .menu__caret {
   display: none !important;
 }
+
+/*
+ * Two-row navbar on desktop, same shape as docs.akuity.io:
+ *   row 1 = logo/title (left) + search (centre) + GitHub, Discord, theme
+ *           toggle, Sign Up and Request a Demo (right)
+ *   row 2 = Kargo OSS / Kargo Enterprise tabs (left) + Akuity.io, Kargo.io
+ *           and the version picker (right)
+ *
+ * The brand and the "left" navbar items share .theme-layout-navbar-left.
+ * `display: contents` hoists them to be direct flex children of .navbar__inner
+ * so they can be reordered and wrapped; a full-width ::after pseudo forces the
+ * tabs onto the second row. --ifm-navbar-height is set to the real height of
+ * the two rows: the sticky sidebar, the table of contents and the scroll
+ * offset of heading links all use it.
+ *
+ * Scoped to >= 997px. Below that, Docusaurus collapses the navbar into the
+ * hamburger menu.
+ */
+@media (min-width: 997px) {
+  :root {
+    --ifm-navbar-height: 6.75rem;
+  }
+
+  .navbar {
+    height: auto;
+    min-height: var(--ifm-navbar-height);
+    padding-top: 0.5rem;
+    padding-bottom: 0;
+  }
+
+  .navbar__inner {
+    position: relative;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    row-gap: 0.5rem;
+    /* The rules further down size the search and hide Sign Up from this
+       box's own width, measured in rem. That keeps row 1 from colliding
+       however the visitor enlarges text (browser setting or text-only zoom). */
+    container: navbar / inline-size;
+  }
+
+  .theme-layout-navbar-left {
+    display: contents;
+  }
+
+  .navbar__brand {
+    order: 1;
+    flex-shrink: 0;
+  }
+
+  .theme-layout-navbar-right {
+    order: 2;
+    margin-left: auto;
+  }
+
+  /* Full-width break that doubles as the line between the two rows. Negative
+     margins cancel the navbar padding so the line spans the full width. */
+  .navbar__inner::after {
+    content: "";
+    order: 3;
+    width: calc(100% + 2 * var(--ifm-navbar-padding-horizontal));
+    height: 0;
+    margin: 0.35rem calc(-1 * var(--ifm-navbar-padding-horizontal)) 0;
+    border-top: 1px solid var(--ifm-color-emphasis-200);
+  }
+
+  /* Tabs on row 2, with an underline on the active one. */
+  .theme-layout-navbar-left > .navbar__link {
+    order: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.5rem 0.95rem;
+    font-size: 0.95rem;
+    white-space: nowrap;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+
+  /* First tab lines up with the logo above it. */
+  .navbar__brand + .navbar__link {
+    padding-left: 0;
+  }
+
+  .theme-layout-navbar-left > .navbar__link:hover {
+    border-bottom-color: var(--ifm-color-primary-lightest);
+  }
+
+  /* The label uses the shade of the primary colour that keeps 4.5:1 contrast
+     on the navbar background: the darkest on light, the base one on dark. */
+  .theme-layout-navbar-left > .navbar__link--active {
+    color: var(--ifm-color-primary-darkest);
+    border-bottom-color: var(--ifm-color-primary-dark);
+  }
+
+  [data-theme='dark'] .theme-layout-navbar-left > .navbar__link--active {
+    color: var(--ifm-color-primary);
+  }
+
+  /* Akuity.io, Kargo.io and the version picker sit at the right end of row 2:
+     the first of them takes the free space. */
+  .theme-layout-navbar-left > .navbar-row2-right {
+    margin-left: auto;
+  }
+
+  /* Version picker as plain text with a small caret, instead of a boxed
+     control. It is still the same <select>. */
+  .theme-layout-navbar-left > .version_dropdown {
+    order: 4;
+    /* Size to the selected label, not to the longest option, so the gap
+       before it matches the gap between the two links. */
+    field-sizing: content;
+    padding: 0.5rem 1.1rem 0.5rem 0.95rem;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    font-size: 0.95rem;
+    font-weight: var(--ifm-font-weight-semibold);
+    text-align: right;
+    color: var(--ifm-navbar-link-color);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23606770'/%3E%3C/svg%3E") no-repeat right 0.15rem center / 0.55rem;
+  }
+
+  [data-theme='dark'] .theme-layout-navbar-left > .version_dropdown {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23dadde1'/%3E%3C/svg%3E");
+  }
+
+  /* Search centred on row 1. Absolute positioning takes it out of the right
+     group, which stays at the right edge. The last width term leaves room on
+     each side for the right group with both buttons (about 22rem), so the
+     search gets narrower instead of covering it. */
+  .navbar__inner [class*="navbarSearchContainer"] {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    transform: translateX(-50%);
+    /* First line is the fallback for browsers without container units. */
+    width: min(28rem, 30vw);
+    width: min(28rem, 30vw, calc(100cqw - 45rem));
+    padding: 0;
+  }
+
+  .navbar__inner [class*="navbarSearchContainer"] .DocSearch-Button {
+    box-sizing: border-box;
+    width: 100%;
+    height: 2.25rem;
+    margin: 0;
+    border-radius: 0.6rem;
+  }
+}
+
+/*
+ * Navbar: GitHub and Discord render as icons on desktop. The link labels stay
+ * in the DOM for screen readers, and show as text in the mobile menu.
+ */
+@media (min-width: 997px) {
+  .navbar__items--right > .navbar-icon-link {
+    width: 1.375rem;
+    height: 1.375rem;
+    padding: 0;
+    margin: 0 0.55rem;
+    font-size: 0;
+  }
+
+  /* The external-link icon Docusaurus adds to external navbar links. */
+  .navbar__items--right > .navbar-icon-link > svg {
+    display: none;
+  }
+
+  .navbar__items--right > .navbar-icon-link::before {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 100%;
+    background-color: var(--ifm-navbar-link-color);
+  }
+
+  .navbar__items--right > .navbar-icon-link:hover::before {
+    background-color: var(--ifm-navbar-link-hover-color);
+  }
+
+  .navbar__items--right > .navbar-icon-link--github::before {
+    -webkit-mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'/%3E%3C/svg%3E") no-repeat center / contain;
+            mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+
+  .navbar__items--right > .navbar-icon-link--discord::before {
+    -webkit-mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z'/%3E%3C/svg%3E") no-repeat center / contain;
+            mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+}
+
+/*
+ * Navbar call-to-action buttons: Sign Up (outlined) and Request a Demo
+ * (filled). Desktop: far right of the top row. Mobile: a row at
+ * the top of the menu drawer (see src/theme/Navbar/MobileSidebar/Header).
+ */
+.navbar-cta {
+  align-items: center;
+  justify-content: center;
+  height: 2.125rem;
+  padding: 0 0.875rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.navbar-cta > svg {
+  display: none;
+}
+
+/* The darkest primary shade keeps the white label above 4.5:1 contrast. */
+.navbar-cta--primary,
+.navbar-cta--primary:hover {
+  background-color: var(--ifm-color-primary-darkest);
+  color: #fff;
+}
+
+.navbar-cta--primary:hover {
+  background-color: color-mix(in srgb, var(--ifm-color-primary-darkest) 88%, #000);
+}
+
+.navbar-cta--secondary,
+.navbar-cta--secondary:hover {
+  border-color: var(--ifm-color-emphasis-400);
+  color: var(--ifm-navbar-link-color);
+}
+
+.navbar-cta--secondary:hover {
+  border-color: var(--ifm-color-emphasis-600);
+}
+
+@media (min-width: 997px) {
+  .navbar__items--right > .navbar-cta {
+    display: inline-flex;
+    /* After the theme toggle. */
+    order: 1;
+    margin-left: 0.5rem;
+  }
+
+  .navbar__items--right > .navbar-cta--secondary {
+    margin-left: 0.875rem;
+  }
+}
+
+/* Row 1 when space runs out, which at the default text size never happens on
+   desktop: it takes a narrow window together with enlarged text.
+   First Sign Up gives way, and the search reserves room for Request a Demo
+   only (about 16rem each side).
+
+   These selectors start with .navbar so they outrank the base rules above
+   whatever the order: the production CSS build moves every @media block
+   after the other rules, which would otherwise put the base rules last. */
+@container navbar (width < 57rem) {
+  .navbar .navbar__items--right > .navbar-cta--secondary {
+    display: none;
+  }
+
+  .navbar .navbar__inner [class*="navbarSearchContainer"] {
+    width: min(28rem, 30vw, calc(100cqw - 33rem));
+  }
+}
+
+/* Then the search leaves the centre and joins the right group, where it can
+   never sit on top of the logo or the icons. */
+@container navbar (width < 45rem) {
+  .navbar .navbar__inner [class*="navbarSearchContainer"] {
+    position: static;
+    order: -1;
+    transform: none;
+    width: auto;
+    margin-right: 0.5rem;
+  }
+}
+
+/* Mobile menu drawer: the buttons sit in their own row under the drawer
+   header, so they stay visible on the main menu and on the docs sidebar.
+   The drawer is a column, so the row can grow (the buttons stack when the
+   visitor's text size is large) and the menu takes the rest of the height. */
+.navbar-sidebar {
+  display: flex;
+  flex-direction: column;
+}
+
+.navbar-sidebar__brand {
+  flex: none;
+}
+
+.navbar-sidebar__cta {
+  display: grid;
+  /* Two equal columns. Once a button no longer fits its label on one line
+     (a small phone, or large text) there is one column and they stack. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.navbar-sidebar__cta > .navbar-cta {
+  display: inline-flex;
+  /* The label wraps only when it is wider than the drawer itself. */
+  height: auto;
+  min-height: 2.375rem;
+  padding: 0.4rem 0.5rem;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+}
+
+.navbar-sidebar__items {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* The same two links are also listed in the main menu; the row above replaces
+   them there. */
+.navbar-sidebar__items .menu__list-item:has(> .navbar-cta) {
+  display: none;
+}
