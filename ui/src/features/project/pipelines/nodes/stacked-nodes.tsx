@@ -64,6 +64,19 @@ const SummaryRow = (props: { label: string; parts: SummaryPart[] }) => (
   </div>
 );
 
+// the layer of the stack behind its card, showing at its right and bottom
+// edges. It is drawn as the card in front of it and the Stages are, in a
+// container's color and outlined as AntD outlines its cards.
+const StackLayer = () => (
+  <div
+    className='absolute w-full h-full top-1.5 left-1.5 z-10 rounded-[10px]'
+    style={{
+      background: 'var(--kargo-color-bg-container)',
+      border: '1px solid var(--kargo-color-border-secondary)'
+    }}
+  />
+);
+
 export const StackedNodeBody = (props: {
   id?: string;
   count?: number;
@@ -75,8 +88,7 @@ export const StackedNodeBody = (props: {
     id={props.id}
     className={classNames(styles['stacked-node-size'], 'relative nodrag cursor-default')}
   >
-    <div className='absolute w-full h-full -top-1 -right-1 bg-white dark:bg-neutral-800 shadow-md rounded-[10px] z-10' />
-    <div className='absolute w-full h-full -top-2 -right-2 bg-white dark:bg-neutral-800 shadow-md rounded-[10px]' />
+    <StackLayer />
     <Card
       className={classNames(styles['stacked-node-size'], 'relative z-20')}
       style={{ borderRadius: 10 }}
