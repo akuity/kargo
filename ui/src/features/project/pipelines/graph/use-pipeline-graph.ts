@@ -195,7 +195,9 @@ export const useReactFlowPipelineGraph = (
             strokeWidth: dagreEdge.subscription ? 2 : 4,
             stroke: dagreEdge.edgeColor || NEUTRAL_EDGE_COLOR,
             strokeOpacity: 0.3,
-            transition: 'd 0.3s ease, stroke-opacity 0.5s ease, filter 0.2s ease'
+            // stroke too, as step edges are highlighted by their color, being
+            // drawn opaque
+            transition: 'd 0.3s ease, stroke 0.5s ease, stroke-opacity 0.5s ease, filter 0.2s ease'
           }
         });
       }
