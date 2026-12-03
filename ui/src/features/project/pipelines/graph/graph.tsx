@@ -342,6 +342,8 @@ export const Graph = (props: GraphProps) => {
     // zIndex is used to ensure that the highlighted edges are drawn on top of the dimmed edges.
     // The edges of the warehouse last hovered stay above the dimmed ones while
     // they fade back, rather than drop under the edges they cross at once.
+    // No edge goes above 0: nodes are at 0 and come after the edges, so they
+    // stay drawn over every edge, highlighted or not.
     // They take the hovered warehouse's color, so that the edges drawn without
     // it, merged edges shared with other warehouses and step edges, show it too.
     const hoveredColor = hoveredWarehouseName && warehouseColorMap?.[hoveredWarehouseName];
@@ -349,12 +351,12 @@ export const Graph = (props: GraphProps) => {
     return discoveryEdges.map((edge) => {
       if (!hoveredWarehouseName || !edgeCarriesWarehouse(edge, hoveredWarehouseName)) {
         const fading = !!fadingWarehouseName && edgeCarriesWarehouse(edge, fadingWarehouseName);
-        return { ...edge, zIndex: fading ? 0 : -1 };
+        return { ...edge, zIndex: fading ? -1 : -2 };
       }
       const color = hoveredColor || (edge.style?.stroke as string) || '#000';
       return {
         ...edge,
-        zIndex: 1,
+        zIndex: 0,
         style: {
           ...edge.style,
           stroke: color,
