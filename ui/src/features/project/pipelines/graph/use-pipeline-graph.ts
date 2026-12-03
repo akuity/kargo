@@ -124,7 +124,8 @@ export const useReactFlowPipelineGraph = (
             data: {
               value: dagreNode?.value,
               id: dagreNode?.id,
-              parentNodeId: dagreNode?.parentNodeId
+              parentNodeId: dagreNode?.parentNodeId,
+              stageNames: dagreNode?.stageNames
             }
           });
           continue;

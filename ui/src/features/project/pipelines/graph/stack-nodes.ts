@@ -79,7 +79,10 @@ export const stackNodes = (
             ...stackedLabelling.label(
               stageByName[stageIndexer.getStageName(successor)],
               successor,
-              successors.size
+              successors.size,
+              [...successors]
+                .filter((s) => !stackedIndexer.is(s))
+                .map((s) => stageIndexer.getStageName(s))
             ),
             ...stackSizer.size(),
             height: maxStageHeight
