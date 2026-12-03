@@ -34,7 +34,7 @@ import {
 
 import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from './custom-node';
 import { edgeCarriesWarehouse, opaqueEdgeStyle } from './edge-style';
-import { getMergeEdges } from './layout-graph';
+import { getMergeEdges, getMixingStages } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 import { useEventsWatcher } from './use-events-watcher';
 import { useFadingWarehouse } from './use-fading-warehouse';
@@ -288,19 +288,20 @@ export const Graph = (props: GraphProps) => {
 
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
 
-  // Step edges take none of their Warehouses' colors. The states drawn below,
-  // such as discovering, still color them.
-  const typedEdges = useMemo(
-    () =>
-      graph.edges.map((e) => {
-        if (edgeType === 'step') {
-          return { ...e, type: edgeType, style: { ...e.style, stroke: NEUTRAL_EDGE_COLOR } };
-        }
+  // Step edges into a Stage that takes freight from more than one Warehouse
+  // take none of their Warehouses' colors. The states drawn below, such as
+  // discovering, still color them.
+  const typedEdges = useMemo(() => {
+    const mixingStages = getMixingStages(props.stages);
 
-        return e.type === edgeType ? e : { ...e, type: edgeType };
-      }),
-    [graph.edges, edgeType]
-  );
+    return graph.edges.map((e) => {
+      if (edgeType === 'step' && mixingStages.has(e.target)) {
+        return { ...e, type: edgeType, style: { ...e.style, stroke: NEUTRAL_EDGE_COLOR } };
+      }
+
+      return e.type === edgeType ? e : { ...e, type: edgeType };
+    });
+  }, [graph.edges, edgeType, props.stages]);
 
   // The layout is throttled and does not rerun as Warehouses change, so the
   // edges into a Warehouse are drawn by its state here, from the live
@@ -406,22 +407,18 @@ export const Graph = (props: GraphProps) => {
     [fitNodesKey, fitViewPadding]
   );
 
-  // Showing or hiding subscriptions moves every node, and merging parallel
-  // edges or splitting them again lays the Stages out anew, so the view is
-  // fitted again. Running on the new layout only gets the fit close: React
-  // Flow does not hold the new nodes yet. What lands it on them is that React
-  // Flow queues a fit until its nodes are measured, which the new ones are not
+  // Showing or hiding subscriptions moves every node, so the view is fitted
+  // again. Running on the new layout only gets the fit close: React Flow does
+  // not hold the new nodes yet. What lands it on them is that React Flow
+  // queues a fit until its nodes are measured, which the new ones are not
   // until they render. Moving the view directly here, e.g. with setViewport,
   // would fit the layout they replace.
-  const fittedDisplay = useRef({ hideSubscriptions, mergeEdges });
+  const fittedHideSubscriptions = useRef(hideSubscriptions);
   useEffect(() => {
-    if (
-      fittedDisplay.current.hideSubscriptions === hideSubscriptions &&
-      fittedDisplay.current.mergeEdges === mergeEdges
-    ) {
+    if (fittedHideSubscriptions.current === hideSubscriptions) {
       return;
     }
-    fittedDisplay.current = { hideSubscriptions, mergeEdges };
+    fittedHideSubscriptions.current = hideSubscriptions;
     reactFlowInstance.current?.fitView({ padding: fitViewPadding });
   }, [graph.nodes]);
 

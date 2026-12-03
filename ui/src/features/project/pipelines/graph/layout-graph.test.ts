@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { WarehouseExpanded } from '@ui/extend/types';
 import { Stage } from '@ui/gen/api/v2/models';
 
-import { getMergeEdges, layoutGraph } from './layout-graph';
+import { getMergeEdges, getMixingStages, layoutGraph } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 
 const warehouse = {
@@ -178,5 +178,25 @@ describe('getMergeEdges', () => {
   test("follows the user's choice whatever the edges", () => {
     expect(getMergeEdges(false, [stageTaking(freight(7, { stages: ['dev'] }))])).toBe(false);
     expect(getMergeEdges(true, [])).toBe(true);
+  });
+});
+
+describe('getMixingStages', () => {
+  const stageTaking = (name: string, warehouses: string[]) =>
+    ({
+      metadata: { name, uid: `${name}-uid` },
+      spec: {
+        requestedFreight: warehouses.map((w) => ({
+          origin: { kind: 'Warehouse', name: w },
+          sources: { direct: true }
+        }))
+      }
+    }) as unknown as Stage;
+
+  test('takes the Stages that take freight from more than one Warehouse', () => {
+    const mixing = stageTaking('mixing', ['a', 'b']);
+    const stages = [stageTaking('lone', ['a']), mixing, stageTaking('none', [])];
+
+    expect([...getMixingStages(stages)]).toEqual([stageIndexer.index(mixing)]);
   });
 });

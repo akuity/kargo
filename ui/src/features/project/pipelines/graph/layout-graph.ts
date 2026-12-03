@@ -39,6 +39,16 @@ export const getMergeEdges = (choice: boolean | undefined, stages: Stage[]): boo
     return sources.some((s) => sources.filter((t) => t === s).length > MANY_PARALLEL_EDGES);
   });
 
+// getMixingStages is the nodes of the Stages that take freight from more than
+// one Warehouse. Step edges into them take no Warehouse's color; the rest,
+// such as every edge of a pipeline fed by a single Warehouse, keep theirs.
+export const getMixingStages = (stages: Stage[]): Set<string> =>
+  new Set(
+    stages
+      .filter((stage) => (stage.spec?.requestedFreight?.length || 0) > 1)
+      .map((stage) => stageIndexer.index(stage))
+  );
+
 export const layoutGraph = (
   stage: {
     stages: Stage[];
