@@ -22,6 +22,33 @@ export type GraphMeta = {
 // Stages); the pipeline's loading placeholder spaces its nodes the same way.
 export const RANK_SEPARATION = 150;
 
+// Past this many edges between the same two Stages, one per Warehouse, they
+// crowd the graph.
+const MANY_PARALLEL_EDGES = 6;
+
+// getMergeEdges is whether the graph draws one edge between two Stages for
+// every Warehouse whose freight passes along it: as the user chose, or, until
+// they choose, when some two Stages would be joined by more than
+// MANY_PARALLEL_EDGES edges. Each Warehouse whose freight a Stage takes from
+// an upstream Stage draws an edge between the two, so an upstream Stage
+// named that many times among one Stage's sources means that many edges.
+export const getMergeEdges = (choice: boolean | undefined, stages: Stage[]): boolean =>
+  choice ??
+  stages.some((stage) => {
+    const sources = (stage.spec?.requestedFreight || []).flatMap((f) => f.sources?.stages || []);
+    return sources.some((s) => sources.filter((t) => t === s).length > MANY_PARALLEL_EDGES);
+  });
+
+// getMixingStages is the nodes of the Stages that take freight from more than
+// one Warehouse. Step edges into them take no Warehouse's color; the rest,
+// such as every edge of a pipeline fed by a single Warehouse, keep theirs.
+export const getMixingStages = (stages: Stage[]): Set<string> =>
+  new Set(
+    stages
+      .filter((stage) => (stage.spec?.requestedFreight?.length || 0) > 1)
+      .map((stage) => stageIndexer.index(stage))
+  );
+
 export const layoutGraph = (
   stage: {
     stages: Stage[];
@@ -32,7 +59,8 @@ export const layoutGraph = (
     ignore?: (w: WarehouseExpanded) => boolean;
   },
   warehouseColorMap?: ColorMap,
-  hideSubscriptions?: boolean
+  hideSubscriptions?: boolean,
+  mergeEdges?: boolean
 ) => {
   const graph = new graphlib.Graph<GraphMeta>({ multigraph: true });
 
@@ -115,12 +143,27 @@ export const layoutGraph = (
       }
 
       for (const sourceStage of requestedOrigin?.sources?.stages || []) {
-        graph.setEdge(
-          stageIndexer.index(stageByName[sourceStage]),
-          stageNodeIndex,
-          { edgeColor },
-          warehouseNodeIndex
-        );
+        const sourceStageNodeIndex = stageIndexer.index(stageByName[sourceStage]);
+
+        if (!mergeEdges) {
+          graph.setEdge(sourceStageNodeIndex, stageNodeIndex, { edgeColor }, warehouseNodeIndex);
+          continue;
+        }
+
+        // One unnamed edge between the two Stages, recording every Warehouse
+        // whose freight passes along it. It keeps a lone Warehouse's color;
+        // shared by several, it takes none of theirs.
+        const merged = graph.edge(sourceStageNodeIndex, stageNodeIndex);
+        const warehouseNames: string[] = merged?.warehouseNames || [];
+
+        if (!warehouseNames.includes(warehouseName)) {
+          warehouseNames.push(warehouseName);
+        }
+
+        graph.setEdge(sourceStageNodeIndex, stageNodeIndex, {
+          edgeColor: warehouseNames.length === 1 ? edgeColor : undefined,
+          warehouseNames
+        });
       }
     }
   }

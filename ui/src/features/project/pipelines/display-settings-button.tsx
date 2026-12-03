@@ -9,9 +9,16 @@ import { Stage } from '@ui/gen/api/v2/models';
 
 import { useFreightTimelineControllerContext } from './context/freight-timeline-controller-context';
 import { getShowSubscriptionNames } from './freight/subscription-label-utils';
+import { getMergeEdges } from './graph/layout-graph';
 import { groupNodes } from './group-nodes';
 
-type DisplaySetting = 'showAlias' | 'showColors' | 'showSubscriptionNames' | 'showSubscriptions';
+type DisplaySetting =
+  | 'showAlias'
+  | 'showColors'
+  | 'showSubscriptionNames'
+  | 'showSubscriptions'
+  | 'mergeEdges'
+  | 'stepEdges';
 
 const buttonLabel = 'Display settings';
 
@@ -98,7 +105,9 @@ export const DisplaySettingsButton = (props: DisplaySettingsButtonProps) => {
       preferredFilter.showSubscriptionNames,
       props.warehouses
     ),
-    showSubscriptions: preferredFilter.showSubscriptions
+    showSubscriptions: preferredFilter.showSubscriptions,
+    mergeEdges: getMergeEdges(preferredFilter.mergeEdges, props.stages),
+    stepEdges: preferredFilter.stepEdges
   };
 
   const isGraphView = props.pipelineView === 'graph';
@@ -132,6 +141,8 @@ export const DisplaySettingsButton = (props: DisplaySettingsButtonProps) => {
 
           <SettingsSection title='Graph'>
             {settingSwitch('showSubscriptions', 'Subscriptions', !isGraphView)}
+            {settingSwitch('mergeEdges', 'Merge parallel edges', !isGraphView)}
+            {settingSwitch('stepEdges', 'Step edges', !isGraphView)}
 
             <div className='flex items-center justify-between gap-6 text-xs'>
               Group stages

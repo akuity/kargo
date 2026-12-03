@@ -1,4 +1,4 @@
-import { faShareNodes, faMap } from '@fortawesome/free-solid-svg-icons';
+import { faMap } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   ControlButton,
@@ -8,8 +8,9 @@ import {
   ReactFlowInstance,
   useNodesState
 } from '@xyflow/react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { ColorContext } from '@ui/context/colors';
 import { RepoSubscription, WarehouseExpanded } from '@ui/extend/types';
 import {
   ControllerStatus,
@@ -32,10 +33,18 @@ import {
 } from '../nodes/warehouse-state';
 
 import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from './custom-node';
+import { edgeCarriesWarehouse, opaqueEdgeStyle } from './edge-style';
+import { getMergeEdges, getMixingStages } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 import { useEventsWatcher } from './use-events-watcher';
+import { useFadingWarehouse } from './use-fading-warehouse';
 import { useHeldDiscovering } from './use-held-discovering';
-import { reactFlowNodeConstants, useReactFlowPipelineGraph } from './use-pipeline-graph';
+import {
+  EDGE_FADE_MS,
+  NEUTRAL_EDGE_COLOR,
+  reactFlowNodeConstants,
+  useReactFlowPipelineGraph
+} from './use-pipeline-graph';
 import { useStageSearch } from './use-stage-search';
 import { ViewportControls } from './viewport-controls';
 
@@ -99,6 +108,7 @@ export const Graph = (props: GraphProps) => {
   }, []);
 
   const hideSubscriptions = filterContext?.preferredFilter?.showSubscriptions === false;
+  const mergeEdges = getMergeEdges(filterContext?.preferredFilter?.mergeEdges, props.stages);
 
   const graph = useReactFlowPipelineGraph(
     props.stages,
@@ -108,7 +118,8 @@ export const Graph = (props: GraphProps) => {
     {
       afterNodes: stackedNodesParents
     },
-    hideSubscriptions
+    hideSubscriptions,
+    mergeEdges
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
@@ -265,20 +276,24 @@ export const Graph = (props: GraphProps) => {
   );
 
   const [hoveredWarehouseName, setHoveredWarehouseName] = useState<string | null>(null);
-
-  const distinctEdgeWarehouses = useMemo(
-    () =>
-      new Set(graph.edges.map((e) => e.data?.warehouseName as string | undefined).filter(Boolean))
-        .size,
-    [graph.edges]
-  );
+  const fadingWarehouseName = useFadingWarehouse(hoveredWarehouseName, EDGE_FADE_MS);
+  const { warehouseColorMap } = useContext(ColorContext);
 
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
 
-  const typedEdges = useMemo(
-    () => graph.edges.map((e) => (e.type === edgeType ? e : { ...e, type: edgeType })),
-    [graph.edges, edgeType]
-  );
+  // Step edges into a Stage that takes freight from more than one Warehouse
+  // take none of their Warehouses' colors.
+  const typedEdges = useMemo(() => {
+    const mixingStages = getMixingStages(props.stages);
+
+    return graph.edges.map((e) => {
+      if (edgeType === 'step' && mixingStages.has(e.target)) {
+        return { ...e, type: edgeType, style: { ...e.style, stroke: NEUTRAL_EDGE_COLOR } };
+      }
+
+      return e.type === edgeType ? e : { ...e, type: edgeType };
+    });
+  }, [graph.edges, edgeType, props.stages]);
 
   // The layout is throttled and does not rerun as Warehouses change, so the
   // edges into a Warehouse are drawn by its state here, from the live
@@ -315,27 +330,58 @@ export const Graph = (props: GraphProps) => {
   }, [typedEdges, stateByWarehouse, discoveringWarehouses]);
 
   const edges = useMemo(() => {
-    if (!hoveredWarehouseName || distinctEdgeWarehouses < 2) {
+    // A project with a single Warehouse has nothing to pick out, and no
+    // Warehouse colors either. One with more is highlighted even when the
+    // Warehouse filter leaves a single one drawn.
+    if ((!hoveredWarehouseName && !fadingWarehouseName) || props.warehouses.length < 2) {
       return discoveryEdges;
     }
 
-    // Highlight edges belonging to the hovered warehouse and dim all others.
+    // Highlight edges carrying the hovered warehouse's freight and dim all others.
     // zIndex is used to ensure that the highlighted edges are drawn on top of the dimmed edges.
+    // The edges of the warehouse last hovered stay above the dimmed ones while
+    // they fade back, rather than drop under the edges they cross at once.
+    // No edge goes above 0: nodes are at 0 and come after the edges, so they
+    // stay drawn over every edge, highlighted or not.
+    // They take the hovered warehouse's color, so that the edges drawn without
+    // it, merged edges shared with other warehouses and step edges, show it too.
+    const hoveredColor = hoveredWarehouseName && warehouseColorMap?.[hoveredWarehouseName];
+
     return discoveryEdges.map((edge) => {
-      if (edge.data?.warehouseName !== hoveredWarehouseName) {
-        return { ...edge, zIndex: -1 };
+      if (!hoveredWarehouseName || !edgeCarriesWarehouse(edge, hoveredWarehouseName)) {
+        const fading = !!fadingWarehouseName && edgeCarriesWarehouse(edge, fadingWarehouseName);
+        return { ...edge, zIndex: fading ? -1 : -2 };
       }
-      const color = (edge.style?.stroke as string) || '#000';
+      const color = hoveredColor || (edge.style?.stroke as string) || '#000';
       return {
         ...edge,
+        zIndex: 0,
         style: {
           ...edge.style,
+          stroke: color,
           strokeOpacity: 0.6,
           filter: `drop-shadow(0 0 7px ${color}50)`
         }
       };
     });
-  }, [discoveryEdges, hoveredWarehouseName, distinctEdgeWarehouses]);
+  }, [
+    discoveryEdges,
+    hoveredWarehouseName,
+    fadingWarehouseName,
+    props.warehouses.length,
+    warehouseColorMap
+  ]);
+
+  // Step edges are drawn opaque, in the color each shows see-through, whatever
+  // state they are drawn in. This comes last, after every state that sets an
+  // opacity, such as a hovered Warehouse's.
+  const shownEdges = useMemo(
+    () =>
+      edgeType === 'step'
+        ? edges.map((edge) => ({ ...edge, style: opaqueEdgeStyle(edge.style) }))
+        : edges,
+    [edges, edgeType]
+  );
 
   // Fitting leaves out the subscriptions when there are too many of them.
   const fitNodeIds = useMemo(() => {
@@ -432,7 +478,7 @@ export const Graph = (props: GraphProps) => {
             onNodesChange={(changes) =>
               onNodesChange(changes.filter((c) => c.type === 'dimensions'))
             }
-            edges={edges}
+            edges={shownEdges}
             nodeTypes={nodeTypes}
             fitView
             fitViewOptions={fitViewOptions}
@@ -481,19 +527,6 @@ export const Graph = (props: GraphProps) => {
                 }
               >
                 <FontAwesomeIcon icon={faMap} />
-              </ControlButton>
-              <ControlButton
-                title={
-                  filterContext?.preferredFilter?.stepEdges ? 'Use Curved Edges' : 'Use Step Edges'
-                }
-                onClick={() =>
-                  filterContext?.setPreferredFilter({
-                    ...filterContext?.preferredFilter,
-                    stepEdges: !filterContext?.preferredFilter?.stepEdges
-                  })
-                }
-              >
-                <FontAwesomeIcon icon={faShareNodes} />
               </ControlButton>
             </Controls>
           </ReactFlow>
