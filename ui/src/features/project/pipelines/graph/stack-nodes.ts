@@ -26,6 +26,8 @@ export const stackNodes = (
   // of it that promotes to the same Stages
   const feedersByParent = new Map<string, Set<string>>();
   const spotsByParent = new Map<string, Node[]>();
+  // the parent of the stack each Stage stacked away went into
+  const stackedUnder = new Map<string, string>();
 
   // @ts-expect-error it is string array
   const traverseQueue: string[] = [...graph.sources()];
@@ -67,6 +69,7 @@ export const stackNodes = (
               }
               graph.removeNode(s);
               visited.add(s);
+              stackedUnder.set(s, successor);
             }
           }
 
@@ -102,8 +105,12 @@ export const stackNodes = (
     const index = stackedIndexer.index(parent);
 
     // A stack whose parent was itself stacked away, under a Stage further
-    // up, goes with it.
+    // up, goes with it. The nodes that fed its Stages now feed the stack that
+    // took its parent in, which comes later here, so they are pointed at that
+    // stack instead of being left with no edge out.
     if (!graph.hasNode(parent)) {
+      const enclosing = feedersByParent.get(stackedUnder.get(parent) || '');
+      feeders.forEach((feeder) => enclosing?.add(feeder));
       graph.removeNode(index);
       continue;
     }

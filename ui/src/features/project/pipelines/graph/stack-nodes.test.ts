@@ -129,18 +129,19 @@ describe('stackNodes', () => {
     expect(graph.node(stacked)).toMatchObject({ value: 2, parentNodeId: parent });
   });
 
-  test('drops the stack of a parent stacked away under another', () => {
+  test('drops the stack of a parent stacked away under another, keeping its feeders', () => {
     const graph = new graphlib.Graph();
     const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(stageId);
 
     // w2 comes first among the sources, so c is stacked before a, whose
-    // stack then takes c in
+    // stack then takes c in. w3 feeds d, stacked under c, alone.
     const edges: [string, string][] = [
       ['w2', c],
       ['w', a],
       [a, b],
       [b, c],
-      [c, d]
+      [c, d],
+      ['w3', d]
     ];
 
     for (const [from, to] of edges) {
@@ -151,8 +152,9 @@ describe('stackNodes', () => {
 
     stackNodes([a, c], graph, stageByName, 200);
 
-    expect(graph.nodes().sort()).toEqual(['w2', 'w', a, stackedIndexer.index(a)].sort());
-    expect(graph.predecessors(stackedIndexer.index(a))?.sort()).toEqual([a, 'w2'].sort());
+    expect(graph.nodes().sort()).toEqual(['w2', 'w', 'w3', a, stackedIndexer.index(a)].sort());
+    // w3 fed c's stack, so it feeds the stack that took c in
+    expect(graph.predecessors(stackedIndexer.index(a))?.sort()).toEqual([a, 'w2', 'w3'].sort());
   });
 
   test('replaces all downstream nodes with a single stack of the correct count', () => {
