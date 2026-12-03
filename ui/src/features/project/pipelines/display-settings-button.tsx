@@ -106,7 +106,7 @@ export const DisplaySettingsButton = (props: DisplaySettingsButtonProps) => {
       props.warehouses
     ),
     showSubscriptions: preferredFilter.showSubscriptions,
-    mergeEdges: getMergeEdges(preferredFilter.mergeEdges, props.warehouses),
+    mergeEdges: getMergeEdges(preferredFilter.mergeEdges, props.stages),
     stepEdges: preferredFilter.stepEdges
   };
 

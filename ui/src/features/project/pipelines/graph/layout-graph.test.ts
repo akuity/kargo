@@ -137,22 +137,46 @@ describe('layoutGraph merging edges', () => {
 });
 
 describe('getMergeEdges', () => {
-  const warehouses = (count: number) =>
-    Array.from(
-      { length: count },
-      (_, i) => ({ metadata: { name: `wh-${i}` } }) as WarehouseExpanded
+  // the freight of `count` Warehouses, named after `prefix`, each taken from
+  // the same sources
+  const freight = (count: number, sources: object, prefix = 'wh') =>
+    Array.from({ length: count }, (_, i) => ({
+      origin: { kind: 'Warehouse', name: `${prefix}-${i}` },
+      sources
+    }));
+
+  const stageTaking = (...requestedFreight: object[][]) =>
+    ({ spec: { requestedFreight: requestedFreight.flat() } }) as unknown as Stage;
+
+  test('is off by default for up to six edges between two Stages', () => {
+    expect(getMergeEdges(undefined, [stageTaking(freight(6, { stages: ['dev'] }))])).toBe(false);
+  });
+
+  test('is on by default for more than six edges between two Stages', () => {
+    expect(getMergeEdges(undefined, [stageTaking(freight(7, { stages: ['dev'] }))])).toBe(true);
+  });
+
+  test('counts the edges from each upstream Stage apart', () => {
+    const stage = stageTaking(
+      freight(4, { stages: ['dev'] }, 'a'),
+      freight(4, { stages: ['qa'] }, 'b')
     );
 
-  test('is off by default for up to six Warehouses', () => {
-    expect(getMergeEdges(undefined, warehouses(6))).toBe(false);
+    expect(getMergeEdges(undefined, [stage])).toBe(false);
   });
 
-  test('is on by default for more than six Warehouses', () => {
-    expect(getMergeEdges(undefined, warehouses(7))).toBe(true);
+  test('is off by default for many Warehouses that each feed Stages directly', () => {
+    const pipelines = Array.from({ length: 7 }, (_, i) =>
+      stageTaking(freight(1, { direct: true }, `p${i}`))
+    );
+
+    expect(
+      getMergeEdges(undefined, [...pipelines, stageTaking(freight(7, { direct: true }))])
+    ).toBe(false);
   });
 
-  test("follows the user's choice whatever the number of Warehouses", () => {
-    expect(getMergeEdges(false, warehouses(7))).toBe(false);
-    expect(getMergeEdges(true, warehouses(1))).toBe(true);
+  test("follows the user's choice whatever the edges", () => {
+    expect(getMergeEdges(false, [stageTaking(freight(7, { stages: ['dev'] }))])).toBe(false);
+    expect(getMergeEdges(true, [])).toBe(true);
   });
 });

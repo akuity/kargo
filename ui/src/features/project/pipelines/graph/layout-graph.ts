@@ -22,17 +22,22 @@ export type GraphMeta = {
 // Stages); the pipeline's loading placeholder spaces its nodes the same way.
 export const RANK_SEPARATION = 150;
 
-// Past this many Warehouses, the edges they each draw between the same two
-// Stages crowd the graph.
-const MANY_WAREHOUSES = 6;
+// Past this many edges between the same two Stages, one per Warehouse, they
+// crowd the graph.
+const MANY_PARALLEL_EDGES = 6;
 
 // getMergeEdges is whether the graph draws one edge between two Stages for
 // every Warehouse whose freight passes along it: as the user chose, or, until
-// they choose, when the project has more than MANY_WAREHOUSES Warehouses.
-export const getMergeEdges = (
-  choice: boolean | undefined,
-  warehouses: WarehouseExpanded[]
-): boolean => choice ?? warehouses.length > MANY_WAREHOUSES;
+// they choose, when some two Stages would be joined by more than
+// MANY_PARALLEL_EDGES edges. Each Warehouse whose freight a Stage takes from
+// an upstream Stage draws an edge between the two, so an upstream Stage
+// named that many times among one Stage's sources means that many edges.
+export const getMergeEdges = (choice: boolean | undefined, stages: Stage[]): boolean =>
+  choice ??
+  stages.some((stage) => {
+    const sources = (stage.spec?.requestedFreight || []).flatMap((f) => f.sources?.stages || []);
+    return sources.some((s) => sources.filter((t) => t === s).length > MANY_PARALLEL_EDGES);
+  });
 
 export const layoutGraph = (
   stage: {

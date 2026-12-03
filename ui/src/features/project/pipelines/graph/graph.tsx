@@ -108,7 +108,7 @@ export const Graph = (props: GraphProps) => {
   }, []);
 
   const hideSubscriptions = filterContext?.preferredFilter?.showSubscriptions === false;
-  const mergeEdges = getMergeEdges(filterContext?.preferredFilter?.mergeEdges, props.warehouses);
+  const mergeEdges = getMergeEdges(filterContext?.preferredFilter?.mergeEdges, props.stages);
 
   const graph = useReactFlowPipelineGraph(
     props.stages,
@@ -406,18 +406,22 @@ export const Graph = (props: GraphProps) => {
     [fitNodesKey, fitViewPadding]
   );
 
-  // Showing or hiding subscriptions moves every node, so the view is fitted
-  // again. Running on the new layout only gets the fit close: React Flow does
-  // not hold the new nodes yet. What lands it on them is that React Flow
-  // queues a fit until its nodes are measured, which the new ones are not
+  // Showing or hiding subscriptions moves every node, and merging parallel
+  // edges or splitting them again lays the Stages out anew, so the view is
+  // fitted again. Running on the new layout only gets the fit close: React
+  // Flow does not hold the new nodes yet. What lands it on them is that React
+  // Flow queues a fit until its nodes are measured, which the new ones are not
   // until they render. Moving the view directly here, e.g. with setViewport,
   // would fit the layout they replace.
-  const fittedHideSubscriptions = useRef(hideSubscriptions);
+  const fittedDisplay = useRef({ hideSubscriptions, mergeEdges });
   useEffect(() => {
-    if (fittedHideSubscriptions.current === hideSubscriptions) {
+    if (
+      fittedDisplay.current.hideSubscriptions === hideSubscriptions &&
+      fittedDisplay.current.mergeEdges === mergeEdges
+    ) {
       return;
     }
-    fittedHideSubscriptions.current = hideSubscriptions;
+    fittedDisplay.current = { hideSubscriptions, mergeEdges };
     reactFlowInstance.current?.fitView({ padding: fitViewPadding });
   }, [graph.nodes]);
 
