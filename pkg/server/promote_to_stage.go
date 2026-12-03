@@ -82,7 +82,7 @@ type promoteToStageRequest struct {
 // @Description which Targets are promoted to and at what pace. A
 // @Description PromotionRollout is not created for a Stage that governs no
 // @Description Targets: the response is a 409 until its selectors match one.
-// @Description A server that does not create PromotionRollouts answers 501.
+// @Description A server without a database answers 501.
 // @Success 201 {object} kargoapi.Promotion "Promotion; a PromotionRollout for a Stage with Targets"
 // @Router /v1beta1/projects/{project}/stages/{stage}/promotions [post]
 func (s *server) promoteToStage(c *gin.Context) {

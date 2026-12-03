@@ -544,8 +544,7 @@ Stage governs none, the response is a 409, and the same
 request succeeds once its selectors match a Target.
 Everything else about the rollout is assigned by the server.
 This is a promotion: it requires the promote verb on the
-Stage. A server that does not create PromotionRollouts
-responds 501.
+Stage. A server without a database responds 501.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -6548,8 +6547,8 @@ entries. Each promotes to every Target its Stage governs, at
 the Stage's pace. A Stage that could not be promoted to is
 reported under "errors", with a 207 status, and the rest
 are still promoted to. That includes a Stage that governs no
-Targets, and every Stage that selects Targets on a server that
-does not create PromotionRollouts.
+Targets, and every Stage that selects Targets on a server
+without a database.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -6690,7 +6689,7 @@ each of them. The body's targets and updateStrategy narrow
 which Targets are promoted to and at what pace. A
 PromotionRollout is not created for a Stage that governs no
 Targets: the response is a 409 until its selectors match one.
-A server that does not create PromotionRollouts answers 501.
+A server without a database answers 501.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name

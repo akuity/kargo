@@ -114,9 +114,7 @@ func Test_server_promoteToStage(t *testing.T) {
 			MatchLabels: map[string]string{"region": "us"},
 		}},
 	}
-	// A server that creates PromotionRollouts promotes to a target-aware
-	// Stage through one.
-	rolloutsEnabled := &config.ServerConfig{PromotionRolloutsEnabled: true}
+	// A target-aware Stage is promoted to through a PromotionRollout.
 	promoteWithRollouts := func(creator *fakeRolloutCreator) func(*testing.T, *server) {
 		return func(t *testing.T, s *server) {
 			authorizeAllStagesPromote(t, s)
@@ -127,7 +125,6 @@ func Test_server_promoteToStage(t *testing.T) {
 	forwardingCreator := &fakeRolloutCreator{}
 	untouchedCreator := &fakeRolloutCreator{}
 	classicCreator := &fakeRolloutCreator{}
-	disabledCreator := &fakeRolloutCreator{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -140,8 +137,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  authorizeAllStagesPromote,
+				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
@@ -158,8 +154,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(happyCreator),
+				serverSetup: promoteWithRollouts(happyCreator),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
@@ -191,8 +186,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(forwardingCreator),
+				serverSetup: promoteWithRollouts(forwardingCreator),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 					Targets: []string{"us-east"},
@@ -224,8 +218,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(untouchedCreator),
+				serverSetup: promoteWithRollouts(untouchedCreator),
 				// An explicitly empty list; omitempty would drop it from a
 				// marshaled request.
 				body: strings.NewReader(`{"freight": "` + testFreight.Name + `", "targets": []}`),
@@ -242,7 +235,6 @@ func Test_server_promoteToStage(t *testing.T) {
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
 				serverSetup: promoteWithRollouts(&fakeRolloutCreator{
 					errs: map[string]error{
 						testStage.Name: libhttp.ErrorStr("does not govern Targets eu-west", http.StatusBadRequest),
@@ -266,7 +258,6 @@ func Test_server_promoteToStage(t *testing.T) {
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
 				serverSetup: promoteWithRollouts(&fakeRolloutCreator{
 					errs: map[string]error{testStage.Name: errNoTargets},
 				}),
@@ -290,8 +281,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					testStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(classicCreator),
+				serverSetup: promoteWithRollouts(classicCreator),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
@@ -305,20 +295,19 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Target-aware Stage on a server that does not create rollouts",
+				name: "Target-aware Stage on a server without a database",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverSetup: promoteWithRollouts(disabledCreator),
+				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusNotImplemented, w.Code)
-					require.Contains(t, w.Body.String(), "not supported by this server")
-					require.Empty(t, disabledCreator.creations)
+					require.Contains(t, w.Body.String(), "database is not configured")
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Empty(t, promos.Items)

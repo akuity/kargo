@@ -39,11 +39,6 @@ type ServerConfig struct {
 	ArgoCDConfig                ArgoCDConfig
 	PermissiveCORSPolicyEnabled bool
 	RolloutsIntegrationEnabled  bool
-	// PromotionRolloutsEnabled indicates whether the server creates
-	// PromotionRollouts. Only a build that reconciles them sets it; without
-	// that, a rollout would never progress, so it is deliberately not read
-	// from the environment. When false, creating one is refused with 501.
-	PromotionRolloutsEnabled bool
 	// PromotionRolloutCheck, when set, is asked before a PromotionRollout is
 	// created whether the Stage may be promoted to at this time. An error
 	// from it refuses the rollout, and is what the caller is answered with:

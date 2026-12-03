@@ -110,9 +110,8 @@ func Test_server_promoteDownstream(t *testing.T) {
 	testTargetAwareDownstreamStage3 := testTargetAwareDownstreamStage.DeepCopy()
 	testTargetAwareDownstreamStage3.Name = "fake-downstream-stage-3"
 
-	// A server that creates PromotionRollouts promotes to a target-aware
-	// downstream Stage through one.
-	rolloutsEnabled := &config.ServerConfig{PromotionRolloutsEnabled: true}
+	// A target-aware downstream Stage is promoted to through a
+	// PromotionRollout.
 	authorizeEverything := func(_ *testing.T, s *server) {
 		s.authorizeFn = func(
 			context.Context,
@@ -162,7 +161,6 @@ func Test_server_promoteDownstream(t *testing.T) {
 			testTargetAwareDownstreamStage3.Name: errNoTargets,
 		},
 	}
-	disabledCreator := &fakeRolloutCreator{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -309,8 +307,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  authorizeEverything,
+				serverSetup: authorizeEverything,
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -332,8 +329,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(happyCreator),
+				serverSetup: promoteWithRollouts(happyCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -365,8 +361,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage3,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(fanOutCreator),
+				serverSetup: promoteWithRollouts(fanOutCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -404,8 +399,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage3,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(failingCreator),
+				serverSetup: promoteWithRollouts(failingCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -427,8 +421,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage3,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(noTargetsCreator),
+				serverSetup: promoteWithRollouts(noTargetsCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -452,7 +445,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "target-aware downstream Stage on a server that does not create rollouts",
+				name: "target-aware downstream Stage on a server without a database",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
@@ -460,7 +453,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage2,
 					testFreight,
 				),
-				serverSetup: promoteWithRollouts(disabledCreator),
+				serverSetup: authorizeEverything,
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -469,11 +462,10 @@ func Test_server_promoteDownstream(t *testing.T) {
 					// rest; the one that does not is still promoted to.
 					require.Equal(t, http.StatusMultiStatus, w.Code)
 					res := decode(t, w)
-					require.Contains(t, res.Errors, "not supported by this server")
+					require.Contains(t, res.Errors, "database is not configured")
 					require.Empty(t, res.PromotionRollouts)
 					require.Len(t, res.Promotions, 1)
 					require.Equal(t, testDownstreamStage.Name, res.Promotions[0].Spec.Stage)
-					require.Empty(t, disabledCreator.creations)
 				},
 			},
 		},

@@ -4102,8 +4102,7 @@ export const getCreatePromotionRolloutUrl = (project: string, stage: string) => 
  * request succeeds once its selectors match a Target.
  * Everything else about the rollout is assigned by the server.
  * This is a promotion: it requires the promote verb on the
- * Stage. A server that does not create PromotionRollouts
- * responds 501.
+ * Stage. A server without a database responds 501.
  * @summary Create a PromotionRollout
  */
 export const createPromotionRollout = async (
@@ -4504,7 +4503,7 @@ export const getPromoteToStageUrl = (project: string, stage: string) => {
  * which Targets are promoted to and at what pace. A
  * PromotionRollout is not created for a Stage that governs no
  * Targets: the response is a 409 until its selectors match one.
- * A server that does not create PromotionRollouts answers 501.
+ * A server without a database answers 501.
  * @summary Promote to Stage
  */
 export const promoteToStage = async (
@@ -4622,8 +4621,8 @@ export const getPromoteDownstreamUrl = (project: string, stage: string) => {
  * the Stage's pace. A Stage that could not be promoted to is
  * reported under "errors", with a 207 status, and the rest
  * are still promoted to. That includes a Stage that governs no
- * Targets, and every Stage that selects Targets on a server that
- * does not create PromotionRollouts.
+ * Targets, and every Stage that selects Targets on a server
+ * without a database.
  * @summary Promote downstream
  */
 export const promoteDownstream = async (

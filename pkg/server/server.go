@@ -145,10 +145,8 @@ type server struct {
 	) (*rolloutsapi.AnalysisRun, error)
 
 	// rolloutCreator creates the PromotionRollouts the promote endpoints
-	// yield for a target-aware Stage when this server creates rollouts; see
-	// config.ServerConfig.PromotionRolloutsEnabled. It is nil when the server
-	// does not, or runs without a database. The PromotionRollout endpoints
-	// share it.
+	// yield for a target-aware Stage. It is nil when the server runs without
+	// a database. The PromotionRollout endpoints share it.
 	rolloutCreator promotionrollouts.Creator
 
 	// Special authorizations:
@@ -198,7 +196,7 @@ func NewServer(
 	s.patchFreightAliasFn = s.patchFreightAlias
 	s.patchFreightStatusFn = s.patchFreightStatus
 	s.authorizeFn = kubeClient.Authorize
-	if store := s.targetStore(); store != nil && cfg.PromotionRolloutsEnabled {
+	if store := s.targetStore(); store != nil {
 		s.rolloutCreator = promotionrollouts.NewCreator(
 			s.rolloutStore(),
 			store,

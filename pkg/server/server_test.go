@@ -105,22 +105,15 @@ func TestNewServer_rolloutCreator(t *testing.T) {
 	}{
 		{
 			name: "without a database",
-			cfg:  config.ServerConfig{PromotionRolloutsEnabled: true},
 		},
 		{
-			name: "a server that does not create rollouts",
-			db:   database.New(nil),
-		},
-		{
-			name:  "a server that creates rollouts",
-			cfg:   config.ServerConfig{PromotionRolloutsEnabled: true},
+			name:  "with a database",
 			db:    database.New(nil),
 			wired: true,
 		},
 		{
 			name: "a server that checks before it creates rollouts",
 			cfg: config.ServerConfig{
-				PromotionRolloutsEnabled: true,
 				PromotionRolloutCheck: func(context.Context, *kargoapi.Stage) error {
 					return errHeldBack
 				},

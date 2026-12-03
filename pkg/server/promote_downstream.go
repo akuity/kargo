@@ -61,8 +61,8 @@ type promoteDownstreamRequest struct {
 // @Description the Stage's pace. A Stage that could not be promoted to is
 // @Description reported under "errors", with a 207 status, and the rest
 // @Description are still promoted to. That includes a Stage that governs no
-// @Description Targets, and every Stage that selects Targets on a server that
-// @Description does not create PromotionRollouts.
+// @Description Targets, and every Stage that selects Targets on a server
+// @Description without a database.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json

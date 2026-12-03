@@ -30,8 +30,7 @@ import (
 // @Description request succeeds once its selectors match a Target.
 // @Description Everything else about the rollout is assigned by the server.
 // @Description This is a promotion: it requires the promote verb on the
-// @Description Stage. A server that does not create PromotionRollouts
-// @Description responds 501.
+// @Description Stage. A server without a database responds 501.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json

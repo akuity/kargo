@@ -8,16 +8,9 @@ import (
 	libhttp "github.com/akuity/kargo/pkg/http"
 )
 
-var (
-	errDatabaseNotConfigured = libhttp.ErrorStr(
-		"database is not configured",
-		http.StatusNotImplemented,
-	)
-
-	errPromotionRolloutsDisabled = libhttp.ErrorStr(
-		"promoting to a Stage that selects Targets is not supported by this server",
-		http.StatusNotImplemented,
-	)
+var errDatabaseNotConfigured = libhttp.ErrorStr(
+	"database is not configured",
+	http.StatusNotImplemented,
 )
 
 // createPromotionRollout promotes the Freight to the Targets the Stage
@@ -35,9 +28,6 @@ func (s *server) createPromotionRollout(
 	targetNames []string,
 	updateStrategy *kargoapi.TargetUpdateStrategy,
 ) (*kargoapi.PromotionRollout, error) {
-	if !s.cfg.PromotionRolloutsEnabled {
-		return nil, errPromotionRolloutsDisabled
-	}
 	if s.rolloutCreator == nil {
 		return nil, errDatabaseNotConfigured
 	}

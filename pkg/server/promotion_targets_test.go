@@ -13,7 +13,6 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
-	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 )
 
@@ -102,21 +101,10 @@ func Test_server_createPromotionRollout(t *testing.T) {
 	errRefused := libhttp.ErrorStr("refused", http.StatusBadRequest)
 
 	testCases := []struct {
-		name     string
-		disabled bool
-		creator  *fakeRolloutCreator
-		assert   func(*testing.T, *fakeRolloutCreator, *kargoapi.PromotionRollout, error)
+		name    string
+		creator *fakeRolloutCreator
+		assert  func(*testing.T, *fakeRolloutCreator, *kargoapi.PromotionRollout, error)
 	}{
-		{
-			name:     "on a server that does not create rollouts",
-			disabled: true,
-			creator:  &fakeRolloutCreator{},
-			assert: func(t *testing.T, creator *fakeRolloutCreator, rollout *kargoapi.PromotionRollout, err error) {
-				require.ErrorIs(t, err, errPromotionRolloutsDisabled)
-				require.Nil(t, rollout)
-				require.Empty(t, creator.creations)
-			},
-		},
 		{
 			name: "without a database",
 			assert: func(t *testing.T, _ *fakeRolloutCreator, rollout *kargoapi.PromotionRollout, err error) {
@@ -151,9 +139,7 @@ func Test_server_createPromotionRollout(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			s := &server{
-				cfg: config.ServerConfig{PromotionRolloutsEnabled: !testCase.disabled},
-			}
+			s := &server{}
 			if testCase.creator != nil {
 				s.rolloutCreator = testCase.creator
 			}
