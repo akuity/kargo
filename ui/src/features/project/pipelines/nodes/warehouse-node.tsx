@@ -71,8 +71,14 @@ export const WarehouseNode = (props: { warehouse: WarehouseExpanded }) => {
       })}
     >
       <div className={warehouseStyles.header}>
-        {/* everything up to the refresh button opens the Warehouse */}
-        <Link to={detailsPath} className={warehouseStyles.title}>
+        {/* everything up to the refresh button opens the Warehouse, and
+            hovering it highlights the edges carrying the Warehouse's freight */}
+        <Link
+          to={detailsPath}
+          className={warehouseStyles.title}
+          onMouseEnter={() => graphContext?.setHoveredWarehouseName(warehouseName)}
+          onMouseLeave={() => graphContext?.setHoveredWarehouseName(null)}
+        >
           <WarehouseIcon color={color} size='large' />
 
           <span className={warehouseStyles.name} title={warehouseName}>

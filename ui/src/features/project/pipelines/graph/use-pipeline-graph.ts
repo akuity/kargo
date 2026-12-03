@@ -31,6 +31,9 @@ export const reactFlowNodeConstants = {
 // the color of an edge that takes none of a Warehouse's
 export const NEUTRAL_EDGE_COLOR = '#9ca3af';
 
+// how long an edge takes to fade in or out of a hovered Warehouse's highlight
+export const EDGE_FADE_MS = 500;
+
 export const useReactFlowPipelineGraph = (
   stages: Stage[],
   warehouses: WarehouseExpanded[],
@@ -177,6 +180,9 @@ export const useReactFlowPipelineGraph = (
           targetHandle: belongsToWarehouse,
           data: {
             warehouseName: belongsToWarehouse,
+            // every Warehouse whose freight a merged edge between two Stages
+            // carries
+            warehouseNames: dagreEdge.warehouseNames,
             subscription: dagreEdge.subscription,
             subscriptionWarehouse: dagreEdge.subscriptionWarehouse
           },
@@ -197,7 +203,7 @@ export const useReactFlowPipelineGraph = (
             strokeOpacity: 0.3,
             // stroke too, as step edges are highlighted by their color, being
             // drawn opaque
-            transition: 'd 0.3s ease, stroke 0.5s ease, stroke-opacity 0.5s ease, filter 0.2s ease'
+            transition: `d 0.3s ease, stroke ${EDGE_FADE_MS}ms ease, stroke-opacity ${EDGE_FADE_MS}ms ease, filter 0.2s ease`
           }
         });
       }

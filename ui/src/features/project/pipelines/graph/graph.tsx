@@ -8,8 +8,9 @@ import {
   ReactFlowInstance,
   useNodesState
 } from '@xyflow/react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { ColorContext } from '@ui/context/colors';
 import { RepoSubscription, WarehouseExpanded } from '@ui/extend/types';
 import {
   ControllerStatus,
@@ -32,12 +33,14 @@ import {
 } from '../nodes/warehouse-state';
 
 import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from './custom-node';
-import { opaqueEdgeStyle } from './edge-style';
+import { edgeCarriesWarehouse, opaqueEdgeStyle } from './edge-style';
 import { getMergeEdges } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 import { useEventsWatcher } from './use-events-watcher';
+import { useFadingWarehouse } from './use-fading-warehouse';
 import { useHeldDiscovering } from './use-held-discovering';
 import {
+  EDGE_FADE_MS,
   NEUTRAL_EDGE_COLOR,
   reactFlowNodeConstants,
   useReactFlowPipelineGraph
@@ -273,6 +276,8 @@ export const Graph = (props: GraphProps) => {
   );
 
   const [hoveredWarehouseName, setHoveredWarehouseName] = useState<string | null>(null);
+  const fadingWarehouseName = useFadingWarehouse(hoveredWarehouseName, EDGE_FADE_MS);
+  const { warehouseColorMap } = useContext(ColorContext);
 
   const distinctEdgeWarehouses = useMemo(
     () =>
@@ -332,29 +337,42 @@ export const Graph = (props: GraphProps) => {
   }, [typedEdges, stateByWarehouse, discoveringWarehouses]);
 
   const edges = useMemo(() => {
-    // Merged edges between Stages are shared by Warehouses, so no edge is
-    // highlighted while they are drawn.
-    if (!hoveredWarehouseName || distinctEdgeWarehouses < 2 || mergeEdges) {
+    if ((!hoveredWarehouseName && !fadingWarehouseName) || distinctEdgeWarehouses < 2) {
       return discoveryEdges;
     }
 
-    // Highlight edges belonging to the hovered warehouse and dim all others.
+    // Highlight edges carrying the hovered warehouse's freight and dim all others.
     // zIndex is used to ensure that the highlighted edges are drawn on top of the dimmed edges.
+    // The edges of the warehouse last hovered stay above the dimmed ones while
+    // they fade back, rather than drop under the edges they cross at once.
+    // They take the hovered warehouse's color, so that the edges drawn without
+    // it, merged edges shared with other warehouses and step edges, show it too.
+    const hoveredColor = hoveredWarehouseName && warehouseColorMap?.[hoveredWarehouseName];
+
     return discoveryEdges.map((edge) => {
-      if (edge.data?.warehouseName !== hoveredWarehouseName) {
-        return { ...edge, zIndex: -1 };
+      if (!hoveredWarehouseName || !edgeCarriesWarehouse(edge, hoveredWarehouseName)) {
+        const fading = !!fadingWarehouseName && edgeCarriesWarehouse(edge, fadingWarehouseName);
+        return { ...edge, zIndex: fading ? 0 : -1 };
       }
-      const color = (edge.style?.stroke as string) || '#000';
+      const color = hoveredColor || (edge.style?.stroke as string) || '#000';
       return {
         ...edge,
+        zIndex: 1,
         style: {
           ...edge.style,
+          stroke: color,
           strokeOpacity: 0.6,
           filter: `drop-shadow(0 0 7px ${color}50)`
         }
       };
     });
-  }, [discoveryEdges, hoveredWarehouseName, distinctEdgeWarehouses, mergeEdges]);
+  }, [
+    discoveryEdges,
+    hoveredWarehouseName,
+    fadingWarehouseName,
+    distinctEdgeWarehouses,
+    warehouseColorMap
+  ]);
 
   // Step edges are drawn opaque, in the color each shows see-through, whatever
   // state they are drawn in. This comes last, after every state that sets an

@@ -59,15 +59,7 @@ export const CustomWarehouseNode = (props: {
           left: 3
         }}
       />
-      <div
-        id={props.id}
-        className='nodrag cursor-default flex items-center'
-        style={{ height }}
-        onMouseEnter={() =>
-          graphContext?.setHoveredWarehouseName(props.data.value?.metadata?.name || '')
-        }
-        onMouseLeave={() => graphContext?.setHoveredWarehouseName(null)}
-      >
+      <div id={props.id} className='nodrag cursor-default flex items-center' style={{ height }}>
         {WarehouseNodeBox}
       </div>
       <Handle
