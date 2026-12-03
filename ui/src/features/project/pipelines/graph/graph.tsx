@@ -282,8 +282,7 @@ export const Graph = (props: GraphProps) => {
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
 
   // Step edges into a Stage that takes freight from more than one Warehouse
-  // take none of their Warehouses' colors. The states drawn below, such as
-  // discovering, still color them.
+  // take none of their Warehouses' colors.
   const typedEdges = useMemo(() => {
     const mixingStages = getMixingStages(props.stages);
 
