@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"strings"
 	"time"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -21,7 +20,6 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/event"
-	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/namer"
 	"github.com/akuity/kargo/pkg/urls"
@@ -57,12 +55,6 @@ type webhook struct {
 	validateProjectFn func(context.Context, client.Client, client.Object) error
 
 	listFreightFn func(
-		context.Context,
-		client.ObjectList,
-		...client.ListOption,
-	) error
-
-	listStagesFn func(
 		context.Context,
 		client.ObjectList,
 		...client.ListOption,
@@ -114,7 +106,6 @@ func newWebhook(
 	w.getAvailableFreightAliasFn = w.getAvailableFreightAlias
 	w.validateProjectFn = libWebhook.ValidateProject
 	w.listFreightFn = kubeClient.List
-	w.listStagesFn = kubeClient.List
 	w.getWarehouseFn = api.GetWarehouse
 	w.validateFreightArtifactsFn = validateFreightArtifacts
 	w.isRequestFromKargoControlplaneFn = libWebhook.IsRequestFromKargoControlplane(cfg.ControlplaneUserRegex)
@@ -338,33 +329,15 @@ func (w *webhook) ValidateUpdate(
 	return nil, nil
 }
 
+// ValidateDelete allows every deletion. Freight is kept in the database, so a
+// Freight resource is only one left by a release that kept Freight in
+// Kubernetes, waiting for the management controller to import and then
+// delete it. Whether its Freight is in use is the database's to say; refusing
+// the deletion would only stall the import.
 func (w *webhook) ValidateDelete(
-	ctx context.Context,
-	freight *kargoapi.Freight,
+	context.Context,
+	*kargoapi.Freight,
 ) (admission.Warnings, error) {
-	// Check if the given freight is used by any stages.
-	var list kargoapi.StageList
-	if err := w.listStagesFn(
-		ctx,
-		&list,
-		client.InNamespace(freight.GetNamespace()),
-		client.MatchingFields{
-			indexer.StagesByFreightField: freight.Name,
-		},
-	); err != nil {
-		return nil, fmt.Errorf("list stages: %w", err)
-	}
-	if len(list.Items) > 0 {
-		stages := make([]string, len(list.Items))
-		for i, stage := range list.Items {
-			stages[i] = fmt.Sprintf("%q", stage.Name)
-		}
-		err := fmt.Errorf(
-			"freight is in-use by stages (%s)",
-			strings.Join(stages, ", "),
-		)
-		return nil, apierrors.NewForbidden(freightGroupResource, freight.Name, err)
-	}
 	return nil, nil
 }
 

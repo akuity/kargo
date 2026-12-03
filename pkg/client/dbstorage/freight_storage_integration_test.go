@@ -168,8 +168,9 @@ func TestCreateFreightIntegration(t *testing.T) {
 		mustCreate(t, c, "happy-cat", "1.0")
 		freight := newFreight("happy-cat", "1.0")
 		freight.Namespace = otherProject
-		_, _, err := c.CreateFreight(ctx, freight)
-		require.True(t, apierrors.IsInvalid(err), err)
+		created, _, err := c.CreateFreight(ctx, freight)
+		require.NoError(t, err)
+		require.Equal(t, "happy-cat", created.Alias)
 	})
 
 	t.Run("alias generated", func(t *testing.T) {

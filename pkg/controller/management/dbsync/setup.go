@@ -12,12 +12,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/akuity/kargo/pkg/controller/management/dbsync/freight"
 	"github.com/akuity/kargo/pkg/controller/management/dbsync/internal/syncapi"
 	"github.com/akuity/kargo/pkg/controller/management/dbsync/projects"
 	"github.com/akuity/kargo/pkg/controller/management/dbsync/promotions"
 	"github.com/akuity/kargo/pkg/controller/management/dbsync/stages"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/namer"
 	"github.com/akuity/kargo/pkg/reconciler"
 	"github.com/akuity/kargo/pkg/reconciler/kube"
 	"github.com/akuity/kargo/pkg/reconciler/list"
@@ -41,6 +43,9 @@ func SetupWithManager(ctx context.Context, mgr manager.Manager, queries *databas
 		projects.NewSyncer(mgr.GetClient(), queries),
 		stages.NewSyncer(mgr.GetClient(), queries),
 		promotions.NewSyncer(mgr.GetClient(), queries),
+		// Not a mirror: imports, then deletes, the Freight resources left by
+		// releases that kept Freight in Kubernetes. See package freight.
+		freight.NewImporter(mgr.GetClient(), queries, namer.NewDefault()),
 	}
 	for _, syncer := range syncers {
 		if err := register(mgr, reader, syncer); err != nil {

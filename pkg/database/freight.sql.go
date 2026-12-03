@@ -322,6 +322,109 @@ func (q *Queries) GetFreightByAlias(ctx context.Context, arg GetFreightByAliasPa
 	return i, err
 }
 
+const importFreight = `-- name: ImportFreight :one
+
+WITH upserted AS (
+    INSERT INTO freight (
+        id,
+        project_name,
+        name,
+        alias,
+        origin_kind,
+        origin_name,
+        artifacts_data,
+        discovered_at,
+        created_at,
+        metadata
+    )
+    VALUES (
+        $1::uuid,
+        $2::text,
+        $3::text,
+        $4::text,
+        $5::text,
+        $6::text,
+        $7::text,
+        $8::timestamptz,
+        $9::timestamptz,
+        $10::jsonb
+    )
+    ON CONFLICT (project_name, name) WHERE deleted_at IS NULL DO UPDATE SET
+        discovered_at = LEAST(freight.discovered_at, EXCLUDED.discovered_at),
+        metadata = EXCLUDED.metadata || freight.metadata,
+        updated_at = GREATEST(clock_timestamp(), freight.updated_at + interval '1 microsecond')
+    RETURNING id, project_name
+), current_stages AS (
+    INSERT INTO freight_current_stages (freight_id, project_name, stage_name, since)
+    SELECT upserted.id, upserted.project_name, s.stage_name, s.since
+    FROM upserted, jsonb_to_recordset($11::jsonb)
+        AS s (stage_name text, since timestamptz)
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+), verified_stages AS (
+    INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at, longest_soak)
+    SELECT upserted.id, upserted.project_name, s.stage_name, s.verified_at, s.longest_soak
+    FROM upserted, jsonb_to_recordset($12::jsonb)
+        AS s (stage_name text, verified_at timestamptz, longest_soak interval)
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+), approved_stages AS (
+    INSERT INTO freight_approved_stages (freight_id, project_name, stage_name, approved_at)
+    SELECT upserted.id, upserted.project_name, s.stage_name, s.approved_at
+    FROM upserted, jsonb_to_recordset($13::jsonb)
+        AS s (stage_name text, approved_at timestamptz)
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+)
+SELECT id FROM upserted
+`
+
+type ImportFreightParams struct {
+	ID             uuid.UUID
+	ProjectName    string
+	Name           string
+	Alias          *string
+	OriginKind     string
+	OriginName     string
+	ArtifactsData  string
+	DiscoveredAt   time.Time
+	CreatedAt      time.Time
+	Metadata       []byte
+	CurrentStages  []byte
+	VerifiedStages []byte
+	ApprovedStages []byte
+}
+
+// ===
+// Importing Freight resources kept in Kubernetes before Freight moved to the
+// database. Remove once upgrading from a release that kept Freight in
+// Kubernetes is no longer supported.
+// ===
+// Writes a piece of Freight and its Stage records in one statement, so the
+// import is all or nothing. A new row takes the resource's UID, creation
+// time and alias. A live row of the same name, which a Warehouse may have
+// written before the import got to it, is kept and merged into: it keeps its
+// id and alias, takes the earlier discovery time, gains the metadata keys it
+// lacks, and gains the Stage records it lacks. Each kind of Stage record is
+// passed as a JSON array of objects with the columns' names.
+func (q *Queries) ImportFreight(ctx context.Context, arg ImportFreightParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, importFreight,
+		arg.ID,
+		arg.ProjectName,
+		arg.Name,
+		arg.Alias,
+		arg.OriginKind,
+		arg.OriginName,
+		arg.ArtifactsData,
+		arg.DiscoveredAt,
+		arg.CreatedAt,
+		arg.Metadata,
+		arg.CurrentStages,
+		arg.VerifiedStages,
+		arg.ApprovedStages,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const listFreightApprovedForStage = `-- name: ListFreightApprovedForStage :many
 SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.deleted_at, freight.metadata FROM freight
 JOIN freight_approved_stages ON freight_approved_stages.freight_id = freight.id

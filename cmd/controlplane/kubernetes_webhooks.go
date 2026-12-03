@@ -18,7 +18,6 @@ import (
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/event"
 	natsevent "github.com/akuity/kargo/pkg/event/nats"
-	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/os"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
@@ -171,16 +170,6 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	)
 	if err != nil {
 		return fmt.Errorf("new manager: %w", err)
-	}
-
-	// Index Stages by Freight
-	if err = mgr.GetFieldIndexer().IndexField(
-		ctx,
-		&kargoapi.Stage{},
-		indexer.StagesByFreightField,
-		indexer.StagesByFreight,
-	); err != nil {
-		return fmt.Errorf("index Stages by Freight: %w", err)
 	}
 
 	if err = clusterconfig.SetupWebhookWithManager(mgr); err != nil {
