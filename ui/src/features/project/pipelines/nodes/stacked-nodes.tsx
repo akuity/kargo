@@ -92,7 +92,8 @@ const StackLayer = () => (
 // node heads it, with its color and name, and its status and health as the
 // marks its node sets beside them, each saying more on hover. A mark its node
 // would state as a dash is left out, its place kept so that the marks line up
-// down the menu. A control flow Stage's node states neither.
+// down the menu. A control flow Stage's node states neither, and says it is
+// control flow instead, as the row does beside its name, greyed out.
 const StackStageItem = (props: { stage: Stage }) => {
   const accentColor = useStageAccentColor(props.stage);
   const controlFlow = isStageControlFlow(props.stage);
@@ -109,6 +110,15 @@ const StackStageItem = (props: { stage: Stage }) => {
         />
       )}
       <span className='truncate font-semibold'>{props.stage.metadata?.name}</span>
+      {controlFlow && (
+        // in capitals, as its node's own label is
+        <span
+          className='shrink-0 text-xs uppercase'
+          style={{ color: 'var(--kargo-color-text-tertiary)' }}
+        >
+          Control flow
+        </span>
+      )}
       {!controlFlow && (
         <span className='ml-auto flex shrink-0 items-center gap-1.5 pl-4 text-[11px]'>
           <span className='flex w-3 justify-center'>
