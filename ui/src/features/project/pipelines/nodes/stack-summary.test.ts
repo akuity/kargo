@@ -23,11 +23,18 @@ const withHealth = (name: string, status?: string) =>
   stage(name, status ? { health: { status } } : {});
 
 describe('summarizeStatus', () => {
-  test('counts the Stages by status, failed before ready', () => {
-    const stages = [ready('a', true), ready('b', false), ready('c', true), stage('d', {})];
+  test('counts the Stages by status, worst first', () => {
+    const stages = [
+      ready('a', true),
+      stage('b', { conditions: [{ type: 'Promoting', status: 'True' }] }),
+      ready('c', false),
+      ready('d', true),
+      stage('e', {})
+    ];
 
     expect(summarizeStatus(stages, () => false)).toEqual([
       { label: 'failed', count: 1, tone: 'error' },
+      { label: 'promoting', count: 1, tone: 'processing' },
       { label: 'ready', count: 2, tone: 'success' },
       { label: 'no status', count: 1, tone: 'muted' }
     ]);
@@ -56,17 +63,21 @@ describe('summarizeStatus', () => {
 });
 
 describe('summarizeHealth', () => {
-  test('counts the Stages by health, healthy first', () => {
+  test('counts the Stages by health, worst first', () => {
     const stages = [
-      withHealth('a', 'Unknown'),
-      withHealth('b', 'Healthy'),
+      withHealth('a', 'Healthy'),
+      withHealth('b', 'Progressing'),
       withHealth('c', 'Healthy'),
-      withHealth('d')
+      withHealth('d', 'Unknown'),
+      withHealth('e', 'Unhealthy'),
+      withHealth('f')
     ];
 
     expect(summarizeHealth(stages)).toEqual([
-      { label: 'healthy', count: 2, tone: 'success' },
+      { label: 'unhealthy', count: 1, tone: 'error' },
       { label: 'unknown', count: 1, tone: 'warning' },
+      { label: 'progressing', count: 1, tone: 'processing' },
+      { label: 'healthy', count: 2, tone: 'success' },
       { label: 'no health', count: 1, tone: 'muted' }
     ]);
   });

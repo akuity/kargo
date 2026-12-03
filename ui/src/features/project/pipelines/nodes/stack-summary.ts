@@ -13,8 +13,12 @@ import { isStageControlFlow } from './stage-meta-utils';
 // stated.
 export type SummaryPart = { label: string; count: number; tone: Tone };
 
-// countInOrder gives each key in order that any of keys is a part, counting
-// how many are.
+// The tones from worst to best, which the parts are stated in, so what wants a
+// look comes first, and is the last to be cut short when they do not fit.
+const toneOrder: Tone[] = ['error', 'warning', 'processing', 'success', 'muted'];
+
+// countInOrder gives each key that any of keys is a part, counting how many
+// are, worst first. Keys of the same tone keep their order.
 const countInOrder = <K extends string>(
   order: K[],
   keys: K[],
@@ -22,15 +26,15 @@ const countInOrder = <K extends string>(
 ): SummaryPart[] =>
   order
     .map((key) => ({ ...describe(key), count: keys.filter((k) => k === key).length }))
-    .filter((part) => part.count > 0);
+    .filter((part) => part.count > 0)
+    .sort((a, b) => toneOrder.indexOf(a.tone) - toneOrder.indexOf(b.tone));
 
 // stated is the Stages whose nodes state a status and health at all, which a
 // control flow Stage's does not.
 const stated = (stages: Stage[]) => stages.filter((stage) => !isStageControlFlow(stage));
 
-// summarizeStatus counts Stages by the status their nodes state, in the order
-// phaseTone lists the phases. A Stage stating none, which its node shows as a
-// dash, counts as "no status".
+// summarizeStatus counts Stages by the status their nodes state, worst first.
+// A Stage stating none, which its node shows as a dash, counts as "no status".
 export const summarizeStatus = (
   stages: Stage[],
   isControllerDead: (stage: Stage) => boolean
@@ -44,9 +48,9 @@ export const summarizeStatus = (
     })
   );
 
-// summarizeHealth counts Stages by the health their nodes state, in the order
-// HealthStatus lists them. A Stage reporting none, which its node shows as a
-// dash, counts as "no health".
+// summarizeHealth counts Stages by the health their nodes state, worst first.
+// A Stage reporting none, which its node shows as a dash, counts as "no
+// health".
 export const summarizeHealth = (stages: Stage[]): SummaryPart[] =>
   countInOrder(
     Object.values(HealthStatus),
