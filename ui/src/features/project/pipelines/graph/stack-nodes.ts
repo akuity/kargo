@@ -80,9 +80,7 @@ export const stackNodes = (
               stageByName[stageIndexer.getStageName(successor)],
               successor,
               successors.size,
-              [...successors]
-                .filter((s) => !stackedIndexer.is(s))
-                .map((s) => stageIndexer.getStageName(s))
+              stackedStageNames(graph, successors)
             ),
             ...stackSizer.size(),
             height: maxStageHeight
@@ -176,6 +174,19 @@ export const nodesOnlyIntoStacks = (edges: { source: string; target: string }[])
 
   return new Set([...intoStacks].filter((source) => !elsewhere.has(source)));
 };
+
+// stackedStageNames names the Stages a stack replaces. A stack among them, of
+// a Stage stacked before its parent was, goes with that parent, so the Stages
+// it had replaced are named here instead, or they would be counted nowhere.
+const stackedStageNames = (graph: graphlib.Graph, successors: Set<string>): string[] => [
+  ...new Set(
+    [...successors].flatMap((s) =>
+      stackedIndexer.is(s)
+        ? ((graph.node(s) as { stageNames?: string[] }).stageNames ?? [])
+        : [stageIndexer.getStageName(s)]
+    )
+  )
+];
 
 const getAllSuccessors = (afterNode: string, graph: graphlib.Graph) => {
   const successors = new Set<string>();

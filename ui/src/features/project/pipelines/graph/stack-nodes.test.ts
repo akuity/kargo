@@ -159,6 +159,8 @@ describe('stackNodes', () => {
     expect(graph.nodes().sort()).toEqual(['w2', 'w', 'w3', a, stackedIndexer.index(a)].sort());
     // w3 fed c's stack, so it feeds the stack that took c in
     expect(graph.predecessors(stackedIndexer.index(a))?.sort()).toEqual([a, 'w2', 'w3'].sort());
+    // d, stacked under c first, is named by a's stack, which took c's in
+    expect(graph.node(stackedIndexer.index(a))).toMatchObject({ stageNames: ['b', 'c', 'd'] });
   });
 
   test('replaces all downstream nodes with a single stack of the correct count', () => {
