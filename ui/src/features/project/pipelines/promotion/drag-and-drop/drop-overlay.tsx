@@ -1,10 +1,19 @@
 import { useDndContext } from '@dnd-kit/core';
+import { faBoltLightning } from '@fortawesome/free-solid-svg-icons';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import classNames from 'classnames';
 
 import { isStageControlFlow } from '@ui/features/project/pipelines/nodes/stage-meta-utils';
 import { Stage } from '@ui/gen/api/v2/models';
 
 import { isPromotionWindowClosed, promotionWindowReopensLabel } from '../promotion-window';
+
+import {
+  canPromoteInstantly,
+  dropToPromoteTitle,
+  instantPromoteKeyLabel,
+  useInstantPromoteHeld
+} from './instant-promote';
 
 type Props = {
   isOver: boolean;
@@ -31,10 +40,17 @@ const stateClassNames = {
   blocked: '[--drop-color:var(--kargo-color-bg-layout)] [--drop-tint:70%]'
 };
 
+const keyClassName = classNames(
+  'mx-0.5 rounded border border-solid px-1 font-sans text-[10px] font-medium leading-[13px]',
+  'border-[color:var(--kargo-color-border)] bg-[color:var(--kargo-color-bg-container)]',
+  'text-[color:var(--kargo-color-text-secondary)]'
+);
+
 // Covers the Stage's freight well -- not the whole card -- while Freight is
 // being dragged, so the header and status stay readable.
 export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
   const dndContext = useDndContext();
+  const instantHeld = useInstantPromoteHeld();
 
   const active = dndContext.active;
   const isDragging = Boolean(active);
@@ -54,7 +70,7 @@ export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
 
   const controlFlow = isStageControlFlow(stage);
 
-  let title = controlFlow ? 'Drop to promote downstream' : 'Drop to promote';
+  let title = dropToPromoteTitle(controlFlow, instantHeld);
   let detail: string | undefined;
 
   if (showBlocked) {
@@ -94,8 +110,17 @@ export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
           showReject && 'text-[color:var(--kargo-color-error)]'
         )}
       >
+        {showPromote && instantHeld && <FontAwesomeIcon icon={faBoltLightning} className='mr-1' />}
         {title}
       </span>
+      {showPromote && canPromoteInstantly(dndContext.activatorEvent) && (
+        // on every slot, so the choice can be made before reaching one
+        <span className='text-[11px] leading-[14px] text-[color:var(--kargo-color-text-tertiary)]'>
+          {instantHeld ? 'Release' : 'Hold'}{' '}
+          <kbd className={keyClassName}>{instantPromoteKeyLabel}</kbd>{' '}
+          {instantHeld ? 'to review first' : 'to promote instantly'}
+        </span>
+      )}
       {detail && (
         // Wraps rather than truncates: a Warehouse name's end is often what
         // tells it apart, and the overlay takes no pointer for a tooltip.

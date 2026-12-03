@@ -1,11 +1,29 @@
-import { Announcements, DndContext, defaultAnnouncements } from '@dnd-kit/core';
+import {
+  Announcements,
+  CollisionDetection,
+  DndContext,
+  defaultAnnouncements,
+  rectIntersection
+} from '@dnd-kit/core';
 import React, { useEffect, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
-import { useQueryFreightsRest } from '@ui/gen/api/v2/core/core';
+import {
+  usePromoteDownstream,
+  usePromoteToStage,
+  useQueryFreightsRest
+} from '@ui/gen/api/v2/core/core';
 
+import { useDictionaryContext } from '../../context/dictionary-context';
+import { isStageControlFlow } from '../../nodes/stage-meta-utils';
 import { useManualApprovalModal } from '../use-manual-approval-modal';
+
+import {
+  canPromoteInstantly,
+  InstantPromoteContext,
+  isInstantPromoteHeld
+} from './instant-promote';
 
 // The overlay shows why a Stage can't take the freight only on screen, so a
 // rejected drop says it to assistive technology too, in place of the error
@@ -29,12 +47,19 @@ const announcements: Announcements = {
 
 type Props = React.PropsWithChildren & {
   projectName: string;
+  // the freight timeline, which floats over the graph
+  timeline?: HTMLElement | null;
 };
 
-export const DndPromotionContext = ({ children, projectName }: Props) => {
+export const DndPromotionContext = ({ children, projectName, timeline }: Props) => {
   const navigate = useNavigate();
+  const dictionaryContext = useDictionaryContext();
   const [stage, setStage] = useState<string>();
   const [freight, setFreight] = useState<string>();
+  const [instant, setInstant] = useState(false);
+
+  const [dragging, setDragging] = useState(false);
+  const [instantHeld, setInstantHeld] = useState(false);
 
   const query = useQueryFreightsRest(
     projectName || '',
@@ -43,6 +68,45 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
   );
 
   const showManualApproveModal = useManualApprovalModal();
+
+  const promoteToStageMutation = usePromoteToStage();
+  const promoteDownstreamMutation = usePromoteDownstream();
+
+  // Pointer events carry Shift too, catching one pressed while the page had no
+  // focus.
+  useEffect(() => {
+    if (!dragging) {
+      return;
+    }
+
+    const track = (event: Event) => setInstantHeld(isInstantPromoteHeld(event));
+    const release = () => setInstantHeld(false);
+
+    window.addEventListener('keydown', track);
+    window.addEventListener('keyup', track);
+    window.addEventListener('pointermove', track);
+    window.addEventListener('blur', release);
+
+    return () => {
+      window.removeEventListener('keydown', track);
+      window.removeEventListener('keyup', track);
+      window.removeEventListener('pointermove', track);
+      window.removeEventListener('blur', release);
+    };
+  }, [dragging]);
+
+  // errors are shown by the query client, as for every mutation
+  const promoteInstantly = (stageName: string, freightName: string) => {
+    const targetStage = dictionaryContext?.stageByName?.[stageName];
+    const payload = { project: projectName, stage: stageName, data: { freight: freightName } };
+
+    if (targetStage && isStageControlFlow(targetStage)) {
+      promoteDownstreamMutation.mutate(payload);
+      return;
+    }
+
+    promoteToStageMutation.mutate(payload);
+  };
 
   useEffect(() => {
     // the query might be triggered from another place, so we need to watch stage and freight too
@@ -53,7 +117,12 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
         promotionEligibleFreight?.find((i) => i?.metadata?.name === freight)
       );
 
-      const navigateToPromotion = () =>
+      const promote = () => {
+        if (instant) {
+          promoteInstantly(stage, freight);
+          return;
+        }
+
         navigate(
           generatePath(paths.promote, {
             name: projectName,
@@ -61,39 +130,63 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
             stage: stage
           })
         );
+      };
+
+      // handled once: live Freight updates change this query's data, and would
+      // run it again while the approval dialog is open
+      setStage(undefined);
+      setFreight(undefined);
+      setInstant(false);
 
       if (promotionEligible) {
-        navigateToPromotion();
-        setStage(undefined);
-        setFreight(undefined);
+        promote();
       } else {
+        // Shift skips the review drawer, never the manual approval
         showManualApproveModal({
           freight,
           stage,
           projectName,
-          onClose: () => {
-            setStage(undefined);
-            setFreight(undefined);
-          },
-          onApprove: () => {
-            navigate(
-              generatePath(paths.promote, {
-                name: projectName,
-                freight: freight,
-                stage
-              })
-            );
-          }
+          onApprove: promote
         });
       }
     }
-  }, [query.data?.data, stage, freight]);
+  }, [query.data?.data, stage, freight, instant]);
+
+  // The timeline floats over the graph, so a Stage panned under it would still
+  // take a drop. Nothing does while the pointer is over the timeline.
+  const collisionDetection: CollisionDetection = (args) => {
+    const timelineBottom = timeline?.getBoundingClientRect().bottom ?? 0;
+
+    if (args.pointerCoordinates && args.pointerCoordinates.y < timelineBottom) {
+      return [];
+    }
+
+    return rectIntersection(args);
+  };
+
+  const endDrag = () => {
+    setDragging(false);
+    setInstantHeld(false);
+  };
 
   return (
     <DndContext
       autoScroll={false}
       accessibility={{ announcements }}
+      collisionDetection={collisionDetection}
+      onDragStart={({ activatorEvent }) => {
+        if (!canPromoteInstantly(activatorEvent)) {
+          return;
+        }
+
+        setDragging(true);
+        // Shift may be down before the drag starts
+        setInstantHeld(isInstantPromoteHeld(activatorEvent));
+      }}
+      onDragCancel={endDrag}
       onDragEnd={({ active, over }) => {
+        endDrag();
+
         // dropped outside of any stage -- nothing to do
         if (!over) {
           return;
@@ -117,10 +210,13 @@ export const DndPromotionContext = ({ children, projectName }: Props) => {
         if (requestedFreightNames.includes(originName)) {
           setStage(stageName);
           setFreight(active.id as string);
+          setInstant(instantHeld);
         }
       }}
     >
-      {children}
+      <InstantPromoteContext.Provider value={instantHeld}>
+        {children}
+      </InstantPromoteContext.Provider>
     </DndContext>
   );
 };
