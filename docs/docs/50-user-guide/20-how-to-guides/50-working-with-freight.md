@@ -301,6 +301,18 @@ kargo get freight \
 
    ![Kargo Freight Timeline](img/kargo-freight.png)
 
+:::info
+
+You can also drag a piece of `Freight` from the timeline, by the grip of dots in
+the bottom-right corner of its card, and drop it onto a `Stage`. Hold
+<kbd>Shift</kbd> as you drop it to promote right away, without the confirmation
+step. <Hlt>Instant promote from upstream</Hlt> in the `Stage` menu works the
+same way. Either way, you stay on the pipeline and can follow the `Promotion`
+from there. If the `Freight` isn't yet eligible for the `Stage`, you're still
+asked to approve it manually first.
+
+:::
+
 </TabItem>
 <TabItem value="cli" label="Using the CLI">
 

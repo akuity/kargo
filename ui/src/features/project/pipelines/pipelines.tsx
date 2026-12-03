@@ -256,7 +256,7 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
           }}
         >
           <ColorContext.Provider value={{ stageColorMap, warehouseColorMap }}>
-            <DndPromotionContext projectName={projectName || ''}>
+            <DndPromotionContext projectName={projectName || ''} timeline={timelineElement}>
               <div className='overflow-hidden h-full flex flex-col'>
                 {/* The freight timeline floats over the graph: this
                     zero-height slot keeps it out of the layout, so the graph

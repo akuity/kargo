@@ -341,6 +341,8 @@ export const FreightCard = (props: FreightCardProps) => {
                 )}
                 onClick={(e) => e.stopPropagation()}
                 onMouseEnter={(e) => e.stopPropagation()}
+                // no focus on press, or pressing Shift mid-drag rings the grip
+                onMouseDown={(e) => e.preventDefault()}
               >
                 <FontAwesomeIcon icon={faGrip} className='text-[11px]' />
               </div>
