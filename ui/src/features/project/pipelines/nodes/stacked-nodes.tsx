@@ -176,12 +176,19 @@ export const StackedNodeBody = (props: {
               // takes the chrome's tone, a step below the cards. Its rows run
               // edge to edge, square, so a hovered one is lit across the
               // whole menu rather than as a rounded chip inset in it.
+              //
+              // It scrolls past about fifteen rows. AntD lets a menu grow to
+              // nearly the window's height, which, opened from a stack low on
+              // the screen, runs past the window's bottom with no way to
+              // scroll to what is cut off.
               style: {
                 background: isDark ? darkChromeBg : 'var(--kargo-color-bg-container)',
                 border: '1px solid var(--kargo-color-border-secondary)',
                 borderRadius: 10,
                 paddingBlock: 8,
-                paddingInline: 0
+                paddingInline: 0,
+                maxHeight: 'min(480px, 60vh)',
+                overflowY: 'auto'
               },
               className: '[&_.ant-dropdown-menu-item]:!rounded-none',
               items: (props.stages || []).map((stage) => ({
@@ -191,11 +198,12 @@ export const StackedNodeBody = (props: {
               onClick: ({ key }) => props.onShowStage?.(key)
             }}
           >
-            {/* the heading names the Stages, so it opens the list of them */}
+            {/* the heading names the Stages, so it opens the list of them. It
+                reads as the heading it is, with no fill on hover or press. */}
             <Button
               type='text'
               size='small'
-              className='-ml-[7px] font-semibold'
+              className='-ml-[7px] font-semibold hover:!bg-transparent active:!bg-transparent'
               title='Show a Stage'
               // as the button's own icon, which AntD centers on the text. A
               // block, so that Font Awesome's nudge down onto a line of text,
