@@ -279,13 +279,6 @@ export const Graph = (props: GraphProps) => {
   const fadingWarehouseName = useFadingWarehouse(hoveredWarehouseName, EDGE_FADE_MS);
   const { warehouseColorMap } = useContext(ColorContext);
 
-  const distinctEdgeWarehouses = useMemo(
-    () =>
-      new Set(graph.edges.map((e) => e.data?.warehouseName as string | undefined).filter(Boolean))
-        .size,
-    [graph.edges]
-  );
-
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
 
   // Step edges into a Stage that takes freight from more than one Warehouse
@@ -338,7 +331,10 @@ export const Graph = (props: GraphProps) => {
   }, [typedEdges, stateByWarehouse, discoveringWarehouses]);
 
   const edges = useMemo(() => {
-    if ((!hoveredWarehouseName && !fadingWarehouseName) || distinctEdgeWarehouses < 2) {
+    // A project with a single Warehouse has nothing to pick out, and no
+    // Warehouse colors either. One with more is highlighted even when the
+    // Warehouse filter leaves a single one drawn.
+    if ((!hoveredWarehouseName && !fadingWarehouseName) || props.warehouses.length < 2) {
       return discoveryEdges;
     }
 
@@ -371,7 +367,7 @@ export const Graph = (props: GraphProps) => {
     discoveryEdges,
     hoveredWarehouseName,
     fadingWarehouseName,
-    distinctEdgeWarehouses,
+    props.warehouses.length,
     warehouseColorMap
   ]);
 
