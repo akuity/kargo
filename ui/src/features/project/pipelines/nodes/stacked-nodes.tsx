@@ -3,6 +3,7 @@ import { Button, Card, Typography } from 'antd';
 import classNames from 'classnames';
 
 import { useGraphContext } from '../context/graph-context';
+import { stackSizer } from '../graph/node-sizer';
 
 import styles from './node-size-source-of-truth.module.less';
 
@@ -33,13 +34,20 @@ export const StackedNodes = (props: {
 }) => {
   const graphContext = useGraphContext();
 
+  // The node is placed as though it were this tall, so the card is centered
+  // in that height, as the other nodes are in theirs. Otherwise its handle
+  // sits above the middle the edges into it are laid out to meet.
+  const height = stackSizer.size().height;
+
   return (
     <>
       <Handle position={Position.Left} type='target' style={{ top: '50%' }} />
-      <StackedNodeBody
-        count={props.data?.value}
-        onClick={() => graphContext?.onUnstack(props.data.parentNodeId)}
-      />
+      <div className='flex items-center' style={{ height }}>
+        <StackedNodeBody
+          count={props.data?.value}
+          onClick={() => graphContext?.onUnstack(props.data.parentNodeId)}
+        />
+      </div>
     </>
   );
 };
