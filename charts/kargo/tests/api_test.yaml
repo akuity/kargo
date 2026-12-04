@@ -8,6 +8,67 @@ templates:
   - templates/api/configmap.yaml
   - templates/api/secret.yaml
 tests:
+  - it: mounts the chart's cert Secret by default
+    template: templates/api/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-api-cert
+              items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+
+  - it: mounts an existing cert Secret when one is named
+    template: templates/api/deployment.yaml
+    set:
+      api.tls.existingSecret: my-api-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: my-api-cert
+              items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+
+  - it: mounts the CA from the chart's Dex cert Secret by default
+    template: templates/api/deployment.yaml
+    set:
+      api.oidc.enabled: true
+      api.oidc.dex.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-dex-server-cert
+              items:
+              - key: ca.crt
+                path: idp-ca.crt
+
+  - it: mounts the CA from an existing Dex cert Secret when one is named
+    template: templates/api/deployment.yaml
+    set:
+      api.oidc.enabled: true
+      api.oidc.dex.enabled: true
+      api.oidc.dex.tls.existingSecret: my-dex-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: my-dex-cert
+              items:
+              - key: ca.crt
+                path: idp-ca.crt
+
   - it: renders the API Deployment by default
     template: templates/api/deployment.yaml
     asserts:
@@ -365,6 +426,23 @@ tests:
           path: spec.rules[0].host
           value: localhost
 
+  - it: uses the chart's cert Secret by default
+    set:
+      api.ingress.enabled: true
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: kargo-api-ingress-cert
+
+  - it: uses an existing cert Secret when one is named
+    set:
+      api.ingress.enabled: true
+      api.ingress.tls.existingSecret: my-ingress-cert
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: my-ingress-cert
+
   - it: routes /webhooks to the external webhooks server when it has no own ingress
     set:
       api.ingress.enabled: true
@@ -441,9 +519,15 @@ tests:
           - localhost
           - kargo-api.NAMESPACE.svc
 
-  - it: is not rendered for a certificate the chart does not generate
+  - it: writes to the chart's own Secret
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-api-cert
+
+  - it: is not rendered when the API server uses an existing Secret
     set:
-      api.tls.selfSignedCert: false
+      api.tls.existingSecret: my-api-cert
     asserts:
       - hasDocuments:
           count: 0

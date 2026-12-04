@@ -127,30 +127,27 @@ server can be disabled at installation time by setting
 
 __There is no good reason not to secure inbound requests to the API server with
 TLS.__ Failing to do so is a significant security risk, thus TLS is enabled by
-default. The default configuration, however, makes use of a self-signed
-certificate, which will not be trusted by users' browsers.
+default. The default configuration, however, uses a certificate issued by a CA
+that cert-manager creates for the chart, which users' browsers will not trust.
 
 Assuming you've _not_ opted into using `Ingress` (disabled by default), __you
-should provide your own certificate.__ This can be done by setting
-`api.tls.selfSignedCert` to `false` and creating a `Secret` resource named
-`kargo-api-cert` in the same namespace in which Kargo is installed. The `Secret`
-must be formatted in the conventional manner for a certificate described
+should use a certificate that users' browsers trust.__ Either have cert-manager
+issue it from an issuer of your choosing by setting
+`api.tls.certManager.issuerRef`, or create a `Secret` resource containing it in
+the same namespace in which Kargo is installed and set `api.tls.existingSecret`
+to that `Secret`'s name. Such a `Secret` must be formatted in the conventional
+manner for a certificate described
 [here](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets).
-
-:::info
-
-We strongly recommend using [cert-manager](https://cert-manager.io/) to manage
-`Secret` resources containing TLS certificates.
-
-:::
+Refer to
+[API TLS](../20-advanced-installation/30-common-configurations.md#api-tls) for
+what this certificate must satisfy.
 
 If you _have_ opted into using `Ingress` (`api.ingress.enabled` set to `true`),
-it will default to using TLS with a self-signed certificate. To __provide
-your own certificate__, you should set `api.ingress.tls.selfSignedCert` to
-`false` and create a `Secret` resource named `kargo-api-ingress-cert` in the
-same namespace in which Kargo is installed. Once again, such a `Secret` must be
-formatted in the conventional manner for a certificate described
-[here](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets).
+it will also default to using a certificate issued by the chart's own CA. To
+__use a certificate that users' browsers trust__, set
+`api.ingress.tls.certManager.issuerRef` or `api.ingress.tls.existingSecret` in
+the same manner. Unlike the API server's own certificate, this one may come
+from a public certificate authority, such as Let's Encrypt.
 
 :::info
 

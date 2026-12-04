@@ -1,4 +1,5 @@
-{{- if and .Values.workloads.install .Values.api.enabled .Values.api.tls.enabled .Values.api.tls.selfSignedCert }}
+{{- if and .Values.workloads.install .Values.api.enabled .Values.api.tls.enabled (not .Values.api.tls.existingSecret) }}
+{{- include "kargo.tls.validateNoLegacyValues" . }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -14,8 +15,6 @@ spec:
   # The controller reaches the API server through its Service.
   - kargo-api.{{ .Release.Namespace }}.svc
   issuerRef:
-    group: cert-manager.io
-    kind: Issuer
-    name: kargo-ca-issuer
-  secretName: {{ .Values.api.tls.secretName }}
+    {{- include "kargo.tls.issuerRef" .Values.api.tls.certManager.issuerRef | nindent 4 }}
+  secretName: kargo-api-cert
 {{- end }}

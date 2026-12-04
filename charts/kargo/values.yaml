@@ -584,11 +584,16 @@ api:
           # successThreshold: 1
           # failureThreshold: 3
 
+      # There is no provision for running Dex without TLS.
       tls:
-        ## @param api.oidc.dex.tls.selfSignedCert Whether to generate a self-signed certificate for use with Dex. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `api.oidc.dex.tls.secretName` **must** be provided in the same namespace as Kargo. There is no provision for running Dex without TLS.
-        selfSignedCert: true
-        ## @param api.oidc.dex.tls.secretName Name of the cert `Secret` for use with Dex. When `api.oidc.dex.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `api.oidc.dex.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. There is no provision for running Dex without TLS.
-        secretName: kargo-dex-server-cert
+        ## @param api.oidc.dex.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for Dex to use, e.g. one written by a cert-manager `Certificate` you manage yourself. Besides `tls.crt` and `tls.key`, it **must** hold the issuing CA's cert under `ca.crt`, which the API server uses to verify Dex. If set, the chart creates no `Certificate` and `api.oidc.dex.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+        existingSecret: ""
+        certManager:
+          ## @param api.oidc.dex.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The issuer **must** put its CA's cert in the Secret under `ca.crt`, which the API server uses to verify Dex. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+          issuerRef: {}
+            # name: example-issuer
+            # kind: ClusterIssuer
+            # group: cert-manager.io
 
   argocd:
     ## @param api.argocd.urls Mapping of Argo CD shards names to URLs to support deep links to Argo CD URLs. If sharding is not used, map the empty string to the single Argo CD URL.
@@ -727,10 +732,14 @@ api:
   tls:
     ## @param api.tls.enabled Whether to enable TLS directly on the API server. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`.
     enabled: true
-    ## @param api.tls.selfSignedCert Whether to generate a self-signed certificate for use by the API server. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `api.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.tls.enabled` is `false`.
-    selfSignedCert: true
-    ## @param api.tls.secretName Name of the cert `Secret` to use for the API server. When `api.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `api.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.tls.enabled` is `false`.
-    secretName: kargo-api-cert
+    ## @param api.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `api.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+    existingSecret: ""
+    certManager:
+      ## @param api.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+      issuerRef: {}
+        # name: example-issuer
+        # kind: ClusterIssuer
+        # group: cert-manager.io
     ## @param api.tls.terminatedUpstream Whether TLS is terminated upstream, i.e. a load balancer, reverse-proxy, or an `Ingress` controller using a single wildcard cert is terminating it. Setting this to `true` forces all API server URLs to use HTTPS even if the `Ingress` (if applicable) or API server itself are listening for plain HTTP requests.
     terminatedUpstream: false
 
@@ -745,10 +754,14 @@ api:
     tls:
       ## @param api.ingress.tls.enabled Whether to associate a certificate with the Ingress resource.
       enabled: true
-      ## @param api.ingress.tls.selfSignedCert Whether to generate a self-signed certificate for use with the API server's `Ingress` resource. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `api.ingress.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.ingress.tls.enabled` is `false`.
-      selfSignedCert: true
-      ## @param api.ingress.tls.secretName Name of the cert `Secret` for use with the API server's `Ingress` resource. When `api.ingress.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `api.ingress.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.ingress.tls.enabled` is `false`.
-      secretName: kargo-api-ingress-cert
+      ## @param api.ingress.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server's `Ingress` resource to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `api.ingress.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Ignored if `api.ingress.tls.enabled` is `false`.
+      existingSecret: ""
+      certManager:
+        ## @param api.ingress.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+        issuerRef: {}
+          # name: example-issuer
+          # kind: ClusterIssuer
+          # group: cert-manager.io
     ## @param api.ingress.pathType You may want to use `Prefix` for some controllers (like AWS LoadBalancer Ingress controller), which don't support `/` as wildcard path when pathType is set to `ImplementationSpecific`
     pathType: ImplementationSpecific
 
@@ -941,7 +954,7 @@ controller:
   ## in the control plane's database and the controller, which may run far from
   ## it, reads them through the API server.
   apiServer:
-    ## @param controller.apiServer.address The URL at which the controller reaches the API server, e.g. `https://kargo.example.com`. When empty and `api.enabled` is `true`, the API server's in-cluster `Service` is used, and a chart-generated API server certificate is trusted automatically. Set this for a controller installed apart from the API server, such as a shard in another cluster; a certificate the controller does not already trust can be added through `controller.cabundle`. Without an API server the controller cannot promote to Targets. The controller acts as the ServiceAccount of the control plane that its control plane credential resolves to, requesting short-lived tokens for it; a controller installed apart from the control plane must therefore be given a credential for a ServiceAccount there, bound to the `kargo-controller` ClusterRole and allowed to `create` its own `token` subresource.
+    ## @param controller.apiServer.address The URL at which the controller reaches the API server, e.g. `https://kargo.example.com`. When empty and `api.enabled` is `true`, the API server's in-cluster `Service` is used, and the controller trusts the API server's certificate automatically if the chart's own CA issued it. Set this for a controller installed apart from the API server, such as a shard in another cluster; a certificate the controller does not already trust can be added through `controller.cabundle`. Without an API server the controller cannot fully function. The controller acts as the ServiceAccount of the control plane that its control plane credential resolves to, requesting short-lived tokens for it; a controller installed apart from the control plane must therefore be given a credential for a ServiceAccount there, bound to the `kargo-controller` ClusterRole and allowed to `create` its own `token` subresource.
     address: ""
 
   cabundle:
@@ -1231,10 +1244,14 @@ externalWebhooksServer:
   tls:
     ## @param externalWebhooksServer.tls.enabled Whether to enable TLS directly on the external webhook server. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`.
     enabled: true
-    ## @param externalWebhooksServer.tls.selfSignedCert Whether to generate a self-signed certificate for use by the external webhooks server. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `externalWebhooksServer.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.tls.enabled` is `false`.
-    selfSignedCert: true
-    ## @param externalWebhooksServer.tls.secretName Name of the cert `Secret` to use for the external webhooks server. When `externalWebhooksServer.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `externalWebhooksServer.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.tls.enabled` is `false`.
-    secretName: kargo-external-webhooks-server-cert
+    ## @param externalWebhooksServer.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the external webhooks server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `externalWebhooksServer.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+    existingSecret: ""
+    certManager:
+      ## @param externalWebhooksServer.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+      issuerRef: {}
+        # name: example-issuer
+        # kind: ClusterIssuer
+        # group: cert-manager.io
     ## @param externalWebhooksServer.tls.terminatedUpstream Whether TLS is terminated upstream, i.e. a load balancer, reverse-proxy, or an `Ingress` controller using a single wildcard cert is terminating it. Setting this to `true` forces all external webhook server URLs to use HTTPS even if the `Ingress` (if applicable) or external webhook server itself are listening for plain HTTP requests.
     terminatedUpstream: false
 
@@ -1249,10 +1266,14 @@ externalWebhooksServer:
     tls:
       ## @param externalWebhooksServer.ingress.tls.enabled Whether to associate a certificate with the Ingress resource.
       enabled: true
-      ## @param externalWebhooksServer.ingress.tls.selfSignedCert Whether to generate a self-signed certificate for use with the external webhook server's `Ingress` resource. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `externalWebhooksServer.ingress.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.ingress.tls.enabled` is `false`.
-      selfSignedCert: true
-      ## @param externalWebhooksServer.ingress.tls.secretName Name of the cert `Secret` for the external webhooks server's `Ingress` resource. When `externalWebhooksServer.ingress.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `externalWebhooksServer.ingress.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.ingress.tls.enabled` is `false`.
-      secretName: kargo-external-webhooks-server-ingress-cert
+      ## @param externalWebhooksServer.ingress.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the external webhooks server's `Ingress` resource to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `externalWebhooksServer.ingress.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Ignored if `externalWebhooksServer.ingress.tls.enabled` is `false`.
+      existingSecret: ""
+      certManager:
+        ## @param externalWebhooksServer.ingress.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+        issuerRef: {}
+          # name: example-issuer
+          # kind: ClusterIssuer
+          # group: cert-manager.io
     ## @param externalWebhooksServer.ingress.pathType You may want to use `Prefix` for some controllers (like AWS LoadBalancer Ingress controller), which don't support `/` as wildcard path when pathType is set to `ImplementationSpecific`
     pathType: ImplementationSpecific
 
@@ -1574,12 +1595,19 @@ webhooksServer:
     ## @param webhooksServer.podDisruptionBudget.maxUnavailable Maximum number/percentage of pods that can be unavailable during disruption. Cannot be used with minAvailable.
     maxUnavailable: ""
 
+  # There is no provision for running the (internal) webhooks server without
+  # TLS because the Kubernetes API server will not communicate with non-TLS
+  # endpoints.
   tls:
-    ## @param webhooksServer.tls.selfSignedCert Whether to generate a self-signed certificate for the (internal) webhooks server. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `webhooksServer.tls.secretName` **must** be provided in the same namespace as Kargo. If that cert is not already trusted by the Kubernetes API server, you must specify a value for `webhooksServer.tls.caBundle`. This is why it is strongly recommended to leave this setting as `true`. There is no provision for running the webhooks server without TLS because the Kubernetes API server will not communicate with non-TLS endpoints.
-    selfSignedCert: true
-    ## @param webhooksServer.tls.secretName Name of the cert `Secret` for use with the (internal) webhooks server. When `webhooksServer.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `webhooksServer.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. There is no provision for running the webhooks server without TLS because the Kubernetes API server will not communicate with non TLS-endpoints.
-    secretName: kargo-webhooks-server-cert
-    ## @param webhooksServer.tls.caBundle PEM-encoded TLS certificates for certificate authorities to trust when `webhooksServer.tls.selfSignedCert` is `false`. If the cert has been signed by an authority already trusted by the Kubernetes API server, this setting can be ignored.
+    ## @param webhooksServer.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the (internal) webhooks server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `webhooksServer.tls.certManager` is ignored, and if the Kubernetes API server does not already trust that cert, you must also set `webhooksServer.tls.caBundle`. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Leaving this empty is strongly recommended.
+    existingSecret: ""
+    certManager:
+      ## @param webhooksServer.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+      issuerRef: {}
+        # name: example-issuer
+        # kind: ClusterIssuer
+        # group: cert-manager.io
+    ## @param webhooksServer.tls.caBundle PEM-encoded certificates for certificate authorities the Kubernetes API server should trust when `webhooksServer.tls.existingSecret` is set. Unnecessary if the cert was signed by an authority the Kubernetes API server already trusts. Ignored if `webhooksServer.tls.existingSecret` is empty.
     caBundle: ""
     # caBundle: |
     #   -----BEGIN CERTIFICATE-----

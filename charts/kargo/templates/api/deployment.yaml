@@ -182,7 +182,7 @@ spec:
           {{- end }}
           {{- if .Values.api.tls.enabled }}
           - secret:
-              name: {{ .Values.api.tls.secretName }}
+              name: {{ .Values.api.tls.existingSecret | default "kargo-api-cert" }}
               items:
               - key: tls.crt
                 path: tls.crt
@@ -191,7 +191,7 @@ spec:
           {{- end }}
           {{- if and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled }}
           - secret:
-              name: {{ .Values.api.oidc.dex.tls.secretName }}
+              name: {{ .Values.api.oidc.dex.tls.existingSecret | default "kargo-dex-server-cert" }}
               items:
               - key: ca.crt
                 path: idp-ca.crt

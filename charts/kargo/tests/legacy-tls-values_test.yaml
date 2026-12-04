@@ -1,0 +1,84 @@
+suite: _helpers.tpl/kargo.tls.validateNoLegacyValues
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/api/cert.yaml
+tests:
+  - it: does not fail by default
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: fails when api.tls.selfSignedCert is set
+    set:
+      api.tls.selfSignedCert: false
+    asserts:
+      - failedTemplate:
+          errorPattern: api\.tls\.selfSignedCert and api\.tls\.secretName are no longer supported
+
+  - it: fails when api.tls.secretName is set
+    set:
+      api.tls.secretName: my-api-cert
+    asserts:
+      - failedTemplate:
+          errorPattern: api\.tls\.selfSignedCert and api\.tls\.secretName are no longer supported
+
+  - it: fails when api.ingress.tls holds a legacy setting
+    set:
+      api.ingress.tls.selfSignedCert: true
+    asserts:
+      - failedTemplate:
+          errorPattern: api\.ingress\.tls\.selfSignedCert and api\.ingress\.tls\.secretName are no longer supported
+
+  - it: fails when api.oidc.dex.tls holds a legacy setting
+    set:
+      api.oidc.dex.tls.secretName: my-dex-cert
+    asserts:
+      - failedTemplate:
+          errorPattern: api\.oidc\.dex\.tls\.selfSignedCert and api\.oidc\.dex\.tls\.secretName are no longer supported
+
+  - it: fails when externalWebhooksServer.tls holds a legacy setting
+    set:
+      externalWebhooksServer.tls.selfSignedCert: false
+    asserts:
+      - failedTemplate:
+          errorPattern: externalWebhooksServer\.tls\.selfSignedCert and externalWebhooksServer\.tls\.secretName are no longer supported
+
+  - it: fails when externalWebhooksServer.ingress.tls holds a legacy setting
+    set:
+      externalWebhooksServer.ingress.tls.secretName: my-ingress-cert
+    asserts:
+      - failedTemplate:
+          errorPattern: externalWebhooksServer\.ingress\.tls\.selfSignedCert and externalWebhooksServer\.ingress\.tls\.secretName are no longer supported
+
+  - it: fails when webhooksServer.tls holds a legacy setting
+    set:
+      webhooksServer.tls.selfSignedCert: false
+    asserts:
+      - failedTemplate:
+          errorPattern: '^webhooksServer\.tls\.selfSignedCert and webhooksServer\.tls\.secretName are no longer supported'
+
+  - it: does not fail when misconfigured but workloads are not installed
+    set:
+      api.tls.selfSignedCert: false
+      workloads.install: false
+    asserts:
+      - notFailedTemplate: {}
+
+---
+suite: _helpers.tpl/kargo.tls.validateNoLegacyValues (webhook configurations)
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/kubernetes-webhooks-server/webhooks.yaml
+tests:
+  - it: does not fail by default
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: fails when workloads are not installed but webhooksServer.tls holds a legacy setting
+    set:
+      workloads.install: false
+      webhooksServer.tls.selfSignedCert: false
+    asserts:
+      - failedTemplate:
+          errorPattern: '^webhooksServer\.tls\.selfSignedCert and webhooksServer\.tls\.secretName are no longer supported'

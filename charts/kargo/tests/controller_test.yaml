@@ -33,7 +33,7 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: mounts the chart-generated API server CA
+  - it: mounts the API server's CA when the chart's CA issued its cert
     template: templates/controller/deployment.yaml
     asserts:
       - contains:
@@ -185,9 +185,19 @@ tests:
       - notExists:
           path: data.API_SERVER_CA_CERT_PATH
 
-  - it: does not supply a CA for a certificate the chart did not generate
+  - it: does not supply a CA when the API server uses an existing Secret
     set:
-      api.tls.selfSignedCert: false
+      api.tls.existingSecret: my-api-cert
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo-api.NAMESPACE.svc
+      - notExists:
+          path: data.API_SERVER_CA_CERT_PATH
+
+  - it: does not supply a CA when the API server's cert comes from another issuer
+    set:
+      api.tls.certManager.issuerRef.name: my-issuer
     asserts:
       - equal:
           path: data.API_SERVER_ADDRESS
