@@ -49,6 +49,16 @@ local_resource(
   labels = ['native-processes'],
   trigger_mode = TRIGGER_MODE_AUTO
 )
+
+# Every workload that runs the Kargo image must wait for all of the binaries
+# that are compiled natively and copied into that image. Otherwise, whichever
+# workload builds the image first can do so before a binary exists.
+kargo_image_deps = [
+  'back-end-compile',
+  'credential-helper-compile',
+  'helm-wrapper-compile'
+]
+
 docker_build(
   'ghcr.io/akuity/kargo',
   '.',
@@ -151,7 +161,7 @@ k8s_resource(
     'kargo-api-rollouts:clusterrole',
     'kargo-api-rollouts:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile','dex-server']
+  resource_deps = kargo_image_deps + ['dex-server']
 )
 
 k8s_resource(
@@ -169,7 +179,7 @@ k8s_resource(
     'kargo-controller-rollouts:clusterrole',
     'kargo-controller-rollouts:clusterrolebinding',
   ],
-  resource_deps=['back-end-compile', 'credential-helper-compile', 'helm-wrapper-compile', ]
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -197,6 +207,7 @@ k8s_resource(
     'kargo-external-webhooks-server:configmap',
     'kargo-external-webhooks-server:serviceaccount'
   ],
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -209,7 +220,7 @@ k8s_resource(
     'kargo-garbage-collector:configmap',
     'kargo-garbage-collector:serviceaccount'
   ],
-  resource_deps=['back-end-compile']
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -222,7 +233,7 @@ k8s_resource(
     'kargo-management-controller:configmap',
     'kargo-management-controller:serviceaccount'
   ],
-  resource_deps=['back-end-compile']
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -252,7 +263,7 @@ k8s_resource(
     'kargo-webhooks-server-ns-controller:clusterrole',
     'kargo-webhooks-server-ns-controller:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile', 'ensure-cert-manager']
+  resource_deps = kargo_image_deps + ['ensure-cert-manager']
 )
 
 k8s_resource(
