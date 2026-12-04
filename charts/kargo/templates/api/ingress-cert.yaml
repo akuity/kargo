@@ -14,6 +14,6 @@ spec:
   issuerRef:
     group: cert-manager.io
     kind: Issuer
-    name: kargo-selfsigned-cert-issuer
+    name: kargo-ca-issuer
   secretName: {{ .Values.api.ingress.tls.secretName }}
 {{- end }}

@@ -54,3 +54,136 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+---
+suite: common/cert-issuer.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/common/cert-issuer.yaml
+tests:
+  - it: is not rendered when the chart generates no certs
+    set:
+      api.tls.selfSignedCert: false
+      externalWebhooksServer.tls.selfSignedCert: false
+      webhooksServer.tls.selfSignedCert: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a long-lived CA and an Issuer for it
+    asserts:
+      - hasDocuments:
+          count: 3
+      - documentSelector:
+          path: metadata.name
+          value: kargo-selfsigned-cert-issuer
+        isKind:
+          of: Issuer
+      - documentSelector:
+          path: metadata.name
+          value: kargo-selfsigned-cert-issuer
+        isNotNull:
+          path: spec.selfSigned
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca
+        isKind:
+          of: Certificate
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca
+        equal:
+          path: spec.isCA
+          value: true
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca
+        equal:
+          path: spec.duration
+          value: 87600h
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca
+        equal:
+          path: spec.secretName
+          value: kargo-ca
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca
+        equal:
+          path: spec.issuerRef.name
+          value: kargo-selfsigned-cert-issuer
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca-issuer
+        isKind:
+          of: Issuer
+      - documentSelector:
+          path: metadata.name
+          value: kargo-ca-issuer
+        equal:
+          path: spec.ca.secretName
+          value: kargo-ca
+
+---
+# Issuing every chart-generated cert from one long-lived CA keeps each cert's
+# ca.crt the same across renewals, so anything that trusts it keeps trusting it.
+suite: chart-generated certs
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/api/cert.yaml
+  - templates/api/ingress-cert.yaml
+  - templates/dex-server/cert.yaml
+  - templates/external-webhooks-server/cert.yaml
+  - templates/external-webhooks-server/ingress-cert.yaml
+  - templates/kubernetes-webhooks-server/cert.yaml
+set:
+  api.ingress.enabled: true
+  api.oidc.enabled: true
+  api.oidc.dex.enabled: true
+  externalWebhooksServer.enabled: true
+  externalWebhooksServer.ingress.enabled: true
+tests:
+  - it: issues the API server cert from the CA Issuer
+    template: templates/api/cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca-issuer
+
+  - it: issues the API server Ingress cert from the CA Issuer
+    template: templates/api/ingress-cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca-issuer
+
+  - it: issues the Dex cert from the CA Issuer
+    template: templates/dex-server/cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca-issuer
+
+  - it: issues the external webhooks server cert from the CA Issuer
+    template: templates/external-webhooks-server/cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca-issuer
+
+  - it: issues the external webhooks server Ingress cert from the CA Issuer
+    template: templates/external-webhooks-server/ingress-cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca-issuer
+
+  - it: issues the Kubernetes webhooks server cert from the CA Issuer
+    template: templates/kubernetes-webhooks-server/cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca-issuer

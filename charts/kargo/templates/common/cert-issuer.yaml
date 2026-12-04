@@ -7,4 +7,34 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   selfSigned: {}
+---
+{{- /*
+Every cert the chart generates is issued from this long-lived CA rather than
+being self-signed. That keeps each cert's ca.crt the same across renewals, so
+anything that trusts it (e.g. the Kargo API server trusting Dex, or the
+Kubernetes API server trusting the webhooks server) keeps trusting it.
+*/}}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kargo-ca
+  namespace: {{ .Release.Namespace }}
+spec:
+  isCA: true
+  commonName: kargo-ca
+  duration: 87600h
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: kargo-selfsigned-cert-issuer
+  secretName: kargo-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: kargo-ca-issuer
+  namespace: {{ .Release.Namespace }}
+spec:
+  ca:
+    secretName: kargo-ca
 {{- end }}

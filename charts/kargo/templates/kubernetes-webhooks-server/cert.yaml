@@ -10,6 +10,6 @@ spec:
   issuerRef:
     group: cert-manager.io
     kind: Issuer
-    name: kargo-selfsigned-cert-issuer
+    name: kargo-ca-issuer
   secretName: {{ .Values.webhooksServer.tls.secretName }}
 {{- end }}
