@@ -1640,57 +1640,6 @@ func Test_webhook_Default(t *testing.T) {
 			},
 		},
 		{
-			name: "names a Promotion after the Target it promotes to",
-			webhook: &webhook{
-				admissionRequestFromContextFn: admission.RequestFromContext,
-				getStageFn: func(
-					context.Context,
-					client.Client,
-					types.NamespacedName,
-				) (*kargoapi.Stage, error) {
-					return &kargoapi.Stage{
-						ObjectMeta: metav1.ObjectMeta{
-							Name:      "fake-stage",
-							Namespace: "fake-project",
-						},
-						Spec: kargoapi.StageSpec{
-							PromotionTemplate: &kargoapi.PromotionTemplate{
-								Spec: kargoapi.PromotionTemplateSpec{
-									Steps: []kargoapi.PromotionStep{{Uses: "fake-step"}},
-								},
-							},
-						},
-					}, nil
-				},
-				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
-					return true
-				},
-			},
-			req: admission.Request{
-				AdmissionRequest: admissionv1.AdmissionRequest{
-					Operation: admissionv1.Create,
-				},
-			},
-			promotion: &kargoapi.Promotion{
-				ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project"},
-				Spec: kargoapi.PromotionSpec{
-					Stage:   "fake-stage",
-					Freight: "abc1234567890",
-					Target:  "us-east",
-				},
-			},
-			assertions: func(t *testing.T, promo *kargoapi.Promotion, err error) {
-				require.NoError(t, err)
-				// Without the Target segment, every Promotion of one piece of
-				// Freight would differ only by its ULID.
-				require.Regexp(
-					t,
-					`^fake-stage\.us-east\.[0-9a-z]{26}\.abc1234$`,
-					promo.Name,
-				)
-			},
-		},
-		{
 			name: "a Promotion with no Target keeps the classic name",
 			webhook: &webhook{
 				admissionRequestFromContextFn: admission.RequestFromContext,
@@ -1736,67 +1685,6 @@ func Test_webhook_Default(t *testing.T) {
 					`^fake-stage\.[0-9a-z]{26}\.abc1234$`,
 					promo.Name,
 				)
-			},
-		},
-		{
-			name: "preserves a PromotionRequest's controller reference",
-			webhook: &webhook{
-				admissionRequestFromContextFn: admission.RequestFromContext,
-				getStageFn: func(
-					context.Context,
-					client.Client,
-					types.NamespacedName,
-				) (*kargoapi.Stage, error) {
-					return &kargoapi.Stage{
-						ObjectMeta: metav1.ObjectMeta{
-							Name:      "fake-stage",
-							Namespace: "fake-project",
-						},
-						Spec: kargoapi.StageSpec{
-							PromotionTemplate: &kargoapi.PromotionTemplate{
-								Spec: kargoapi.PromotionTemplateSpec{
-									Steps: []kargoapi.PromotionStep{{Uses: "fake-step"}},
-								},
-							},
-						},
-					}, nil
-				},
-				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
-					return true
-				},
-			},
-			req: admission.Request{
-				AdmissionRequest: admissionv1.AdmissionRequest{
-					Operation: admissionv1.Create,
-				},
-			},
-			promotion: &kargoapi.Promotion{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "fake-project",
-					OwnerReferences: []metav1.OwnerReference{{
-						APIVersion: kargoapi.GroupVersion.String(),
-						Kind:       "PromotionRequest",
-						Name:       "fake-request",
-						UID:        "fake-request-uid",
-						Controller: ptr.To(true),
-					}},
-				},
-				Spec: kargoapi.PromotionSpec{
-					Stage:   "fake-stage",
-					Freight: "fake-freight",
-					Target:  "fake-target",
-				},
-			},
-			assertions: func(t *testing.T, promo *kargoapi.Promotion, err error) {
-				require.NoError(t, err)
-				// The owner must survive admission. A PromotionRequest that cannot
-				// recognize the Promotions it created will create them again on
-				// every reconcile.
-				owner := metav1.GetControllerOf(promo)
-				require.NotNil(t, owner)
-				require.Equal(t, "PromotionRequest", owner.Kind)
-				require.Equal(t, "fake-request", owner.Name)
-				require.Equal(t, types.UID("fake-request-uid"), owner.UID)
 			},
 		},
 		{
@@ -1859,7 +1747,7 @@ func Test_webhook_Default(t *testing.T) {
 			},
 		},
 		{
-			name: "replaces a non-PromotionRequest controller reference with the Stage",
+			name: "replaces any other controller reference with the Stage",
 			webhook: &webhook{
 				admissionRequestFromContextFn: admission.RequestFromContext,
 				getStageFn: func(
@@ -1893,8 +1781,8 @@ func Test_webhook_Default(t *testing.T) {
 			promotion: &kargoapi.Promotion{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: "fake-project",
-					// Anything other than a PromotionRequest would detach the
-					// Promotion from Stage-based garbage collection.
+					// Any other owner would detach the Promotion from
+					// Stage-based garbage collection.
 					OwnerReferences: []metav1.OwnerReference{{
 						APIVersion: "v1",
 						Kind:       "ConfigMap",
@@ -2107,13 +1995,12 @@ func Test_webhook_ValidateCreate(t *testing.T) {
 				require.Contains(
 					t,
 					statusErr.ErrStatus.Message,
-					"it is promoted to with a PromotionRequest or a PromotionRollout "+
-						"rather than a Promotion",
+					"it is promoted to with a PromotionRollout rather than a Promotion",
 				)
 			},
 		},
 		{
-			name: "Promotion naming a Target without a PromotionRequest owner is rejected",
+			name: "Promotion naming a Target without a PromotionRollout is rejected",
 			webhook: &webhook{
 				validateProjectFn: func(
 					context.Context,
@@ -2143,8 +2030,7 @@ func Test_webhook_ValidateCreate(t *testing.T) {
 			},
 			promotion: &kargoapi.Promotion{
 				ObjectMeta: metav1.ObjectMeta{
-					// A Stage owner is what defaulting gives a Promotion that no
-					// PromotionRequest claimed.
+					// A Stage owner is what defaulting gives every Promotion.
 					OwnerReferences: []metav1.OwnerReference{{
 						APIVersion: kargoapi.GroupVersion.String(),
 						Kind:       "Stage",
@@ -2165,8 +2051,7 @@ func Test_webhook_ValidateCreate(t *testing.T) {
 				require.Contains(
 					t,
 					statusErr.ErrStatus.Message,
-					"a Promotion may name a Target only when created by a PromotionRequest "+
-						"or a PromotionRollout",
+					"a Promotion may name a Target only when created by a PromotionRollout",
 				)
 			},
 		},
@@ -2331,73 +2216,6 @@ func Test_webhook_ValidateCreate(t *testing.T) {
 					statusErr.ErrStatus.Message,
 					"only the Kargo control plane may create a Promotion naming a PromotionRollout",
 				)
-			},
-		},
-		{
-			name: "a PromotionRequest's child may promote a target-aware Stage",
-			webhook: &webhook{
-				validateProjectFn: func(
-					context.Context,
-					client.Client,
-					client.Object,
-				) error {
-					return nil
-				},
-				authorizeFn: func(context.Context, *kargoapi.Promotion, string) error {
-					return nil
-				},
-				admissionRequestFromContextFn: admission.RequestFromContext,
-				getStageFn: func(
-					context.Context,
-					client.Client,
-					types.NamespacedName,
-				) (*kargoapi.Stage, error) {
-					return &kargoapi.Stage{
-						Spec: kargoapi.StageSpec{
-							Targets: &kargoapi.StageTargets{},
-							RequestedFreight: []kargoapi.FreightRequest{{
-								Origin: kargoapi.FreightOrigin{
-									Kind: kargoapi.FreightOriginKindWarehouse,
-									Name: testWarehouse,
-								},
-								Sources: kargoapi.FreightSources{Direct: true},
-							}},
-						},
-					}, nil
-				},
-				getFreightFn: func(
-					context.Context,
-					client.Client,
-					types.NamespacedName,
-				) (*kargoapi.Freight, error) {
-					return &kargoapi.Freight{
-						Origin: kargoapi.FreightOrigin{
-							Kind: kargoapi.FreightOriginKindWarehouse,
-							Name: testWarehouse,
-						},
-					}, nil
-				},
-				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
-					return true
-				},
-			},
-			promotion: &kargoapi.Promotion{
-				ObjectMeta: metav1.ObjectMeta{
-					OwnerReferences: []metav1.OwnerReference{{
-						APIVersion: kargoapi.GroupVersion.String(),
-						Kind:       "PromotionRequest",
-						Name:       "fake-request",
-						Controller: ptr.To(true),
-					}},
-				},
-				Spec: kargoapi.PromotionSpec{
-					Stage:   "fake-stage",
-					Freight: "fake-freight",
-					Target:  "fake-target",
-				},
-			},
-			assertions: func(t *testing.T, _ *fakeevent.Sender, err error) {
-				require.NoError(t, err)
 			},
 		},
 		{
@@ -2697,82 +2515,6 @@ func Test_webhook_ValidateUpdate(t *testing.T) {
 				require.True(t, errors.As(err, &statusErr))
 				require.Equal(t, metav1.StatusReasonInvalid, statusErr.ErrStatus.Reason)
 				require.Contains(t, statusErr.ErrStatus.Message, "spec is immutable")
-			},
-		},
-
-		{
-			name: "detaching a Target-naming Promotion from its PromotionRequest",
-			setup: func() (*kargoapi.Promotion, *kargoapi.Promotion) {
-				oldPromo := &kargoapi.Promotion{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "fake-name",
-						Namespace: "fake-namespace",
-						OwnerReferences: []metav1.OwnerReference{{
-							APIVersion: kargoapi.GroupVersion.String(),
-							Kind:       "PromotionRequest",
-							Name:       "fake-request",
-							Controller: ptr.To(true),
-						}},
-					},
-					Spec: kargoapi.PromotionSpec{
-						Stage:   "fake-stage",
-						Freight: "fake-freight",
-						Target:  "fake-target",
-					},
-				}
-				newPromo := oldPromo.DeepCopy()
-				newPromo.OwnerReferences = nil
-				return oldPromo, newPromo
-			},
-			authorizeFn: func(context.Context, *kargoapi.Promotion, string) error {
-				return nil
-			},
-			assertions: func(t *testing.T, err error) {
-				var statusErr *apierrors.StatusError
-				require.True(t, errors.As(err, &statusErr))
-				require.Equal(t, metav1.StatusReasonInvalid, statusErr.ErrStatus.Reason)
-				require.Contains(
-					t,
-					statusErr.ErrStatus.Message,
-					"a Promotion may name a Target only when created by a PromotionRequest "+
-						"or a PromotionRollout",
-				)
-			},
-		},
-
-		{
-			name: "update of a Promotion that keeps its PromotionRequest",
-			setup: func() (*kargoapi.Promotion, *kargoapi.Promotion) {
-				oldPromo := &kargoapi.Promotion{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "fake-name",
-						Namespace: "fake-namespace",
-						OwnerReferences: []metav1.OwnerReference{{
-							APIVersion: kargoapi.GroupVersion.String(),
-							Kind:       "PromotionRequest",
-							Name:       "fake-request",
-							Controller: ptr.To(true),
-						}},
-					},
-					Spec: kargoapi.PromotionSpec{
-						Stage:   "fake-stage",
-						Freight: "fake-freight",
-						Target:  "fake-target",
-					},
-				}
-				newPromo := oldPromo.DeepCopy()
-				// An abort request is an update, and must keep working for a
-				// Promotion a PromotionRequest is driving.
-				newPromo.Annotations = map[string]string{
-					kargoapi.AnnotationKeyAbort: "fake-abort-id",
-				}
-				return oldPromo, newPromo
-			},
-			authorizeFn: func(context.Context, *kargoapi.Promotion, string) error {
-				return nil
-			},
-			assertions: func(t *testing.T, err error) {
-				require.NoError(t, err)
 			},
 		},
 

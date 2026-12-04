@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -78,14 +77,13 @@ type promoteToStageRequest struct {
 // @Param stage path string true "Stage name"
 // @Param body body promoteToStageRequest true "Promote request"
 // @Description A Stage that selects Targets yields, in place of a single
-// @Description Promotion, something that fans the Freight out to each of
-// @Description them: a PromotionRollout on a server that creates
-// @Description PromotionRollouts, and a PromotionRequest otherwise. Either
-// @Description way, the body's targets and updateStrategy narrow which
-// @Description Targets are promoted to and at what pace. A PromotionRollout
-// @Description is not created for a Stage that governs no Targets: the
-// @Description response is a 409 until its selectors match one.
-// @Success 201 {object} kargoapi.Promotion "Promotion; a PromotionRollout or PromotionRequest for a Stage with Targets"
+// @Description Promotion, a PromotionRollout that fans the Freight out to
+// @Description each of them. The body's targets and updateStrategy narrow
+// @Description which Targets are promoted to and at what pace. A
+// @Description PromotionRollout is not created for a Stage that governs no
+// @Description Targets: the response is a 409 until its selectors match one.
+// @Description A server without a database answers 501.
+// @Success 201 {object} kargoapi.Promotion "Promotion; a PromotionRollout for a Stage with Targets"
 // @Router /v1beta1/projects/{project}/stages/{stage}/promotions [post]
 func (s *server) promoteToStage(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -139,9 +137,9 @@ func (s *server) promoteToStage(c *gin.Context) {
 		if stage.IsTargetAware() {
 			// Promotion by origin relies on the Promotion defaulting webhook to
 			// resolve the origin to a candidate Freight at admission time.
-			// PromotionRequests have no such webhook, so there is nothing to resolve
-			// the origin. Refuse rather than silently create a Promotion that
-			// bypasses the Stage's Targets.
+			// PromotionRollouts have no such webhook, so there is nothing to
+			// resolve the origin. Refuse rather than silently create a
+			// Promotion that bypasses the Stage's Targets.
 			_ = c.Error(libhttp.ErrorStr(
 				fmt.Sprintf(
 					"promotion by origin is not supported for Stage %q, which selects Targets",
@@ -218,42 +216,23 @@ func (s *server) promoteToStage(c *gin.Context) {
 	}
 
 	// A Stage that selects Targets fans Freight out to them via a
-	// PromotionRollout, or a PromotionRequest on a server that does not
-	// create rollouts, rather than promoting to itself with a single
+	// PromotionRollout rather than promoting to itself with a single
 	// Promotion.
 	if stage.IsTargetAware() {
-		// We explicitly request all targets if req.Targets is nil
-		// TODO: split up API functions to avoid confusion between nil argument and empty argument
-		allTargets := req.Targets == nil
-		if !allTargets && len(req.Targets) == 0 {
+		// A nil list of Targets asks for all of them; an empty one is an
+		// error.
+		if req.Targets != nil && len(req.Targets) == 0 {
 			_ = c.Error(libhttp.Error(fmt.Errorf("target list cannot be empty"), http.StatusBadRequest))
 			return
 		}
-		// TODO(promotion-requests): a server that does not create rollouts
-		// falls back to a PromotionRequest. Remove this check, and the
-		// fallback below it, along with PromotionRequests.
-		if s.cfg.PromotionRolloutsEnabled {
-			rollout, rolloutErr := s.createPromotionRollout(
-				ctx, stage, freight, req.Targets, req.UpdateStrategy,
-			)
-			if rolloutErr != nil {
-				_ = c.Error(rolloutErr)
-				return
-			}
-			c.JSON(http.StatusCreated, rollout)
+		rollout, rolloutErr := s.createPromotionRollout(
+			ctx, stage, freight, req.Targets, req.UpdateStrategy,
+		)
+		if rolloutErr != nil {
+			_ = c.Error(rolloutErr)
 			return
 		}
-		newPromoReq, promoErr := s.createPromotionRequest(
-			ctx, stage, freight, allTargets, req.Targets, req.UpdateStrategy)
-		if promoErr != nil {
-			if errors.Is(promoErr, api.ErrTargetNotSelected) {
-				_ = c.Error(libhttp.Error(promoErr, http.StatusBadRequest))
-			} else {
-				_ = c.Error(promoErr)
-			}
-			return
-		}
-		c.JSON(http.StatusCreated, newPromoReq)
+		c.JSON(http.StatusCreated, rollout)
 		return
 	}
 
@@ -290,55 +269,4 @@ func (s *server) createPromotion(
 		s.recordPromotionCreatedEvent(ctx, newPromo, freight)
 	}
 	return newPromo, nil
-}
-
-func (s *server) createPromotionRequest(
-	ctx context.Context,
-	stage *kargoapi.Stage,
-	freight *kargoapi.Freight,
-	allTargets bool,
-	targets []string,
-	updateStrategy *kargoapi.TargetUpdateStrategy,
-) (*kargoapi.PromotionRequest, error) {
-	// The create goes through the internal client: PromotionRequests are
-	// system-owned, and the promote-verb check above IS the authorization
-	// decision for this request. The Targets come from the database
-	// without a check of their own for the same reason.
-
-	listTargetsFn, err := s.getListTargetsFn()
-	if err != nil {
-		return nil, err
-	}
-
-	var newPromoReq *kargoapi.PromotionRequest
-	if allTargets {
-		newPromoReq, err = api.NewPromotionRequestForAllTargets(
-			ctx, stage, freight.Name, listTargetsFn, updateStrategy)
-	} else {
-		// Build promotionRequestTargets from targets arg.
-		// If allTargets is false deliberately builds an empty list.
-		promotionRequestTargets := make([]kargoapi.PromotionRequestTarget, len(targets))
-		for i, targetName := range targets {
-			promotionRequestTargets[i] = kargoapi.PromotionRequestTarget{Name: targetName}
-		}
-		newPromoReq, err = api.NewPromotionRequestForSelectTargets(
-			ctx, stage, freight.Name, listTargetsFn, updateStrategy, promotionRequestTargets)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		api.SetCreateActorAnnotation(newPromoReq, u.Actor())
-	}
-	if err = s.client.InternalClient().Create(ctx, newPromoReq); err != nil {
-		return nil, err
-	}
-
-	// No event is recorded: Kargo's promotion events carry a Promotion, and
-	// a PromotionRequest has none of its own.
-	// TODO: 1125 record events here
-
-	return newPromoReq, nil
 }

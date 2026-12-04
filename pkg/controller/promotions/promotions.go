@@ -205,7 +205,6 @@ func SetupReconcilerWithManager(
 			kargoMgr.GetCache(),
 			&kargoapi.Stage{},
 			&PromotionAcknowledgedByStageHandler[*kargoapi.Stage]{
-				kargoClient: kargoMgr.GetClient(),
 				shardPredicate: controller.ResponsibleFor[kargoapi.Stage]{
 					IsDefaultController: cfg.IsDefaultController,
 					ShardName:           cfg.ShardName,
@@ -438,12 +437,9 @@ func (r *reconciler) Reconcile(
 
 	// Confirm that the Stage is awaiting this Promotion.
 	// This effectively prevents the Promotion from running until the Stage
-	// decides it is the next Promotion to run. A Promotion to one of the
-	// Stage's Targets is admitted by the Stage's current PromotionRequest
-	// instead, so all of one request's children -- at most one per Target --
-	// run in parallel while consecutive requests remain serialized. A
-	// PromotionRollout's child is admitted outright: rollouts are serialized
-	// by the database and the reconciler that progresses them.
+	// decides it is the next Promotion to run. A PromotionRollout's child is
+	// admitted outright: rollouts are serialized by the database and the
+	// reconciler that progresses them.
 	if !api.StageAwaitsPromotion(stage, promo) {
 		// The watch on the Stage will requeue the Promotion if the Stage
 		// acknowledges it.
@@ -639,7 +635,6 @@ func (r *reconciler) promote(
 	// ResolveFreight returns error if freight doesn't exist or not requested by the stage.
 	targetFreightRef, freightCollection, freightErr := api.ResolveFreightRefs(
 		ctx,
-		r.kargoClient,
 		r.rollouts,
 		promo,
 		stage,
@@ -731,7 +726,8 @@ func (r *reconciler) promote(
 	logger.Debug("promotion", "phase", workingPromo.Status.Phase)
 
 	if workingPromo.Status.Phase == kargoapi.PromotionPhaseSucceeded {
-		// If the stage runs a PromotionRequest, do not trigger reverification for each promotion
+		// A target-aware Stage's Promotions are a rollout's children; do not
+		// trigger reverification for each of them.
 		if !stage.IsTargetAware() {
 			// Trigger re-verification of the Stage if the promotion succeeded and
 			// this is a re-promotion of the same Freight.

@@ -60,7 +60,7 @@ func Subject[K comparable, T any](conn Subscriber, topic Topic[K, T]) *Source[K,
 
 // Mapped returns a source that pushes whatever the mapper derives from each
 // event on the topic. It is what a controller uses for events about another
-// resource: a Stage controller maps PromotionRequest events to Stages.
+// resource: a Stage controller maps PromotionRollout events to Stages.
 func Mapped[K comparable, T any, request any](
 	conn Subscriber,
 	topic Topic[K, T],

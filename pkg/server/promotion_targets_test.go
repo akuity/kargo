@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -150,26 +149,4 @@ func Test_server_createPromotionRollout(t *testing.T) {
 			testCase.assert(t, testCase.creator, rollout, err)
 		})
 	}
-}
-
-func Test_server_getListTargetsFn(t *testing.T) {
-	t.Parallel()
-	t.Run("without a database", func(t *testing.T) {
-		t.Parallel()
-		_, err := (&server{}).getListTargetsFn()
-		require.ErrorIs(t, err, errDatabaseNotConfigured)
-	})
-	t.Run("with a database", func(t *testing.T) {
-		t.Parallel()
-		errListing := errors.New("listing failed")
-		s := &server{
-			listTargetsFn: func(context.Context, string) ([]kargoapi.Target, error) {
-				return nil, errListing
-			},
-		}
-		fn, err := s.getListTargetsFn()
-		require.NoError(t, err)
-		_, err = fn(t.Context(), "fake-project")
-		require.ErrorIs(t, err, errListing)
-	})
 }

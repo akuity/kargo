@@ -19,9 +19,8 @@ const stage = (partial: Partial<Stage>): Stage =>
 // classic promotes through Promotions: no targets block.
 const classic = (status: Stage['status']) => stage({ status });
 
-// targetAware promotes through rounds of fan-out -- PromotionRollouts or
-// PromotionRequests: a targets block is present, whether or not it currently
-// matches anything.
+// targetAware promotes through PromotionRollouts: a targets block is present,
+// whether or not it currently matches anything.
 const targetAware = (status: Stage['status']) => stage({ spec: { targets: {} }, status });
 
 const promoting = [{ type: 'Promoting', status: 'True' }] as NonNullable<
@@ -66,29 +65,8 @@ describe('getCurrentPromotionRef()', () => {
     });
   });
 
-  test('target-aware Stage: undefined when no request is fanning out', () => {
+  test('target-aware Stage: undefined when no rollout is fanning out', () => {
     expect(getCurrentPromotionRef(targetAware({}))).toBeUndefined();
-  });
-
-  test('target-aware Stage: the current PromotionRequest, linking to the Stage page', () => {
-    expect(
-      getCurrentPromotionRef(
-        targetAware({
-          currentPromotionRequest: {
-            name: 'prod.01abc.deadbeef',
-            phase: 'Running',
-            freight: { name: 'freight-1' }
-          }
-        })
-      )
-    ).toEqual({
-      kind: 'PromotionRequest',
-      name: 'prod.01abc.deadbeef',
-      phase: 'Running',
-      finishedAt: undefined,
-      freightName: 'freight-1',
-      path: '/project/my-project/stage/prod'
-    });
   });
 
   test('target-aware Stage: ignores the Promotion fields, which name one child at most', () => {
@@ -118,15 +96,6 @@ describe('getCurrentPromotionRef()', () => {
     });
   });
 
-  test('target-aware Stage: the rollout in flight comes before a PromotionRequest', () => {
-    const ref = getCurrentPromotionRef(
-      targetAware({ currentPromotionRequest: { name: 'prod.request', phase: 'Running' } }),
-      { metadata: { name: 'prod.rollout' }, number: 2, status: { phase: 'Running' } }
-    );
-    expect(ref?.kind).toBe('PromotionRollout');
-    expect(ref?.name).toBe('prod.rollout');
-  });
-
   test('target-aware Stage: promoting through a rollout that has not been read yet', () => {
     expect(
       getCurrentPromotionRef(
@@ -154,8 +123,11 @@ describe('getCurrentPromotionRef()', () => {
     ).toBeUndefined();
   });
 
-  test('target-aware Stage: promoting says nothing of rollouts where none was recorded', () => {
-    expect(getCurrentPromotionRef(targetAware({ conditions: promoting }))).toBeUndefined();
+  test('target-aware Stage: promoting through its first rollout, not read yet', () => {
+    expect(getCurrentPromotionRef(targetAware({ conditions: promoting }))).toMatchObject({
+      kind: 'PromotionRollout',
+      path: '/project/my-project/stage/prod'
+    });
   });
 
   test('classic Stage: has no rollouts, whatever is passed', () => {
@@ -189,34 +161,11 @@ describe('getLastPromotionRef()', () => {
     });
   });
 
-  test('target-aware Stage: the last PromotionRequest', () => {
-    expect(
-      getLastPromotionRef(
-        targetAware({
-          lastPromotion: { name: 'prod.target-a.01abc.deadbeef' },
-          lastPromotionRequest: {
-            name: 'prod.01abc.deadbeef',
-            finishedAt: '2026-09-01T10:00:00Z',
-            phase: 'Failed',
-            freight: { name: 'freight-1', origin: { kind: 'Warehouse', name: 'beta' } }
-          }
-        })
-      )
-    ).toMatchObject({
-      kind: 'PromotionRequest',
-      name: 'prod.01abc.deadbeef',
-      phase: 'Failed',
-      finishedAt: '2026-09-01T10:00:00Z',
-      freightName: 'freight-1',
-      freightOrigin: 'beta',
-      path: '/project/my-project/stage/prod'
-    });
-  });
-
   test('target-aware Stage: the last PromotionRollout, linking to its own page', () => {
     expect(
       getLastPromotionRef(
         targetAware({
+          lastPromotion: { name: 'prod.target-a.01abc.deadbeef' },
           lastPromotionRollout: {
             name: 'prod.01abc.deadbeef',
             number: 12,
@@ -237,18 +186,6 @@ describe('getLastPromotionRef()', () => {
     });
   });
 
-  // Mirrors Stage.LastPromotionName on the back end.
-  test('target-aware Stage: a rollout comes before an older PromotionRequest', () => {
-    expect(
-      getLastPromotionRef(
-        targetAware({
-          lastPromotionRequest: { name: 'prod.request', finishedAt: '2026-09-01T10:00:00Z' },
-          lastPromotionRollout: { name: 'prod.rollout', number: 1 }
-        })
-      )
-    ).toMatchObject({ kind: 'PromotionRollout', name: 'prod.rollout' });
-  });
-
   test('target-aware Stage: a rollout with no number leads to the Stage', () => {
     expect(
       getLastPromotionRef(targetAware({ lastPromotionRollout: { name: 'prod.rollout' } }))?.path
@@ -261,7 +198,7 @@ describe('getLastPromotionRef()', () => {
         stage({
           metadata: {},
           spec: { targets: {} },
-          status: { lastPromotionRequest: { name: 'x' } }
+          status: { lastPromotionRollout: { name: 'x', number: 1 } }
         })
       )?.path
     ).toBeUndefined();
@@ -288,24 +225,11 @@ describe('getLastPromotionDate()', () => {
     ).toEqual(new Date('2026-09-01T10:00:00Z'));
   });
 
-  test('target-aware Stage: when the last PromotionRequest finished', () => {
-    expect(
-      getLastPromotionDate(
-        targetAware({
-          lastPromotion: { name: 'x', finishedAt: '2026-08-01T10:00:00Z' },
-          lastPromotionRequest: { name: 'y', finishedAt: '2026-09-01T10:00:00Z' }
-        })
-      )
-    ).toEqual(new Date('2026-09-01T10:00:00Z'));
-  });
-});
-
-describe('getLastPromotionDate(): rollouts', () => {
   test('target-aware Stage: when the last PromotionRollout finished', () => {
     expect(
       getLastPromotionDate(
         targetAware({
-          lastPromotionRequest: { name: 'y', finishedAt: '2026-09-01T10:00:00Z' },
+          lastPromotion: { name: 'x', finishedAt: '2026-09-01T10:00:00Z' },
           lastPromotionRollout: { name: 'z', number: 3, finishedAt: '2026-11-16T10:00:00Z' }
         })
       )
@@ -323,7 +247,7 @@ describe('getCurrentPromotion()', () => {
       getCurrentPromotion(
         targetAware({
           currentPromotion: { name: 'x' },
-          currentPromotionRequest: { name: 'y' }
+          conditions: promoting
         })
       )
     ).toBeUndefined();

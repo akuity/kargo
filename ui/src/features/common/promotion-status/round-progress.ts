@@ -1,4 +1,4 @@
-import { PromotionRequestSummary } from '@ui/gen/api/v2/models';
+import { PromotionRolloutSummary } from '@ui/gen/api/v2/models';
 
 import {
   RoundTargetPhase,
@@ -11,7 +11,7 @@ import {
 // each. The summary a round records counts its Promotions by phase; the
 // Targets a round ended without promoting to have no Promotion to count, and
 // are tallied here beside them.
-export type RoundSummary = PromotionRequestSummary & { notAttempted?: number };
+export type RoundSummary = PromotionRolloutSummary & { notAttempted?: number };
 
 // RoundSegment is one phase's share of a round of fan-out: how many of its
 // Targets are in that phase and what fraction of the round they make up.

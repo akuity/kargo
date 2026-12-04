@@ -144,7 +144,7 @@ func (t Topic[K, T]) Decode(evt cloudevents.Event) (Event[K, T], error) {
 
 // Mapper turns an event into the requests a controller should reconcile.
 // The request type is the controller's, not the event's: a Stage controller
-// maps a PromotionRequest event to the Stage named in the row.
+// maps a PromotionRollout event to the Stage named in the row.
 //
 // A Mapper runs on the subscription's delivery goroutine, so it should be
 // quick; a slow one delays every later event on the same topic.

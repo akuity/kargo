@@ -78,11 +78,6 @@ func TestRegularStageReconciler_Reconcile_statusPatchesPerPass(t *testing.T) {
 			indexer.PromotionsByStageAndFreightField,
 			indexer.PromotionsByStageAndFreight,
 		).
-		WithIndex(
-			&kargoapi.PromotionRequest{},
-			indexer.PromotionRequestsByStageField,
-			indexer.PromotionRequestsByStage,
-		).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: func(
 				ctx context.Context,

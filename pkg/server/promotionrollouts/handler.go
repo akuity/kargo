@@ -28,9 +28,8 @@ type Handler struct {
 	// caller's authorization.
 	kube client.Client
 	// creator builds the rollouts the create endpoint asks for. It is nil
-	// when this server does not create rollouts, or runs without a store, in
-	// which case the create endpoint responds 501; rollouts can still be
-	// read.
+	// when the server runs without a database, in which case the create
+	// endpoint responds 501.
 	creator Creator
 }
 
@@ -65,9 +64,9 @@ const (
 // check that the caller holds the verb on the Project's rollouts, and may
 // list its Promotions; see require. A create is a promotion, so it is
 // authorized by the promote verb on the Stage instead, which the handler
-// checks once it knows the Stage; before that, a server that does not
-// create rollouts refuses it. Aborting a rollout is a promotion action too,
-// and is authorized the same way.
+// checks once it knows the Stage; before that, a handler without a creator
+// refuses it. Aborting a rollout is a promotion action too, and is
+// authorized the same way.
 //
 // A rollout belongs to one Stage and is numbered among its rollouts, so it
 // is created and read under the Stage, as a Promotion is created; the

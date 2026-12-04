@@ -95,7 +95,6 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**GetProjectConfig**](docs/CoreAPI.md#getprojectconfig) | **Get** /v1beta1/projects/{project}/config | Retrieve ProjectConfig
 *CoreAPI* | [**GetProjectConfigMap**](docs/CoreAPI.md#getprojectconfigmap) | **Get** /v1beta1/projects/{project}/configmaps/{configmap} | Retrieve a project-level ConfigMap
 *CoreAPI* | [**GetPromotion**](docs/CoreAPI.md#getpromotion) | **Get** /v1beta1/projects/{project}/promotions/{promotion} | Retrieve a Promotion
-*CoreAPI* | [**GetPromotionRequest**](docs/CoreAPI.md#getpromotionrequest) | **Get** /v1beta1/projects/{project}/promotion-requests/{promotion-request} | Retrieve a PromotionRequest
 *CoreAPI* | [**GetPromotionRollout**](docs/CoreAPI.md#getpromotionrollout) | **Get** /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts/{number} | Retrieve a PromotionRollout
 *CoreAPI* | [**GetPromotionRolloutFreightCollection**](docs/CoreAPI.md#getpromotionrolloutfreightcollection) | **Get** /v1beta1/projects/{project}/promotion-rollouts/{id}/freight-collection | Retrieve the FreightCollection a PromotionRollout recorded
 *CoreAPI* | [**GetPromotionTask**](docs/CoreAPI.md#getpromotiontask) | **Get** /v1beta1/projects/{project}/promotion-tasks/{promotion-task} | Retrieve a PromotionTask
@@ -110,7 +109,6 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**ListImages**](docs/CoreAPI.md#listimages) | **Get** /v1beta1/projects/{project}/images | List container images
 *CoreAPI* | [**ListProjectConfigMaps**](docs/CoreAPI.md#listprojectconfigmaps) | **Get** /v1beta1/projects/{project}/configmaps | List project-level ConfigMaps
 *CoreAPI* | [**ListProjects**](docs/CoreAPI.md#listprojects) | **Get** /v1beta1/projects | List projects
-*CoreAPI* | [**ListPromotionRequests**](docs/CoreAPI.md#listpromotionrequests) | **Get** /v1beta1/projects/{project}/promotion-requests | List PromotionRequests
 *CoreAPI* | [**ListPromotionRollouts**](docs/CoreAPI.md#listpromotionrollouts) | **Get** /v1beta1/projects/{project}/promotion-rollouts | List PromotionRollouts
 *CoreAPI* | [**ListPromotionTasks**](docs/CoreAPI.md#listpromotiontasks) | **Get** /v1beta1/projects/{project}/promotion-tasks | List PromotionTasks
 *CoreAPI* | [**ListPromotions**](docs/CoreAPI.md#listpromotions) | **Get** /v1beta1/projects/{project}/promotions | List Promotions
@@ -306,16 +304,6 @@ Class | Method | HTTP request | Description
  - [PromotionPolicy](docs/PromotionPolicy.md)
  - [PromotionPolicySelector](docs/PromotionPolicySelector.md)
  - [PromotionReference](docs/PromotionReference.md)
- - [PromotionRequest](docs/PromotionRequest.md)
- - [PromotionRequestList](docs/PromotionRequestList.md)
- - [PromotionRequestPhase](docs/PromotionRequestPhase.md)
- - [PromotionRequestReference](docs/PromotionRequestReference.md)
- - [PromotionRequestSpec](docs/PromotionRequestSpec.md)
- - [PromotionRequestStatus](docs/PromotionRequestStatus.md)
- - [PromotionRequestSummary](docs/PromotionRequestSummary.md)
- - [PromotionRequestTarget](docs/PromotionRequestTarget.md)
- - [PromotionRequestTargetStatus](docs/PromotionRequestTargetStatus.md)
- - [PromotionRequestUpdateStrategy](docs/PromotionRequestUpdateStrategy.md)
  - [PromotionRollout](docs/PromotionRollout.md)
  - [PromotionRolloutList](docs/PromotionRolloutList.md)
  - [PromotionRolloutPhase](docs/PromotionRolloutPhase.md)

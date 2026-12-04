@@ -7,10 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
@@ -169,11 +166,7 @@ func TestResolveFreightRefs(t *testing.T) {
 	const (
 		testNamespace = "fake-namespace"
 		testRollout   = "0193a6b0-0000-7000-8000-000000000001"
-		testRequest   = "fake-request"
 	)
-
-	scheme := runtime.NewScheme()
-	require.NoError(t, kargoapi.AddToScheme(scheme))
 
 	origin := func(name string) kargoapi.FreightOrigin {
 		return kargoapi.FreightOrigin{
@@ -231,19 +224,6 @@ func TestResolveFreightRefs(t *testing.T) {
 			PromotionRollout: testRollout,
 		},
 	}
-	requestChild := kargoapi.Promotion{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: testNamespace,
-			Name:      "fake-request-child",
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: kargoapi.GroupVersion.String(),
-				Kind:       promotionRequestKind,
-				Name:       testRequest,
-				Controller: ptr.To(true),
-			}},
-		},
-		Spec: kargoapi.PromotionSpec{Target: "fake-target"},
-	}
 
 	testFreight := &kargoapi.Freight{
 		ObjectMeta: metav1.ObjectMeta{
@@ -259,7 +239,6 @@ func TestResolveFreightRefs(t *testing.T) {
 		promo   kargoapi.Promotion
 		stage   *kargoapi.Stage
 		freight *kargoapi.Freight
-		objects []client.Object
 		// rollouts, if set, is what rollouts' collections are read through.
 		rollouts *fakeRolloutFreight
 		assert   func(
@@ -321,7 +300,7 @@ func TestResolveFreightRefs(t *testing.T) {
 			},
 		},
 		{
-			name:    "rollout child needs no PromotionRequest",
+			name:    "rollout child of a target-aware Stage",
 			promo:   rolloutChild,
 			stage:   newTargetAwareStage("images"),
 			freight: testFreight,
@@ -454,7 +433,7 @@ func TestResolveFreightRefs(t *testing.T) {
 			},
 		},
 		{
-			name: "Promotion to a Target with neither rollout nor PromotionRequest",
+			name: "Promotion to a target-aware Stage without a rollout is an error",
 			promo: kargoapi.Promotion{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: testNamespace,
@@ -470,43 +449,7 @@ func TestResolveFreightRefs(t *testing.T) {
 				_ *kargoapi.FreightCollection,
 				err error,
 			) {
-				require.ErrorContains(t, err, "cannot find PromotionRequest")
-			},
-		},
-		{
-			name:    "PromotionRequest child takes its PromotionRequest's references",
-			promo:   requestChild,
-			stage:   newTargetAwareStage("images", "config"),
-			freight: testFreight,
-			objects: []client.Object{&kargoapi.PromotionRequest{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: testNamespace,
-					Name:      testRequest,
-				},
-				Status: kargoapi.PromotionRequestStatus{
-					Freight: ptr.To(ref("new-images", "images")),
-					FreightCollection: collection(
-						ref("new-images", "images"),
-						ref("request-cfg", "config"),
-					),
-				},
-			}},
-			assert: func(
-				t *testing.T,
-				freightRef *kargoapi.FreightReference,
-				freightCol *kargoapi.FreightCollection,
-				err error,
-			) {
-				require.NoError(t, err)
-				require.Equal(t, "new-images", freightRef.Name)
-				require.Equal(
-					t,
-					map[string]string{
-						"Warehouse/images": "new-images",
-						"Warehouse/config": "request-cfg",
-					},
-					names(freightCol),
-				)
+				require.ErrorContains(t, err, "was not created by a PromotionRollout")
 			},
 		},
 		{
@@ -553,10 +496,6 @@ func TestResolveFreightRefs(t *testing.T) {
 			}
 			freightRef, freightCol, err := ResolveFreightRefs(
 				context.Background(),
-				fake.NewClientBuilder().
-					WithScheme(scheme).
-					WithObjects(testCase.objects...).
-					Build(),
 				rollouts,
 				testCase.promo,
 				testCase.stage,

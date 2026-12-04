@@ -2635,7 +2635,7 @@ func TestReconciler_ensureDefaultUserRoles(t *testing.T) {
 	}
 }
 
-func TestReconciler_ensureDefaultUserRoles_PromotionRequestPermissions(t *testing.T) {
+func TestReconciler_ensureDefaultUserRoles_TargetAndRolloutPermissions(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, rbacv1.AddToScheme(scheme))
@@ -2727,10 +2727,10 @@ func TestReconciler_ensureDefaultUserRoles_PromotionRequestPermissions(t *testin
 			require.Fail(t, testCase.resource+" permissions not found")
 		})
 	}
-	// PromotionRequests and PromotionRollouts are readable but never writable
-	// by a user: only the Stage controller and the API server create them.
+	// PromotionRollouts are readable but never writable by a user: only the
+	// API server creates them.
 	for _, roleName := range []string{"kargo-admin", "kargo-promoter", "kargo-viewer"} {
-		for _, resource := range []string{"promotionrequests", "promotionrollouts"} {
+		for _, resource := range []string{"promotionrollouts"} {
 			t.Run(roleName+"/"+resource+" read-only", func(t *testing.T) {
 				role := createdRoles[roleName]
 				require.NotNil(t, role)

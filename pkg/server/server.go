@@ -37,7 +37,6 @@ import (
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/rbac"
-	"github.com/akuity/kargo/pkg/server/targets"
 )
 
 //go:embed all:ui
@@ -145,15 +144,9 @@ type server struct {
 		types.NamespacedName,
 	) (*rolloutsapi.AnalysisRun, error)
 
-	// listTargetsFn lists a Project's Targets from the database. It is nil
-	// when the server runs without one.
-	listTargetsFn func(context.Context, string) ([]kargoapi.Target, error)
-
 	// rolloutCreator creates the PromotionRollouts the promote endpoints
-	// yield for a target-aware Stage when this server creates rollouts; see
-	// config.ServerConfig.PromotionRolloutsEnabled. It is nil when the server
-	// does not, or runs without a database. The PromotionRollout endpoints
-	// share it.
+	// yield for a target-aware Stage. It is nil when the server runs without
+	// a database. The PromotionRollout endpoints share it.
 	rolloutCreator promotionrollouts.Creator
 
 	// Special authorizations:
@@ -204,16 +197,11 @@ func NewServer(
 	s.patchFreightStatusFn = s.patchFreightStatus
 	s.authorizeFn = kubeClient.Authorize
 	if store := s.targetStore(); store != nil {
-		s.listTargetsFn = func(ctx context.Context, project string) ([]kargoapi.Target, error) {
-			return targets.ListFromStore(ctx, store, project)
-		}
-		if cfg.PromotionRolloutsEnabled {
-			s.rolloutCreator = promotionrollouts.NewCreator(
-				s.rolloutStore(),
-				store,
-				cfg.PromotionRolloutCheck,
-			)
-		}
+		s.rolloutCreator = promotionrollouts.NewCreator(
+			s.rolloutStore(),
+			store,
+			cfg.PromotionRolloutCheck,
+		)
 	}
 	s.getAnalysisTemplateFn = rollouts.GetAnalysisTemplate
 	s.getClusterAnalysisTemplateFn = rollouts.GetClusterAnalysisTemplate

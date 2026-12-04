@@ -544,8 +544,7 @@ Stage governs none, the response is a 409, and the same
 request succeeds once its selectors match a Target.
 Everything else about the rollout is assigned by the server.
 This is a promotion: it requires the promote verb on the
-Stage. A server that does not create PromotionRollouts
-responds 501.
+Stage. A server without a database responds 501.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -2857,127 +2856,6 @@ func (a *CoreAPIService) GetPromotionExecute(r ApiGetPromotionRequest) (*Promoti
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiGetPromotionRequestRequest struct {
-	ctx context.Context
-	ApiService *CoreAPIService
-	project string
-	promotionRequest string
-}
-
-func (r ApiGetPromotionRequestRequest) Execute() (*PromotionRequest, *http.Response, error) {
-	return r.ApiService.GetPromotionRequestExecute(r)
-}
-
-/*
-GetPromotionRequest Retrieve a PromotionRequest
-
-Retrieve a PromotionRequest resource from a project's namespace.
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @param project Project name
- @param promotionRequest PromotionRequest name
- @return ApiGetPromotionRequestRequest
-*/
-func (a *CoreAPIService) GetPromotionRequest(ctx context.Context, project string, promotionRequest string) ApiGetPromotionRequestRequest {
-	return ApiGetPromotionRequestRequest{
-		ApiService: a,
-		ctx: ctx,
-		project: project,
-		promotionRequest: promotionRequest,
-	}
-}
-
-// Execute executes the request
-//  @return PromotionRequest
-func (a *CoreAPIService) GetPromotionRequestExecute(r ApiGetPromotionRequestRequest) (*PromotionRequest, *http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodGet
-		localVarPostBody     interface{}
-		formFiles            []formFile
-		localVarReturnValue  *PromotionRequest
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.GetPromotionRequest")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/promotion-requests/{promotion-request}"
-	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"promotion-request"+"}", url.PathEscape(parameterValueToString(r.promotionRequest, "promotionRequest")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["BearerAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiGetPromotionRolloutRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
@@ -4654,134 +4532,6 @@ func (a *CoreAPIService) ListProjectsExecute(r ApiListProjectsRequest) (*ListPro
 	}
 	if r.page != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "page", r.page, "", "")
-	}
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["BearerAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
-type ApiListPromotionRequestsRequest struct {
-	ctx context.Context
-	ApiService *CoreAPIService
-	project string
-	stage *string
-}
-
-// Stage filter
-func (r ApiListPromotionRequestsRequest) Stage(stage string) ApiListPromotionRequestsRequest {
-	r.stage = &stage
-	return r
-}
-
-func (r ApiListPromotionRequestsRequest) Execute() (*PromotionRequestList, *http.Response, error) {
-	return r.ApiService.ListPromotionRequestsExecute(r)
-}
-
-/*
-ListPromotionRequests List PromotionRequests
-
-List PromotionRequest resources from a project's namespace.
-Returns a PromotionRequestList resource.
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @param project Project name
- @return ApiListPromotionRequestsRequest
-*/
-func (a *CoreAPIService) ListPromotionRequests(ctx context.Context, project string) ApiListPromotionRequestsRequest {
-	return ApiListPromotionRequestsRequest{
-		ApiService: a,
-		ctx: ctx,
-		project: project,
-	}
-}
-
-// Execute executes the request
-//  @return PromotionRequestList
-func (a *CoreAPIService) ListPromotionRequestsExecute(r ApiListPromotionRequestsRequest) (*PromotionRequestList, *http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodGet
-		localVarPostBody     interface{}
-		formFiles            []formFile
-		localVarReturnValue  *PromotionRequestList
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListPromotionRequests")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/promotion-requests"
-	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	if r.stage != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "stage", r.stage, "", "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -6791,16 +6541,14 @@ PromoteDownstream Promote downstream
 Creates a Promotion resource for each of a Stage's immediately
 downstream Stages, returned under "promotions". Downstream
 Stages that select Targets each yield, in place of a
-Promotion, a PromotionRollout on a server that creates
-PromotionRollouts, returned under "promotionRollouts", or a
-PromotionRequest otherwise, returned under
-"promotionRequests"; each key is present only when it has
+Promotion, a PromotionRollout, returned under
+"promotionRollouts", which is present only when it has
 entries. Each promotes to every Target its Stage governs, at
 the Stage's pace. A Stage that could not be promoted to is
 reported under "errors", with a 207 status, and the rest
-are still promoted to. On a server that creates
-PromotionRollouts, that includes a Stage that governs no
-Targets.
+are still promoted to. That includes a Stage that governs no
+Targets, and every Stage that selects Targets on a server
+without a database.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -6936,13 +6684,12 @@ PromoteToStage Promote to Stage
 Create a Promotion resource to transition a specified Stage into
 the state represented by the specified Freight.
 A Stage that selects Targets yields, in place of a single
-Promotion, something that fans the Freight out to each of
-them: a PromotionRollout on a server that creates
-PromotionRollouts, and a PromotionRequest otherwise. Either
-way, the body's targets and updateStrategy narrow which
-Targets are promoted to and at what pace. A PromotionRollout
-is not created for a Stage that governs no Targets: the
-response is a 409 until its selectors match one.
+Promotion, a PromotionRollout that fans the Freight out to
+each of them. The body's targets and updateStrategy narrow
+which Targets are promoted to and at what pace. A
+PromotionRollout is not created for a Stage that governs no
+Targets: the response is a 409 until its selectors match one.
+A server without a database answers 501.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name

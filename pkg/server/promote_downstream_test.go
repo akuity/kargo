@@ -102,13 +102,6 @@ func Test_server_promoteDownstream(t *testing.T) {
 			MatchLabels: map[string]string{"region": "us"},
 		}},
 	}
-	// Targets live in the database.
-	downstreamTargets := []kargoapi.Target{{ObjectMeta: metav1.ObjectMeta{
-		Namespace: testProject.Name,
-		Name:      "us-east",
-		Labels:    map[string]string{"region": "us"},
-	}}}
-
 	// Two more target-aware downstream Stages, named apart from the one above
 	// so that a Stage's downstreams can mix Stages that select Targets with
 	// one that does not.
@@ -117,9 +110,8 @@ func Test_server_promoteDownstream(t *testing.T) {
 	testTargetAwareDownstreamStage3 := testTargetAwareDownstreamStage.DeepCopy()
 	testTargetAwareDownstreamStage3.Name = "fake-downstream-stage-3"
 
-	// A server that creates PromotionRollouts promotes to a target-aware
-	// downstream Stage through one, in place of a PromotionRequest.
-	rolloutsEnabled := &config.ServerConfig{PromotionRolloutsEnabled: true}
+	// A target-aware downstream Stage is promoted to through a
+	// PromotionRollout.
 	authorizeEverything := func(_ *testing.T, s *server) {
 		s.authorizeFn = func(
 			context.Context,
@@ -140,7 +132,6 @@ func Test_server_promoteDownstream(t *testing.T) {
 	// downstreamResponse is the shape of the endpoint's response.
 	type downstreamResponse struct {
 		Promotions        []kargoapi.Promotion        `json:"promotions"`
-		PromotionRequests []kargoapi.PromotionRequest `json:"promotionRequests"`
 		PromotionRollouts []kargoapi.PromotionRollout `json:"promotionRollouts"`
 		Errors            string                      `json:"errors"`
 	}
@@ -170,7 +161,6 @@ func Test_server_promoteDownstream(t *testing.T) {
 			testTargetAwareDownstreamStage3.Name: errNoTargets,
 		},
 	}
-	disabledCreator := &fakeRolloutCreator{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -310,40 +300,36 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: target-aware downstream Stage without a database",
+				name: "target-aware downstream Stage without a database",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testTargetAwareDownstreamStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  authorizeEverything,
+				serverSetup: authorizeEverything,
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					// As without the flag, a Stage that cannot be promoted to
-					// is reported with the rest rather than failing the call.
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					// A Stage that cannot be promoted to is reported with the
+					// rest rather than failing the call.
 					require.Equal(t, http.StatusMultiStatus, w.Code)
 					res := decode(t, w)
 					require.Contains(t, res.Errors, "database is not configured")
 					require.Empty(t, res.PromotionRollouts)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
+
 				},
 			},
 			{
-				name: "rollouts enabled: target-aware downstream Stage yields a PromotionRollout",
+				name: "target-aware downstream Stage yields a PromotionRollout",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testTargetAwareDownstreamStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(happyCreator),
+				serverSetup: promoteWithRollouts(happyCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -351,16 +337,12 @@ func Test_server_promoteDownstream(t *testing.T) {
 					require.Equal(t, http.StatusCreated, w.Code)
 					res := decode(t, w)
 					require.Empty(t, res.Promotions)
-					require.Empty(t, res.PromotionRequests)
-					require.NotContains(t, w.Body.String(), "promotionRequests")
 					require.Equal(t, []string{testTargetAwareDownstreamStage.Name}, stagesOf(res.PromotionRollouts))
 					require.Equal(t, testFreight.Name, res.PromotionRollouts[0].Spec.Freight)
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Empty(t, promos.Items)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
+
 					// Promote downstream promotes to every Target the Stage
 					// governs, at the Stage's pace.
 					require.Equal(t, []rolloutCreation{{
@@ -370,7 +352,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: fans out over downstream Stages with and without Targets",
+				name: "fans out over downstream Stages with and without Targets",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
@@ -379,8 +361,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage3,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(fanOutCreator),
+				serverSetup: promoteWithRollouts(fanOutCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -397,14 +378,11 @@ func Test_server_promoteDownstream(t *testing.T) {
 						[]string{testTargetAwareDownstreamStage2.Name, testTargetAwareDownstreamStage3.Name},
 						stagesOf(res.PromotionRollouts),
 					)
-					require.Empty(t, res.PromotionRequests)
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Len(t, promos.Items, 1)
 					require.Equal(t, testDownstreamStage.Name, promos.Items[0].Spec.Stage)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
+
 					require.ElementsMatch(t, []rolloutCreation{
 						{stage: testTargetAwareDownstreamStage2.Name, freight: testFreight.Name},
 						{stage: testTargetAwareDownstreamStage3.Name, freight: testFreight.Name},
@@ -412,7 +390,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: a rollout that cannot be created is reported with the rest",
+				name: "a rollout that cannot be created is reported with the rest",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
@@ -421,8 +399,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage3,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(failingCreator),
+				serverSetup: promoteWithRollouts(failingCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -435,7 +412,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: Stages governing no Targets do not hold the rest back",
+				name: "Stages governing no Targets do not hold the rest back",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
@@ -444,8 +421,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testTargetAwareDownstreamStage3,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(noTargetsCreator),
+				serverSetup: promoteWithRollouts(noTargetsCreator),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -469,86 +445,27 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts disabled: target-aware downstream Stage yields a PromotionRequest even with a creator",
+				name: "target-aware downstream Stage on a server without a database",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
-					testTargetAwareDownstreamStage,
+					testDownstreamStage,
+					testTargetAwareDownstreamStage2,
 					testFreight,
 				),
-				serverSetup: func(t *testing.T, s *server) {
-					authorizeEverything(t, s)
-					s.rolloutCreator = disabledCreator
-					s.listTargetsFn = func(context.Context, string) ([]kargoapi.Target, error) {
-						return downstreamTargets, nil
-					}
-				},
+				serverSetup: authorizeEverything,
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					// The Stage that selects Targets is reported with the
+					// rest; the one that does not is still promoted to.
+					require.Equal(t, http.StatusMultiStatus, w.Code)
 					res := decode(t, w)
-					require.Len(t, res.PromotionRequests, 1)
+					require.Contains(t, res.Errors, "database is not configured")
 					require.Empty(t, res.PromotionRollouts)
-					require.NotContains(t, w.Body.String(), "promotionRollouts")
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Empty(t, disabledCreator.creations)
-				},
-			},
-			{
-				name: "target-aware downstream Stage yields a PromotionRequest",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testStage,
-					testTargetAwareDownstreamStage,
-					testFreight,
-				),
-				serverSetup: func(_ *testing.T, s *server) {
-					s.authorizeFn = func(
-						context.Context,
-						string,
-						schema.GroupVersionResource,
-						string,
-						client.ObjectKey,
-					) error {
-						return nil
-					}
-					s.listTargetsFn = func(context.Context, string) ([]kargoapi.Target, error) {
-						return downstreamTargets, nil
-					}
-				},
-				body: mustJSONBody(promoteDownstreamRequest{
-					Freight: testFreight.Name,
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-					require.Contains(t, w.Body.String(), "promotionRequests")
-
-					promos := &kargoapi.PromotionList{}
-					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
-					require.Empty(t, promos.Items)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(t, testTargetAwareDownstreamStage.Name, reqs.Items[0].Spec.Stage)
-					require.Equal(t, testFreight.Name, reqs.Items[0].Spec.Freight)
-					// The downstream Stage's selectors are resolved to Targets
-					// at creation.
-					require.Equal(
-						t,
-						[]kargoapi.PromotionRequestTarget{{Name: "us-east"}},
-						reqs.Items[0].Spec.Targets,
-					)
-					require.Len(t, reqs.Items[0].OwnerReferences, 1)
-					require.Equal(
-						t,
-						testTargetAwareDownstreamStage.Name,
-						reqs.Items[0].OwnerReferences[0].Name,
-					)
+					require.Len(t, res.Promotions, 1)
+					require.Equal(t, testDownstreamStage.Name, res.Promotions[0].Spec.Stage)
 				},
 			},
 		},

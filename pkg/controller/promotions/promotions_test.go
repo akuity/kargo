@@ -1518,9 +1518,7 @@ func Test_reconciler_promote_targetContext(t *testing.T) {
 }
 
 // Test_reconciler_promote_rolloutChild verifies that a Promotion created by a
-// PromotionRollout resolves its Freight without a PromotionRequest: it is
-// owned by its target-aware Stage, so there is no PromotionRequest to take
-// the references from.
+// PromotionRollout for its target-aware Stage resolves its Freight.
 func Test_reconciler_promote_rolloutChild(t *testing.T) {
 	scheme := k8sruntime.NewScheme()
 	require.NoError(t, kargoapi.SchemeBuilder.AddToScheme(scheme))

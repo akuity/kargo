@@ -114,48 +114,7 @@ func Test_server_promoteToStage(t *testing.T) {
 			MatchLabels: map[string]string{"region": "us"},
 		}},
 	}
-	// Targets live in the database. One matches the Stage's selector; the
-	// other is present in the Project but must not appear in the resolved list.
-	promoteWithTargets := func(t *testing.T, s *server) {
-		authorizeAllStagesPromote(t, s)
-		s.listTargetsFn = func(context.Context, string) ([]kargoapi.Target, error) {
-			return []kargoapi.Target{
-				{ObjectMeta: metav1.ObjectMeta{
-					Namespace: testProject.Name,
-					Name:      "us-east",
-					Labels:    map[string]string{"region": "us"},
-				}},
-				{ObjectMeta: metav1.ObjectMeta{
-					Namespace: testProject.Name,
-					Name:      "eu-west",
-					Labels:    map[string]string{"region": "eu"},
-				}},
-			}, nil
-		}
-	}
-	// Two Targets match the Stage's selector, so a request may name a proper
-	// subset of them.
-	promoteWithTwoMatchingTargets := func(t *testing.T, s *server) {
-		authorizeAllStagesPromote(t, s)
-		s.listTargetsFn = func(context.Context, string) ([]kargoapi.Target, error) {
-			return []kargoapi.Target{
-				{ObjectMeta: metav1.ObjectMeta{
-					Namespace: testProject.Name,
-					Name:      "us-east",
-					Labels:    map[string]string{"region": "us"},
-				}},
-				{ObjectMeta: metav1.ObjectMeta{
-					Namespace: testProject.Name,
-					Name:      "us-west",
-					Labels:    map[string]string{"region": "us"},
-				}},
-			}, nil
-		}
-	}
-
-	// A server that creates PromotionRollouts promotes to a target-aware
-	// Stage through one, in place of a PromotionRequest.
-	rolloutsEnabled := &config.ServerConfig{PromotionRolloutsEnabled: true}
+	// A target-aware Stage is promoted to through a PromotionRollout.
 	promoteWithRollouts := func(creator *fakeRolloutCreator) func(*testing.T, *server) {
 		return func(t *testing.T, s *server) {
 			authorizeAllStagesPromote(t, s)
@@ -166,7 +125,6 @@ func Test_server_promoteToStage(t *testing.T) {
 	forwardingCreator := &fakeRolloutCreator{}
 	untouchedCreator := &fakeRolloutCreator{}
 	classicCreator := &fakeRolloutCreator{}
-	disabledCreator := &fakeRolloutCreator{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -183,49 +141,27 @@ func Test_server_promoteToStage(t *testing.T) {
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusNotImplemented, w.Code)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
-				},
-			},
-			{
-				name: "rollouts enabled: Target-aware Stage without a database",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  authorizeAllStagesPromote,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotImplemented, w.Code)
 					require.Contains(t, w.Body.String(), "database is not configured")
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
+
 				},
 			},
 			{
-				name: "rollouts enabled: Target-aware Stage yields a PromotionRollout",
+				name: "Target-aware Stage yields a PromotionRollout",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(happyCreator),
+				serverSetup: promoteWithRollouts(happyCreator),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
 					require.Equal(t, http.StatusCreated, w.Code)
-					// The response is the rollout, not a Promotion or a
-					// PromotionRequest, and neither of those was created.
+					// The response is the rollout, not a Promotion, and no
+					// Promotion was created.
 					rollout := &kargoapi.PromotionRollout{}
 					require.NoError(t, json.Unmarshal(w.Body.Bytes(), rollout))
 					require.Equal(t, testStage.Name, rollout.Spec.Stage)
@@ -234,9 +170,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Empty(t, promos.Items)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
+
 					// Nothing narrowed the rollout: every Target the Stage
 					// governs, at the Stage's pace.
 					require.Equal(t, []rolloutCreation{{
@@ -246,14 +180,13 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: the Targets and pace asked for are forwarded",
+				name: "the Targets and pace asked for are forwarded",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(forwardingCreator),
+				serverSetup: promoteWithRollouts(forwardingCreator),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 					Targets: []string{"us-east"},
@@ -279,14 +212,13 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: an empty target list is refused",
+				name: "an empty target list is refused",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(untouchedCreator),
+				serverSetup: promoteWithRollouts(untouchedCreator),
 				// An explicitly empty list; omitempty would drop it from a
 				// marshaled request.
 				body: strings.NewReader(`{"freight": "` + testFreight.Name + `", "targets": []}`),
@@ -297,13 +229,12 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: a rollout that cannot be created is reported",
+				name: "a rollout that cannot be created is reported",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
 				serverSetup: promoteWithRollouts(&fakeRolloutCreator{
 					errs: map[string]error{
 						testStage.Name: libhttp.ErrorStr("does not govern Targets eu-west", http.StatusBadRequest),
@@ -321,13 +252,12 @@ func Test_server_promoteToStage(t *testing.T) {
 			{
 				// The Creator's refusal of a Stage that governs no Targets
 				// reaches the caller with the status it carries.
-				name: "rollouts enabled: a Stage governing no Targets is a conflict",
+				name: "a Stage governing no Targets is a conflict",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
 				serverSetup: promoteWithRollouts(&fakeRolloutCreator{
 					errs: map[string]error{testStage.Name: errNoTargets},
 				}),
@@ -341,20 +271,17 @@ func Test_server_promoteToStage(t *testing.T) {
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Empty(t, promos.Items)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
+
 				},
 			},
 			{
-				name: "rollouts enabled: a Stage that does not select Targets still yields a Promotion",
+				name: "a Stage that does not select Targets still yields a Promotion",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testFreight,
 				),
-				serverConfig: rolloutsEnabled,
-				serverSetup:  promoteWithRollouts(classicCreator),
+				serverSetup: promoteWithRollouts(classicCreator),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
@@ -368,215 +295,22 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts disabled: Target-aware Stage yields a PromotionRequest even with a creator",
+				name: "Target-aware Stage on a server without a database",
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
 					testFreight,
 				),
-				serverSetup: func(t *testing.T, s *server) {
-					promoteWithTargets(t, s)
-					s.rolloutCreator = disabledCreator
-				},
+				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: testFreight.Name,
 				}),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Empty(t, disabledCreator.creations)
-				},
-			},
-			{
-				name: "Target-aware Stage yields a PromotionRequest",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
+					require.Equal(t, http.StatusNotImplemented, w.Code)
+					require.Contains(t, w.Body.String(), "database is not configured")
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Empty(t, promos.Items)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(t, testStage.Name, reqs.Items[0].Spec.Stage)
-					require.Equal(t, testFreight.Name, reqs.Items[0].Spec.Freight)
-					// The Stage's selectors are resolved to Targets at creation.
-					require.Equal(
-						t,
-						[]kargoapi.PromotionRequestTarget{{Name: "us-east"}},
-						reqs.Items[0].Spec.Targets,
-					)
-					require.Len(t, reqs.Items[0].OwnerReferences, 1)
-					require.Equal(t, testStage.Name, reqs.Items[0].OwnerReferences[0].Name)
-				},
-			},
-			{
-				// Taylor's question on #6805: re-promoting the same Freight --
-				// rolling back to it, say -- must still produce a request. The
-				// stand-down guard exists only in the Stage controller's
-				// auto-promotion loop; this path creates unconditionally.
-				name: "re-promoting the same Freight yields a second PromotionRequest",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-					&kargoapi.PromotionRequest{
-						ObjectMeta: metav1.ObjectMeta{
-							Namespace: testProject.Name,
-							Name:      testStage.Name + ".existing.01jexam",
-							Labels: map[string]string{
-								kargoapi.LabelKeyStage: testStage.Name,
-							},
-						},
-						Spec: kargoapi.PromotionRequestSpec{
-							Stage:   testStage.Name,
-							Freight: testFreight.Name,
-							Targets: []kargoapi.PromotionRequestTarget{{Name: "us-east"}},
-						},
-						Status: kargoapi.PromotionRequestStatus{
-							Phase: kargoapi.PromotionRequestPhaseSucceeded,
-						},
-					},
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 2)
-					// Distinct objects: names embed a ULID, so a repeat
-					// promotion of the same Stage and Freight cannot collide.
-					require.NotEqual(t, reqs.Items[0].Name, reqs.Items[1].Name)
-				},
-			},
-			{
-				name: "Target-aware Stage with a target subset yields a scoped PromotionRequest",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-					Targets: []string{"us-east"},
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(
-						t,
-						[]kargoapi.PromotionRequestTarget{{Name: "us-east"}},
-						reqs.Items[0].Spec.Targets,
-					)
-				},
-			},
-			{
-				name: "Target-aware Stage with multiple named targets preserves order",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTwoMatchingTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-					Targets: []string{"us-west", "us-east"},
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(
-						t,
-						[]kargoapi.PromotionRequestTarget{
-							{Name: "us-west"},
-							{Name: "us-east"},
-						},
-						reqs.Items[0].Spec.Targets,
-					)
-				},
-			},
-			{
-				name: "Target-aware Stage with an empty target list is rejected",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: strings.NewReader(
-					`{"freight":"` + testFreight.Name + `","targets":[]}`,
-				),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusBadRequest, w.Code)
-					require.Contains(t, w.Body.String(), "target list cannot be empty")
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
-				},
-			},
-			{
-				name: "Target-aware Stage rejects a target it does not select",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-					Targets: []string{"eu-west"},
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusBadRequest, w.Code)
-					require.Contains(t, w.Body.String(), "is not selected by stage")
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
-				},
-			},
-			{
-				name: "Target-aware Stage rejects a mix of selected and unselected targets",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-					Targets: []string{"us-east", "eu-west"},
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusBadRequest, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
 				},
 			},
 			{
@@ -597,96 +331,6 @@ func Test_server_promoteToStage(t *testing.T) {
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Len(t, promos.Items, 1)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
-				},
-			},
-			{
-				name: "Target-aware Stage honors an explicit updateStrategy",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-					UpdateStrategy: &kargoapi.TargetUpdateStrategy{
-						MaxConcurrent: new(intstr.FromInt(1)),
-						MaxFailures:   new(intstr.FromInt(2)),
-					},
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(
-						t,
-						kargoapi.PromotionRequestUpdateStrategy{
-							MaxConcurrent: 1,
-							MaxFailures:   2,
-						},
-						reqs.Items[0].Spec.UpdateStrategy,
-					)
-				},
-			},
-			{
-				name: "Target-aware Stage calculates updateStrategy from percentages",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTwoMatchingTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-					UpdateStrategy: &kargoapi.TargetUpdateStrategy{
-						MaxConcurrent: new(intstr.FromString("50%")),
-						MaxFailures:   new(intstr.FromString("100%")),
-					},
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(
-						t,
-						kargoapi.PromotionRequestUpdateStrategy{
-							MaxConcurrent: 1,
-							MaxFailures:   2,
-						},
-						reqs.Items[0].Spec.UpdateStrategy,
-					)
-				},
-			},
-			{
-				name: "Target-aware Stage derives updateStrategy when none is provided",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testTargetAwareStage,
-					testFreight,
-				),
-				serverSetup: promoteWithTargets,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Len(t, reqs.Items, 1)
-					require.Equal(
-						t,
-						kargoapi.PromotionRequestUpdateStrategy{},
-						reqs.Items[0].Spec.UpdateStrategy,
-					)
 				},
 			},
 			{
@@ -701,7 +345,7 @@ func Test_server_promoteToStage(t *testing.T) {
 					Origin: testFreight.Origin.String(),
 				}),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					// Nothing resolves an origin for a PromotionRequest, so this
+					// Nothing resolves an origin for a PromotionRollout, so this
 					// must fail loudly rather than fall back to a Promotion
 					// that would bypass the Stage's Targets.
 					require.Equal(t, http.StatusBadRequest, w.Code)
@@ -709,10 +353,6 @@ func Test_server_promoteToStage(t *testing.T) {
 					promos := &kargoapi.PromotionList{}
 					require.NoError(t, c.List(t.Context(), promos, client.InNamespace(testProject.Name)))
 					require.Empty(t, promos.Items)
-
-					reqs := &kargoapi.PromotionRequestList{}
-					require.NoError(t, c.List(t.Context(), reqs, client.InNamespace(testProject.Name)))
-					require.Empty(t, reqs.Items)
 				},
 			},
 			{
