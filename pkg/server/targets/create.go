@@ -9,7 +9,7 @@ import (
 )
 
 type createTargetRequest struct {
-	Target *kargoapi.Target `json:"target"`
+	Target *kargoapi.Target `json:"target" validate:"required"`
 } // @name CreateTargetRequest
 
 // @id CreateTarget

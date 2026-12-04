@@ -12,6 +12,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -45,6 +46,9 @@ func unusedModels(dir string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error listing Go files: %w", err)
 	}
+	paths = slices.DeleteFunc(paths, func(path string) bool {
+		return strings.HasSuffix(path, "_test.go")
+	})
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no Go files in %s", dir)
 	}

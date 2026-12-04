@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if (( BASH_VERSINFO[0] < 5 )); then
+    echo "Error: Bash 5.0 or newer is required (current: $BASH_VERSION)." >&2
+    exit 1
+fi
+
 # Regenerates the Go client under CLIENT_PATH:pkg/x/client/generated from the repo's
 # swagger.json using openapi-generator. The pkg/x/ path signals no stability
 # promise: the published swagger.json is the contract; consumers should
@@ -82,13 +87,13 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 # `rm -rf` below.
 
 if [[ -z "${CONFIG}" ]]; then
-  CONFIG_ARG=""
+  CONFIG_ARG=()
 else
-  CONFIG_ARG="--config ${CONFIG}"
+  CONFIG_ARG=(--config "${CONFIG}")
 fi
 
 rm -rf "${OUT_DIR}"
-java -jar "$GENERATOR_JAR" generate ${CONFIG_ARG} \
+java -jar "$GENERATOR_JAR" generate "${CONFIG_ARG[@]}" \
   -i "${WORK_DIR}/swagger-go-gen.json" \
   -g go \
   -o "${OUT_DIR}" \

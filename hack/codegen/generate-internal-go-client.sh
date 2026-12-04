@@ -6,4 +6,4 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export CLIENT_PATH="pkg/client/internalclient"
 export CONFIG="${SCRIPT_DIR}/internal-go-client-config.yaml"
 
-${SCRIPT_DIR}/generate-go-client.sh
+"${SCRIPT_DIR}/generate-go-client.sh"

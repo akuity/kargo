@@ -202,7 +202,9 @@ func jsonNames(field *ast.Field) []string {
 	}
 	names := make([]string, 0, len(field.Names))
 	for _, ident := range field.Names {
-		names = append(names, ident.Name)
+		if ident.IsExported() {
+			names = append(names, ident.Name)
+		}
 	}
 	return names
 }

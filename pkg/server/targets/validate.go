@@ -17,7 +17,7 @@ import (
 
 func bindTargetForUpdate(c *gin.Context) (*kargoapi.Target, bool) {
 	var req updateTargetRequest
-	if !request.BindJSON(c, req) {
+	if !request.BindJSON(c, &req) {
 		return nil, false
 	}
 	return bindTarget(req.Target, c)
@@ -25,7 +25,7 @@ func bindTargetForUpdate(c *gin.Context) (*kargoapi.Target, bool) {
 
 func bindTargetForCreate(c *gin.Context) (*kargoapi.Target, bool) {
 	var req createTargetRequest
-	if !request.BindJSON(c, req) {
+	if !request.BindJSON(c, &req) {
 		return nil, false
 	}
 	return bindTarget(req.Target, c)
