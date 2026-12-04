@@ -6338,6 +6338,9 @@
     },
     "UpdateTargetRequest": {
       "type": "object",
+      "required": [
+        "target"
+      ],
       "properties": {
         "target": {
           "$ref": "#/definitions/Target"

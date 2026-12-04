@@ -5182,6 +5182,8 @@ components:
       properties:
         target:
           $ref: "#/components/schemas/Target"
+      required:
+      - target
       type: object
     UserClaims:
       example:
