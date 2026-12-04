@@ -2,7 +2,6 @@ package stages
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -28,7 +27,6 @@ import (
 	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
-	"github.com/akuity/kargo/pkg/client/apiserver"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/controller"
@@ -77,7 +75,6 @@ type RegularStageReconciler struct {
 	cfg            ReconcilerConfig
 	client         client.Client
 	apiReader      client.Reader
-	apiClient      *apiserver.Client
 	credentialsDB  credentials.Database
 	eventSender    kargoEvent.Sender
 	healthChecker  health.AggregatingChecker
@@ -99,11 +96,11 @@ func NewRegularStageReconciler(
 	cfg ReconcilerConfig,
 	credentialsDB credentials.Database,
 	healthChecker health.AggregatingChecker,
-	apiClient *apiserver.Client,
+	freightClient freightclient.FreightClient,
 ) *RegularStageReconciler {
 	r := &RegularStageReconciler{
 		cfg:           cfg,
-		apiClient:     apiClient,
+		freightClient: freightClient,
 		credentialsDB: credentialsDB,
 		healthChecker: healthChecker,
 		shardPredicate: controller.ResponsibleFor[kargoapi.Stage]{
@@ -118,9 +115,6 @@ func NewRegularStageReconciler(
 			Jitter:   0.1,
 		},
 	}
-	if apiClient != nil {
-		r.freightClient = apiClient
-	}
 	return r
 }
 
@@ -134,15 +128,6 @@ func (r *RegularStageReconciler) SetupWithManager(
 	eventSender kargoEvent.Sender,
 	natsConn *nats.Conn,
 ) error {
-	// The reconciler writes Freight status through the API server rather than
-	// Kubernetes, so an API server client is required.
-	if r.apiClient == nil {
-		return errors.New(
-			"the regular Stage reconciler requires an API server client; " +
-				"set API_SERVER_ADDRESS",
-		)
-	}
-
 	// Configure client using manager.
 	r.client = kargoMgr.GetClient()
 	r.apiReader = kargoMgr.GetAPIReader()
@@ -1170,7 +1155,7 @@ func (r *RegularStageReconciler) newVerifier() verification.Verifier {
 			r.cfg.RolloutsControllerInstanceID,
 			r.backoffCfg,
 			r.client,
-			r.apiClient,
+			r.freightClient,
 			r.credentialsDB,
 			r.cfg.RolloutsIntegrationEnabled,
 		),

@@ -20,7 +20,6 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
-	"github.com/akuity/kargo/pkg/client/apiserver"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/controller"
@@ -95,7 +94,7 @@ func SetupReconcilerWithManager(
 	subscriberRegistry subscription.SubscriberRegistry,
 	cfg ReconcilerConfig,
 	eventSender kargoEvent.Sender,
-	apiClient *apiserver.Client,
+	freightClient freightclient.FreightClient,
 ) error {
 	if err := ctrl.NewControllerManagedBy(mgr).
 		For(&kargoapi.Warehouse{}).
@@ -117,7 +116,7 @@ func SetupReconcilerWithManager(
 			subscriberRegistry,
 			cfg,
 			eventSender,
-			apiClient,
+			freightClient,
 		)); err != nil {
 		return fmt.Errorf("error building Warehouse reconciler: %w", err)
 	}
@@ -136,11 +135,11 @@ func newReconciler(
 	subscriberRegistry subscription.SubscriberRegistry,
 	cfg ReconcilerConfig,
 	eventSender kargoEvent.Sender,
-	apiClient *apiserver.Client,
+	freightClient freightclient.FreightClient,
 ) *reconciler {
 	r := &reconciler{
 		client:             kubeClient,
-		freightClient:      apiClient,
+		freightClient:      freightClient,
 		credentialsDB:      credentialsDB,
 		subscriberRegistry: subscriberRegistry,
 		cfg:                cfg,

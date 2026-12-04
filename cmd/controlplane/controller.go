@@ -502,11 +502,8 @@ func (o *controllerOptions) setupReconcilers(
 		argoCDClient = argocdMgr.GetClient()
 	}
 
-	// A nil client must reach the reconciler as a nil interface of its own
-	// type, which is what it tests for.
-	var targetGetter promotion.TargetGetter
 	if apiClient != nil {
-		targetGetter = apiClient
+		return errors.New("API client is required")
 	}
 
 	healthCheckers.Initialize(argoCDClient)
@@ -531,7 +528,7 @@ func (o *controllerOptions) setupReconcilers(
 			apiClient,
 		),
 		promotionsReconcilerCfg,
-		targetGetter,
+		apiClient,
 		event.NewDefaultingSender(eventSender, promotionsReconcilerCfg.Name()),
 		apiClient,
 	); err != nil {
