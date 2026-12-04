@@ -11,5 +11,5 @@ export const stageSizer = {
 };
 
 export const stackSizer = {
-  size: () => ({ width: 250, height: 100 })
+  size: () => ({ width: 300, height: 140 })
 };

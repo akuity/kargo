@@ -16,6 +16,7 @@ export type GraphMeta = {
   value?: number;
   id?: string;
   parentNodeId?: string;
+  stageNames?: string[];
 };
 
 // Horizontal space between ranks (subscriptions, Warehouses, each tier of

@@ -126,7 +126,11 @@ describe('stackNodes', () => {
     expect(graph.predecessors(stacked)?.sort()).toEqual(
       [parent, sibling, 'other-warehouse'].sort()
     );
-    expect(graph.node(stacked)).toMatchObject({ value: 2, parentNodeId: parent });
+    expect(graph.node(stacked)).toMatchObject({
+      value: 2,
+      parentNodeId: parent,
+      stageNames: ['shared', 'after']
+    });
   });
 
   test('drops the stack of a parent stacked away under another, keeping its feeders', () => {
@@ -155,6 +159,8 @@ describe('stackNodes', () => {
     expect(graph.nodes().sort()).toEqual(['w2', 'w', 'w3', a, stackedIndexer.index(a)].sort());
     // w3 fed c's stack, so it feeds the stack that took c in
     expect(graph.predecessors(stackedIndexer.index(a))?.sort()).toEqual([a, 'w2', 'w3'].sort());
+    // d, stacked under c first, is named by a's stack, which took c's in
+    expect(graph.node(stackedIndexer.index(a))).toMatchObject({ stageNames: ['b', 'c', 'd'] });
   });
 
   test('replaces all downstream nodes with a single stack of the correct count', () => {
@@ -198,7 +204,7 @@ describe('stackNodes', () => {
     stackNodes([staging], graph, stageByName, 200);
 
     // ab-a's left edge, 850, and half the stack's width
-    expect(graph.node(stackedIndexer.index(staging))).toMatchObject({ x: 975, y: 300 });
+    expect(graph.node(stackedIndexer.index(staging))).toMatchObject({ x: 1000, y: 300 });
   });
 
   test('places the stack where a Stage it replaces was when one drawn is in the way', () => {
@@ -235,7 +241,7 @@ describe('stackNodes', () => {
     stackNodes([apac], graph, stageByName, 200);
 
     // where prod-apac, the nearer of the two to the middle, was
-    expect(graph.node(stackedIndexer.index(apac))).toMatchObject({ x: 975, y: 100 });
+    expect(graph.node(stackedIndexer.index(apac))).toMatchObject({ x: 1000, y: 100 });
     expect(graph.node(prodGov)).toMatchObject({ x: 1000, y: 300 });
   });
 });
