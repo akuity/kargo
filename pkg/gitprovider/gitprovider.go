@@ -2,7 +2,28 @@ package gitprovider
 
 import (
 	"context"
+	"errors"
 	"time"
+)
+
+var (
+	// ErrPullRequestNotFound is returned when a pull request does not exist.
+	ErrPullRequestNotFound = errors.New("pull request not found")
+	// ErrPullRequestClosedUnmerged is returned when a pull request was closed
+	// without being merged and can therefore never be merged.
+	ErrPullRequestClosedUnmerged = errors.New("pull request is closed but not merged")
+	// ErrPullRequestNotMergeable is returned when a pull request is open but
+	// cannot be merged without human intervention (e.g. it has conflicts, or
+	// the provider permanently rejected the merge).
+	ErrPullRequestNotMergeable = errors.New("pull request cannot be merged")
+	// ErrUnsupportedMergeMethod is returned when the requested merge method is
+	// not supported by the provider.
+	ErrUnsupportedMergeMethod = errors.New("unsupported merge method")
+	// ErrMergeInProgress is returned when the provider is already merging the
+	// pull request, typically on behalf of an earlier attempt whose response
+	// was lost. The merge will either complete or be abandoned, so the outcome
+	// should be observed later rather than treated as final.
+	ErrMergeInProgress = errors.New("merge already in progress")
 )
 
 // PullRequestState represents the state of a pull request. e.g. Closed, Open,
@@ -56,7 +77,13 @@ type Interface interface {
 	// Returns:
 	// - *PullRequest: the merged PR if successful
 	// - bool: true if merge was performed, false if PR is not ready to merge
-	// - error: only for actual errors (auth, network, invalid PR, etc.)
+	// - error: only for actual errors (auth, network, invalid PR, etc.).
+	//   Implementations wrap ErrPullRequestNotFound,
+	//   ErrPullRequestClosedUnmerged, ErrPullRequestNotMergeable, or
+	//   ErrUnsupportedMergeMethod when retrying cannot succeed without human
+	//   intervention, so callers can tell those apart from errors that may be
+	//   transient. Implementations wrap ErrMergeInProgress when the provider is
+	//   already merging the PR and the outcome is not yet known.
 	MergePullRequest(context.Context, int64, *MergePullRequestOpts) (*PullRequest, bool, error)
 
 	// DeleteBranch deletes the named branch from the repository. Deleting a
