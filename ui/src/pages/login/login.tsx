@@ -12,8 +12,15 @@ import { KargoLogo } from '@ui/features/common/logo/logo';
 import { KargoLogoVariants } from '@ui/features/common/logo/types';
 import { useGetPublicConfig } from '@ui/gen/api/v2/system/system';
 
-const footerLinkClassName =
-  'text-inherit underline underline-offset-2 hover:text-[color:var(--kargo-color-text)]';
+// The footer is plain markup rather than Typography.Text, whose link reset would
+// drop the underline on hover and focus and draw the focus ring in a color that
+// vanishes in dark. The ring is the link color, as on the project tiles.
+const footerLinkClassName = [
+  'rounded-sm text-inherit underline underline-offset-2',
+  'hover:text-[color:var(--kargo-color-text)]',
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+  'focus-visible:outline-[color:var(--kargo-color-link)]'
+].join(' ');
 
 // Sets the footer's items apart.
 const footerSeparator = (
@@ -37,7 +44,7 @@ const subtitle = (adminAccountEnabled?: boolean, ssoEnabled?: boolean) => {
 
 export const Login = () => {
   useDocumentTitle(['Login']);
-  const { data: response, isLoading } = useGetPublicConfig();
+  const { data: response, isLoading, isError } = useGetPublicConfig();
   const data = response?.data;
   const [params] = useSearchParams();
   const { isLoggedIn } = useAuthContext();
@@ -112,12 +119,21 @@ export const Login = () => {
                   Login is disabled. Please contact your system administrator.
                 </Typography.Text>
               )}
+              {/* The query isn't retried, so without this the card would stand
+                  empty once the error's toast closes. */}
+              {!data && isError && (
+                <Typography.Text>
+                  Couldn&apos;t load the sign-in options. Reload the page to try again.
+                </Typography.Text>
+              )}
             </div>
           </ConfigProvider>
         </Card>
       </main>
 
-      <Typography.Text type='secondary' className='mt-4 flex gap-4 !text-xs'>
+      {/* Wraps, centered, where an unstable build's long version would
+          otherwise overflow a narrow screen. */}
+      <div className='mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[color:var(--kargo-color-text-secondary)]'>
         <span>Kargo {__UI_VERSION__ === 'development' ? 'dev' : __UI_VERSION__}</span>
         {footerSeparator}
         <a
@@ -137,7 +153,7 @@ export const Login = () => {
         >
           GitHub
         </a>
-      </Typography.Text>
+      </div>
     </div>
   );
 };

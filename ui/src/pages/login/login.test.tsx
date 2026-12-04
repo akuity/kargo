@@ -17,7 +17,12 @@ const oidcConfig = { issuerUrl: 'https://kargo.example.com/dex', clientId: 'karg
 const render = (publicConfig: PublicConfig, isDark = false) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(getGetPublicConfigQueryKey(), { data: publicConfig, status: 200 });
-  return renderToStaticMarkup(
+  return renderWith(queryClient, isDark);
+};
+
+// The page's markup over the public config the client holds.
+const renderWith = (queryClient: QueryClient, isDark = false) =>
+  renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ThemeContext.Provider value={{ mode: isDark ? 'dark' : 'light', isDark, setMode: () => {} }}>
         <AuthContext.Provider value={{ isLoggedIn: false, login: () => {}, logout: () => {} }}>
@@ -28,7 +33,6 @@ const render = (publicConfig: PublicConfig, isDark = false) => {
       </ThemeContext.Provider>
     </QueryClientProvider>
   );
-};
 
 // The markup as text, the way it reads: tags gone.
 const text = (markup: string) => markup.replace(/<[^>]*>/g, '');
@@ -101,5 +105,32 @@ describe('Login', () => {
     expect(page).not.toContain('Use the admin password');
     expect(page).not.toContain('Admin password');
     expect(page).not.toContain('Sign in with SSO');
+  });
+
+  test('says when the sign-in options fail to load', async () => {
+    // Without a DOM the fetch can't fail while the page is up, so it fails
+    // first. retryOnMount: false stops the page taking its render for a
+    // fresh attempt and showing the spinner instead.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryOnMount: false } }
+    });
+    await queryClient.prefetchQuery({
+      queryKey: getGetPublicConfigQueryKey(),
+      queryFn: () => Promise.reject(new Error('unreachable'))
+    });
+    const page = text(renderWith(queryClient));
+    expect(page).toContain('Reload the page to try again.');
+    expect(page).not.toContain('Admin password');
+    expect(page).not.toContain('Login is disabled');
+  });
+
+  test('keeps the footer links out of the typography reset', () => {
+    const markup = render({ adminAccountEnabled: true });
+    const footer = markup.slice(markup.lastIndexOf('</main>'));
+    expect(footer).toContain('href="https://docs.kargo.io"');
+    expect(footer).toContain('href="https://github.com/akuity/kargo"');
+    // Typography's link reset drops the underline on hover and focus, and draws
+    // the focus ring in a color that vanishes in dark.
+    expect(footer).not.toContain('ant-typography');
   });
 });
