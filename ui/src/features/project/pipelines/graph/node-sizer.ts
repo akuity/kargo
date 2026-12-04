@@ -10,6 +10,7 @@ export const stageSizer = {
   size: () => ({ width: 300, height: 215 })
 };
 
+// a Stage's size: a stack can show one of its Stages in its place
 export const stackSizer = {
-  size: () => ({ width: 300, height: 140 })
+  size: () => stageSizer.size()
 };
