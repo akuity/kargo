@@ -256,6 +256,8 @@ k8s_resource(
     'kargo-controller-shared-resources-reader:rolebinding',
     'kargo-controller-system-resources-reader:rolebinding',
     'kargo-shared-resources-controller-reader:role',
+    'kargo-controller-token-requester:role',
+    'kargo-controller-token-requester:rolebinding',
     'kargo-test-gpg-signing-key:secret'
   ],
   resource_deps = kargo_image_deps + ['nats']
@@ -353,6 +355,7 @@ k8s_resource(
     'freights.kargo.akuity.io:customresourcedefinition',
     'projectconfigs.kargo.akuity.io:customresourcedefinition',
     'projects.kargo.akuity.io:customresourcedefinition',
+    'promotionrequests.kargo.akuity.io:customresourcedefinition',
     'promotions.kargo.akuity.io:customresourcedefinition',
     'promotiontasks.kargo.akuity.io:customresourcedefinition',
     'stages.kargo.akuity.io:customresourcedefinition',
