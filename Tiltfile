@@ -62,6 +62,16 @@ local_resource(
   labels = ['native-processes'],
   trigger_mode = TRIGGER_MODE_AUTO
 )
+
+# Every workload that runs the Kargo image must wait for all of the binaries
+# that are compiled natively and copied into that image. Otherwise, whichever
+# workload builds the image first can do so before a binary exists.
+kargo_image_deps = [
+  'back-end-compile',
+  'credential-helper-compile',
+  'helm-wrapper-compile'
+]
+
 docker_build(
   'ghcr.io/akuity/kargo',
   '.',
@@ -158,7 +168,7 @@ k8s_resource(
     'kargo-migrate:configmap',
     'kargo-migrate:serviceaccount',
   ],
-  resource_deps = ['back-end-compile', 'postgres'],
+  resource_deps = kargo_image_deps + ['postgres'],
   labels = ['kargo'],
 )
 
@@ -224,7 +234,7 @@ k8s_resource(
     'kargo-api-rollouts:clusterrole',
     'kargo-api-rollouts:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile', 'dex-server', 'db-migrate', 'nats']
+  resource_deps = kargo_image_deps + ['dex-server', 'db-migrate', 'nats']
 )
 
 k8s_resource(
@@ -246,9 +256,11 @@ k8s_resource(
     'kargo-controller-shared-resources-reader:rolebinding',
     'kargo-controller-system-resources-reader:rolebinding',
     'kargo-shared-resources-controller-reader:role',
+    'kargo-controller-token-requester:role',
+    'kargo-controller-token-requester:rolebinding',
     'kargo-test-gpg-signing-key:secret'
   ],
-  resource_deps=['back-end-compile', 'credential-helper-compile', 'helm-wrapper-compile', 'nats']
+  resource_deps = kargo_image_deps + ['nats']
 )
 
 k8s_resource(
@@ -276,6 +288,7 @@ k8s_resource(
     'kargo-external-webhooks-server:configmap',
     'kargo-external-webhooks-server:serviceaccount'
   ],
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -288,7 +301,7 @@ k8s_resource(
     'kargo-garbage-collector:configmap',
     'kargo-garbage-collector:serviceaccount'
   ],
-  resource_deps=['back-end-compile']
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -301,7 +314,7 @@ k8s_resource(
     'kargo-management-controller:configmap',
     'kargo-management-controller:serviceaccount'
   ],
-  resource_deps=['back-end-compile', 'db-migrate', 'nats']
+  resource_deps = kargo_image_deps + ['db-migrate', 'nats']
 )
 
 k8s_resource(
@@ -331,7 +344,7 @@ k8s_resource(
     'kargo-webhooks-server-ns-controller:clusterrole',
     'kargo-webhooks-server-ns-controller:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile', 'ensure-cert-manager', 'nats']
+  resource_deps = kargo_image_deps + ['ensure-cert-manager', 'nats']
 )
 
 k8s_resource(
@@ -342,6 +355,7 @@ k8s_resource(
     'freights.kargo.akuity.io:customresourcedefinition',
     'projectconfigs.kargo.akuity.io:customresourcedefinition',
     'projects.kargo.akuity.io:customresourcedefinition',
+    'promotionrequests.kargo.akuity.io:customresourcedefinition',
     'promotions.kargo.akuity.io:customresourcedefinition',
     'promotiontasks.kargo.akuity.io:customresourcedefinition',
     'stages.kargo.akuity.io:customresourcedefinition',
