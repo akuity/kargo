@@ -54,13 +54,16 @@ export const useReactFlowPipelineGraph = (
   });
   const lastRunRef = useRef(0);
   const functionCalled = useRef(false);
+  // the Stages stacked, by name, as the array is rebuilt whenever the URL
+  // changes, even when they do not
+  const stacked = (stack?.afterNodes || []).join(',');
   // the display settings the current layout was computed with
-  const laidOut = useRef({ hideSubscriptions, mergeEdges });
+  const laidOut = useRef({ hideSubscriptions, mergeEdges, stacked });
 
   useEffect(() => {
     const compute = () => {
       lastRunRef.current = Date.now();
-      laidOut.current = { hideSubscriptions, mergeEdges };
+      laidOut.current = { hideSubscriptions, mergeEdges, stacked };
 
       // eslint-disable-next-line prefer-const
       let { graph, stageByName, maxStageHeight } = layoutGraph(
@@ -84,9 +87,13 @@ export const useReactFlowPipelineGraph = (
         mergeEdges
       );
 
-      graph = stackNodes(stack?.afterNodes || [], graph, stageByName, maxStageHeight);
-
+      // Laid out whole, before any Stages are stacked away, so that stacking or
+      // expanding them leaves every other node where it is. Laid out without
+      // them, dagre would pack the rest anew, e.g. close up a column it had
+      // spread out to line up with a taller one now stacked.
       layout(graph, { disableOptimalOrderHeuristic: true });
+
+      graph = stackNodes(stack?.afterNodes || [], graph, stageByName, maxStageHeight);
 
       const reactFlowNodes: Node[] = [];
       const reactFlowEdges: Edge[] = [];
@@ -213,14 +220,16 @@ export const useReactFlowPipelineGraph = (
 
     // Run the first layout immediately so the graph paints without delay, and
     // likewise one that changes a display setting, such as showing or hiding
-    // subscriptions, which the user has just asked for and is waiting on.
+    // subscriptions, or stacking or expanding Stages, which the user has just
+    // asked for and is waiting on.
     // Subsequent recomputes are throttled to at most once per 3s, since layout
     // is expensive and watch-driven redraws can fire frequently. The watch
     // hooks coalesce their event bursts (see watch-utils debounce), which keeps
     // this throttle from being starved by a constant stream of redraw triggers.
     const displayChanged =
       laidOut.current.hideSubscriptions !== hideSubscriptions ||
-      laidOut.current.mergeEdges !== mergeEdges;
+      laidOut.current.mergeEdges !== mergeEdges ||
+      laidOut.current.stacked !== stacked;
 
     if (!functionCalled.current || displayChanged) {
       functionCalled.current = true;
