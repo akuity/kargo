@@ -4,7 +4,8 @@ import yaml from 'yaml';
 
 import {
   getPromotionStatusPhase,
-  isPromotionPhaseTerminal
+  isPromotionPhaseTerminal,
+  PromotionStatusPhase
 } from '@ui/features/common/promotion-status/utils';
 import { Promotion } from '@ui/gen/api/v2/models';
 import { parseDate } from '@ui/utils/dates';
@@ -48,6 +49,33 @@ export const promotionCompareFn = (
 
 export const getPromotionStartedAt = (promotion?: Promotion) =>
   promotion?.status?.stepExecutionMetadata?.find((meta) => meta?.startedAt)?.startedAt;
+
+// getProgressStepIndex is the step a Promotion's progress points at: the one
+// running while it runs, and the one that stopped it once it has failed,
+// errored or been aborted. A pending or succeeded Promotion points at none.
+export const getProgressStepIndex = (promotion: Promotion): number | undefined => {
+  const phase = getPromotionStatusPhase(promotion) || PromotionStatusPhase.PENDING;
+
+  if (phase === PromotionStatusPhase.PENDING || phase === PromotionStatusPhase.SUCCEEDED) {
+    return undefined;
+  }
+
+  if (!isPromotionPhaseTerminal(phase)) {
+    return promotion.status?.currentStep ?? 0;
+  }
+
+  // currentStep is no use here: after a failure the backend runs on through
+  // the remaining steps, skipping them, and leaves currentStep on the last.
+  // The backend takes the phase from the first step to end in it, passing
+  // over steps that continue on error, and an abort marks the running step
+  // Aborted, so that step is the one that stopped the Promotion. None does
+  // when it stopped before any step ran.
+  const index = (promotion.status?.stepExecutionMetadata ?? []).findIndex(
+    (meta, i) => meta.status === phase && !promotion.spec?.steps?.[i]?.continueOnError
+  );
+
+  return index === -1 ? undefined : index;
+};
 
 export const getPromotionOutputsByStepAlias = (promotion?: Promotion) => {
   return (promotion?.status?.state || {}) as Record<string, object>;
