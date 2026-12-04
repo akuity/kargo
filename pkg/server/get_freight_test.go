@@ -43,6 +43,7 @@ func Test_server_getFreight(t *testing.T) {
 	nameOnlyStorage := &mockFreightStorage{GetFreightFun: returnTestFreight}
 	aliasOnlyStorage := &mockFreightStorage{GetFreightByAliasFun: returnTestFreight}
 	bothFlagsStorage := &mockFreightStorage{}
+	forbiddenStorage := &mockFreightStorage{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -52,6 +53,18 @@ func Test_server_getFreight(t *testing.T) {
 				name: "Project does not exist",
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotFound, w.Code)
+				},
+			},
+			{
+				name:           "not authorized to get Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{

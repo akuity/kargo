@@ -8,6 +8,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/request"
 )
 
@@ -56,7 +57,12 @@ func (s *server) createFreight(c *gin.Context) {
 	// the Project the request is scoped to.
 	freight.Namespace = project
 
-	current, created, err := s.freightClientFn().CreateFreight(ctx, freight)
+	if err := s.authorize(ctx, can.Create().Freight(project, freight.Name)); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	current, created, err := s.storageClient.CreateFreight(ctx, freight)
 	if err != nil {
 		_ = c.Error(fmt.Errorf("create freight: %w", err))
 		return

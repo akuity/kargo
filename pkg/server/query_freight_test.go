@@ -138,6 +138,7 @@ func Test_server_queryFreight(t *testing.T) {
 			return nil, "", errors.New("database is down")
 		},
 	}
+	forbiddenStorage := seededStorage(testFreight1, testFreight2)
 	failingStageStorage := &mockFreightStorage{
 		ListFreightFromOriginFun: func(
 			context.Context,
@@ -158,6 +159,18 @@ func Test_server_queryFreight(t *testing.T) {
 				clientBuilder: fake.NewClientBuilder(),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotFound, w.Code)
+				},
+			},
+			{
+				name:           "not authorized to list freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{
@@ -351,6 +364,11 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			{Type: watch.Deleted, Object: new(newFreight("deleted-wh2", "warehouse-2"))},
 		})
 	emptyStorage := freightOnFirstPoll(nil)
+	forbiddenStorage := freightOnFirstPoll(
+		[]dbstorage.FreightDBWatchEvent{
+			{Type: watch.Added, Object: new(newFreight("freight-1", "warehouse-1"))},
+		},
+	)
 
 	testRESTWatchEndpoint(
 		t, &config.ServerConfig{},
@@ -362,6 +380,19 @@ func Test_server_queryFreight_watch(t *testing.T) {
 				clientBuilder: fake.NewClientBuilder(),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotFound, w.Code)
+				},
+			},
+			{
+				name:           "not authorized to list freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.NotContains(t, w.Body.String(), "freight-1")
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{

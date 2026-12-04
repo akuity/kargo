@@ -15,6 +15,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/auth/can"
 )
 
 type freightGroupList struct {
@@ -184,6 +185,11 @@ func (s *server) queryFreight(c *gin.Context) {
 	// Get origins from query parameters (can be multiple)
 	origins := c.QueryArray("origins")
 
+	if err := s.authorize(ctx, can.List().Freight(project, "")); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
 	if watchMode := c.Query("watch") == trueStr; watchMode {
 		s.watchFreight(c, project, origins, c.Query("resourceVersion"))
 		return
@@ -213,7 +219,7 @@ func (s *server) queryFreight(c *gin.Context) {
 			_ = c.Error(err)
 			return
 		}
-		freight, err = api.ListFreightAvailableToStage(ctx, s.freightClientFn(), stage)
+		freight, err = api.ListFreightAvailableToStage(ctx, s.storageClient, stage)
 		if err != nil {
 			_ = c.Error(fmt.Errorf("get available freight for stage: %w", err))
 			return

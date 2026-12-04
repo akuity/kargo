@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -37,9 +38,29 @@ func Test_server_deleteFreight(t *testing.T) {
 		DeleteFreightFun: func(_ context.Context, _, nameOrAlias string) error {
 			return apierrors.NewNotFound(freightGR, nameOrAlias)
 		},
+		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
+			return nil, nil
+		},
 	}
-	byNameStorage := &mockFreightStorage{DeleteFreightFun: deleteSucceeds}
-	byAliasStorage := &mockFreightStorage{DeleteFreightFun: deleteSucceeds}
+	byNameStorage := &mockFreightStorage{
+		DeleteFreightFun: deleteSucceeds,
+		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
+			return testFreight, nil
+		},
+	}
+	byAliasStorage := &mockFreightStorage{
+		DeleteFreightFun: deleteSucceeds,
+		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
+			return testFreight, nil
+		},
+	}
+	forbiddenStorage := &mockFreightStorage{}
+	forbiddenDeleteStorage := &mockFreightStorage{
+		DeleteFreightFun: deleteSucceeds,
+		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
+			return testFreight, nil
+		},
+	}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -52,6 +73,18 @@ func Test_server_deleteFreight(t *testing.T) {
 				},
 			},
 			{
+				name:           "not authorized to get Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
+				},
+			},
+			{
 				name:           "Freight does not exist",
 				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
 				freightStorage: notFoundStorage,
@@ -60,8 +93,32 @@ func Test_server_deleteFreight(t *testing.T) {
 					require.Equal(
 						t,
 						[][]any{{testProject.Name, testFreight.Name}},
-						notFoundStorage.CallsTo("DeleteFreight"),
+						notFoundStorage.CallsTo("GetFreightByNameOrAlias"),
 					)
+				},
+			},
+			{
+				name:           "not authorized to delete Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenDeleteStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = func(
+						ctx context.Context,
+						verb string,
+						gvr schema.GroupVersionResource,
+						subresource string,
+						key client.ObjectKey,
+					) error {
+						if verb == "delete" {
+							return denyAllAuthorization(ctx, verb, gvr, subresource, key)
+						}
+						return nil
+					}
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Len(t, forbiddenDeleteStorage.CallsTo("GetFreightByNameOrAlias"), 1)
+					require.Empty(t, forbiddenDeleteStorage.CallsTo("DeleteFreight"))
 				},
 			},
 			{
@@ -70,6 +127,9 @@ func Test_server_deleteFreight(t *testing.T) {
 				freightStorage: &mockFreightStorage{
 					DeleteFreightFun: func(context.Context, string, string) error {
 						return errors.New("something went wrong")
+					},
+					GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
+						return testFreight, nil
 					},
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
@@ -98,7 +158,7 @@ func Test_server_deleteFreight(t *testing.T) {
 					require.Equal(t, http.StatusNoContent, w.Code)
 					require.Equal(
 						t,
-						[][]any{{testProject.Name, testFreight.Alias}},
+						[][]any{{testProject.Name, testFreight.Name}},
 						byAliasStorage.CallsTo("DeleteFreight"),
 					)
 				},

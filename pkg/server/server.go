@@ -87,8 +87,6 @@ type server struct {
 
 	storageClient freightStorage
 
-	freightClientFn func() freightclient.FreightClient
-
 	// The following behaviors are overridable for testing purposes:
 
 	// Common lookups:
@@ -196,7 +194,6 @@ func NewServer(
 	s.getAnalysisTemplateFn = rollouts.GetAnalysisTemplate
 	s.getClusterAnalysisTemplateFn = rollouts.GetClusterAnalysisTemplate
 	s.getAnalysisRunFn = rollouts.GetAnalysisRun
-	s.freightClientFn = s.freightClient
 
 	return s
 }
@@ -474,8 +471,4 @@ func (s *server) targetStatusStore() targetstatusstore.Store {
 		return nil
 	}
 	return targetstatusstore.New(s.db)
-}
-
-func (s *server) freightClient() freightclient.FreightClient {
-	return s.storageClient
 }

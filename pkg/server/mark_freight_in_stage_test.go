@@ -35,6 +35,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 		return nil
 	}
 	invalidBodyStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
+	forbiddenStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
 	singleStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
 	multiStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
 	emptyStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
@@ -72,6 +73,19 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Empty(t, invalidBodyStorage.Calls())
+				},
+			},
+			{
+				name:           "not authorized to update Freight",
+				body:           body("fake-freight"),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{
@@ -159,6 +173,11 @@ func Test_server_clearStageFreights(t *testing.T) {
 			return errors.New("something went wrong")
 		},
 	}
+	forbiddenStorage := &mockFreightStorage{
+		ClearStageFreightsFun: func(context.Context, string, string) error {
+			return nil
+		},
+	}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -169,6 +188,18 @@ func Test_server_clearStageFreights(t *testing.T) {
 				clientBuilder: fake.NewClientBuilder(),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotFound, w.Code)
+				},
+			},
+			{
+				name:           "not authorized to update Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{
@@ -216,6 +247,7 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 		return nil
 	}
 	invalidBodyStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
+	forbiddenStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
 	verifiedStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
 	multiStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
 	defaultedStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
@@ -251,6 +283,19 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Empty(t, invalidBodyStorage.Calls())
+				},
+			},
+			{
+				name:           "not authorized to update Freight",
+				body:           body(&verifiedAt, "fake-freight"),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{

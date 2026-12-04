@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,10 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -58,6 +61,20 @@ type restTestCase struct {
 	// is served. Use this to inject context-bound values like a user.Identity.
 	ctxSetup   func(context.Context) context.Context
 	assertions func(*testing.T, *httptest.ResponseRecorder, client.Client)
+}
+
+// denyAllAuthorization is an authorizeFn that rejects every request, the way
+// the real authorizer rejects a caller lacking the needed permission. Use it
+// from serverSetup to exercise an endpoint's authorization checks, which the
+// harness otherwise bypasses.
+func denyAllAuthorization(
+	_ context.Context,
+	_ string,
+	gvr schema.GroupVersionResource,
+	_ string,
+	key client.ObjectKey,
+) error {
+	return apierrors.NewForbidden(gvr.GroupResource(), key.Name, errors.New("not authorized"))
 }
 
 // clusterScopedTestKinds mirrors the +kubebuilder:resource:scope=Cluster
@@ -175,7 +192,6 @@ func testRESTEndpoint(
 			if s.storageClient == nil {
 				s.storageClient = &mockFreightStorage{}
 			}
-			s.freightClientFn = s.freightClient
 
 			if testCase.serverSetup != nil {
 				testCase.serverSetup(t, s)
@@ -212,6 +228,9 @@ type restWatchTestCase struct {
 	// freightStorage optionally replaces the server's Freight storage. When
 	// nil, an empty mockFreightStorage is used.
 	freightStorage freightStorage
+	// serverSetup is an optional function that can be used to perform additional
+	// case-specific server initialization.
+	serverSetup func(*testing.T, *server)
 	// operations is an optional function that performs operations on the client
 	// asynchronously after the watch has been established. This allows tests to
 	// trigger events (Create, Update, Delete) that the watch will observe.
@@ -289,7 +308,10 @@ func testRESTWatchEndpoint(
 				freightStorage: storage,
 				watchStarted:   started,
 			}
-			s.freightClientFn = s.freightClient
+
+			if testCase.serverSetup != nil {
+				testCase.serverSetup(t, s)
+			}
 
 			u := url
 			if testCase.url != "" {

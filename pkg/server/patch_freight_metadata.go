@@ -7,6 +7,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/request"
 )
 
@@ -52,7 +53,12 @@ func (s *server) patchFreightMetadata(c *gin.Context) {
 		return
 	}
 
-	err := s.freightClientFn().PatchFreightMetadata(ctx, project, freightName, req.Metadata)
+	if err := s.authorize(ctx, can.Update().Freight(project, freightName)); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	err := s.storageClient.PatchFreightMetadata(ctx, project, freightName, req.Metadata)
 
 	if err != nil {
 		_ = c.Error(err)

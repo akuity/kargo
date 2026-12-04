@@ -69,6 +69,7 @@ func Test_server_createFreight(t *testing.T) {
 
 	missingFreightStorage := &mockFreightStorage{}
 	missingNameStorage := &mockFreightStorage{}
+	forbiddenStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
 	createStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
 	createWithMetadataStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
 	otherProjectStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
@@ -105,6 +106,19 @@ func Test_server_createFreight(t *testing.T) {
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Empty(t, missingNameStorage.Calls())
+				},
+			},
+			{
+				name:           "not authorized to create Freight",
+				body:           mustJSONBody(createFreightRequest{Freight: newFreight}),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{

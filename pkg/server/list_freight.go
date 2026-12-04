@@ -12,6 +12,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/auth/can"
 )
 
 // @id ListFreightFromOrigin
@@ -56,7 +57,12 @@ func (s *server) listFreightFromOrigin(c *gin.Context) {
 		Name: originName,
 	}
 
-	freight, err := s.freightClientFn().ListFreightFromOrigin(ctx, project, origin, opts)
+	if err = s.authorize(ctx, can.List().Freight(project, "")); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	freight, err := s.storageClient.ListFreightFromOrigin(ctx, project, origin, opts)
 	if err != nil {
 		if strings.Contains(err.Error(), "unsupported AvailabilityStrategy") {
 			err = libhttp.Error(err, http.StatusBadRequest)

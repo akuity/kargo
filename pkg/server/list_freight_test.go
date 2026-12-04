@@ -111,6 +111,7 @@ func Test_server_listFreightFromOrigin(t *testing.T) {
 		errors.New(`unsupported AvailabilityStrategy "Bogus"`),
 	)
 	failingStorage := listFreightFromOriginStorage(nil, errors.New("database is down"))
+	forbiddenStorage := listFreightFromOriginStorage(nil, nil)
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -138,6 +139,18 @@ func Test_server_listFreightFromOrigin(t *testing.T) {
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Contains(t, w.Body.String(), "invalid requiredSoakTime")
+				},
+			},
+			{
+				name:           "not authorized to list Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{

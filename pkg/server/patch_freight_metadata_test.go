@@ -32,6 +32,7 @@ func Test_server_patchFreightMetadata(t *testing.T) {
 	missingBodyStorage := &mockFreightStorage{}
 	emptyMetadataStorage := &mockFreightStorage{}
 	emptyKeyStorage := &mockFreightStorage{}
+	forbiddenStorage := &mockFreightStorage{}
 	notFoundStorage := &mockFreightStorage{
 		PatchFreightMetadataFun: func(
 			_ context.Context,
@@ -88,6 +89,19 @@ func Test_server_patchFreightMetadata(t *testing.T) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Contains(t, w.Body.String(), "must not be empty")
 					require.Empty(t, emptyKeyStorage.Calls())
+				},
+			},
+			{
+				name:           "not authorized to update Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				body:           bytes.NewBufferString(`{"metadata":{"key":"value"}}`),
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{

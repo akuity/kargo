@@ -45,6 +45,7 @@ func Test_server_patchFreightAliasHandler(t *testing.T) {
 	byNameStorage := &mockFreightStorage{PatchFreightAliasFun: patchSucceeds}
 	byAliasStorage := &mockFreightStorage{PatchFreightAliasFun: patchSucceeds}
 	missingAliasStorage := &mockFreightStorage{}
+	forbiddenStorage := &mockFreightStorage{PatchFreightAliasFun: patchSucceeds}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -64,6 +65,18 @@ func Test_server_patchFreightAliasHandler(t *testing.T) {
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Empty(t, missingAliasStorage.Calls())
+				},
+			},
+			{
+				name:           "not authorized to update Freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{
