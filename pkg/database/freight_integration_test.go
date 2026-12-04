@@ -64,7 +64,7 @@ func TestFreightIntegration(t *testing.T) {
 			},
 		},
 		{
-			name: "names are unique within a Project, aliases across all Projects",
+			name: "names and aliases are unique within a Project",
 			run: func(t *testing.T, queries *Queries) {
 				ctx := context.Background()
 				first := newFreight("demo", "abc")
@@ -79,9 +79,6 @@ func TestFreightIntegration(t *testing.T) {
 				databasetest.RequirePGError(t, err, "23505")
 				other := newFreight("other", "abc")
 				other.Alias = alias("happy-cat")
-				_, err = queries.CreateFreight(ctx, other)
-				databasetest.RequirePGError(t, err, "23505")
-				other.Alias = alias("sad-dog")
 				_, err = queries.CreateFreight(ctx, other)
 				require.NoError(t, err)
 				// Any number of pieces of Freight may have no alias.

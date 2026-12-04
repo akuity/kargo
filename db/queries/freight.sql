@@ -259,3 +259,68 @@ WHERE id IN (
     UNION SELECT freight_id FROM verified_stages
     UNION SELECT freight_id FROM approved_stages
 );
+
+-- ===
+-- Importing Freight resources kept in Kubernetes before Freight moved to the
+-- database. Remove once upgrading from a release that kept Freight in
+-- Kubernetes is no longer supported.
+-- ===
+
+-- Writes a piece of Freight and its Stage records in one statement, so the
+-- import is all or nothing. A new row takes the resource's UID, creation
+-- time and alias. A live row of the same name, which a Warehouse may have
+-- written before the import got to it, is kept and merged into: it keeps its
+-- id and alias, takes the earlier discovery time, gains the metadata keys it
+-- lacks, and gains the Stage records it lacks. Each kind of Stage record is
+-- passed as a JSON array of objects with the columns' names.
+-- name: ImportFreight :one
+WITH upserted AS (
+    INSERT INTO freight (
+        id,
+        project_name,
+        name,
+        alias,
+        origin_kind,
+        origin_name,
+        artifacts_data,
+        discovered_at,
+        created_at,
+        metadata
+    )
+    VALUES (
+        sqlc.arg(id)::uuid,
+        sqlc.arg(project_name)::text,
+        sqlc.arg(name)::text,
+        sqlc.narg(alias)::text,
+        sqlc.arg(origin_kind)::text,
+        sqlc.arg(origin_name)::text,
+        sqlc.arg(artifacts_data)::text,
+        sqlc.arg(discovered_at)::timestamptz,
+        sqlc.arg(created_at)::timestamptz,
+        sqlc.arg(metadata)::jsonb
+    )
+    ON CONFLICT (project_name, name) WHERE deleted_at IS NULL DO UPDATE SET
+        discovered_at = LEAST(freight.discovered_at, EXCLUDED.discovered_at),
+        metadata = EXCLUDED.metadata || freight.metadata,
+        updated_at = GREATEST(clock_timestamp(), freight.updated_at + interval '1 microsecond')
+    RETURNING id, project_name
+), current_stages AS (
+    INSERT INTO freight_current_stages (freight_id, project_name, stage_name, since)
+    SELECT upserted.id, upserted.project_name, s.stage_name, s.since
+    FROM upserted, jsonb_to_recordset(sqlc.arg(current_stages)::jsonb)
+        AS s (stage_name text, since timestamptz)
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+), verified_stages AS (
+    INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at, longest_soak)
+    SELECT upserted.id, upserted.project_name, s.stage_name, s.verified_at, s.longest_soak
+    FROM upserted, jsonb_to_recordset(sqlc.arg(verified_stages)::jsonb)
+        AS s (stage_name text, verified_at timestamptz, longest_soak interval)
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+), approved_stages AS (
+    INSERT INTO freight_approved_stages (freight_id, project_name, stage_name, approved_at)
+    SELECT upserted.id, upserted.project_name, s.stage_name, s.approved_at
+    FROM upserted, jsonb_to_recordset(sqlc.arg(approved_stages)::jsonb)
+        AS s (stage_name text, approved_at timestamptz)
+    ON CONFLICT (freight_id, stage_name) DO NOTHING
+)
+SELECT id FROM upserted;

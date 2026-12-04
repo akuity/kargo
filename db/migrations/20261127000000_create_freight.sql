@@ -31,9 +31,10 @@ CREATE TABLE freight (
 
 -- Unique indexes are partial to filter out deleted freight
 CREATE UNIQUE INDEX freight_project_name_name_idx ON freight (project_name, name) WHERE deleted_at IS NULL;
--- Alias is nullable, however NULLs are distinct in postgres
--- TODO: Alias is unique per-cluster right now. We can make it per-project in the future
-CREATE UNIQUE INDEX freight_alias_idx ON freight (alias) WHERE deleted_at IS NULL;
+-- Alias is nullable, however NULLs are distinct in postgres.
+-- Unique per Project, as it was when Freight was kept in Kubernetes, so that
+-- every imported Freight resource keeps its alias.
+CREATE UNIQUE INDEX freight_alias_idx ON freight (project_name, alias) WHERE deleted_at IS NULL;
 
 -- Index to track changed freight. updated_at for live freight, deleted_at for soft-deleted.
 CREATE INDEX freight_project_changed_at_idx

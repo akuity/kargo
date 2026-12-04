@@ -46,7 +46,6 @@ func TestNewWebhook(t *testing.T) {
 	require.NotNil(t, w.getAvailableFreightAliasFn)
 	require.NotNil(t, w.validateProjectFn)
 	require.NotNil(t, w.listFreightFn)
-	require.NotNil(t, w.listStagesFn)
 	require.NotNil(t, w.getWarehouseFn)
 	require.NotNil(t, w.validateFreightArtifactsFn)
 	require.NotNil(t, w.isRequestFromKargoControlplaneFn)
@@ -958,75 +957,13 @@ func Test_webhook_ValidateUpdate(t *testing.T) {
 }
 
 func Test_webhook_ValidateDelete(t *testing.T) {
-	scheme := runtime.NewScheme()
-	require.NoError(t, kargoapi.AddToScheme(scheme))
-
-	testCases := map[string]struct {
-		input     *kargoapi.Freight
-		webhook   *webhook
-		shouldErr bool
-	}{
-		"idle freight": {
-			input: &kargoapi.Freight{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: "fake-freight",
-				},
-			},
-			webhook: &webhook{
-				listStagesFn: func(
-					context.Context,
-					client.ObjectList,
-					...client.ListOption,
-				) error {
-					return nil
-				},
-			},
-			shouldErr: false,
-		},
-		"in-use freight": {
-			input: &kargoapi.Freight{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: "fake-freight",
-				},
-			},
-			webhook: &webhook{
-				listStagesFn: func(
-					_ context.Context,
-					objList client.ObjectList,
-					_ ...client.ListOption,
-				) error {
-					stages, ok := objList.(*kargoapi.StageList)
-					require.True(t, ok)
-					stages.Items = []kargoapi.Stage{
-						{
-							ObjectMeta: metav1.ObjectMeta{
-								Name: "fake-stage",
-							},
-							Status: kargoapi.StageStatus{
-								FreightHistory: kargoapi.FreightHistory{{
-									ID: "fake-id",
-								}},
-							},
-						},
-					}
-					return nil
-				},
-			},
-			shouldErr: true,
-		},
-	}
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			_, err := tc.webhook.ValidateDelete(t.Context(), tc.input)
-			if tc.shouldErr {
-				require.Error(t, err)
-				require.True(t, apierrors.IsForbidden(err))
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
+	t.Parallel()
+	// Even Freight a Stage is using: the resource is only awaiting import.
+	_, err := (&webhook{}).ValidateDelete(
+		t.Context(),
+		&kargoapi.Freight{ObjectMeta: metav1.ObjectMeta{Name: "fake-freight"}},
+	)
+	require.NoError(t, err)
 }
 
 func Test_webhook_ValidateFreightArtifacts(t *testing.T) {

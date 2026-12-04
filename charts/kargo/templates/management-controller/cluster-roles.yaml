@@ -71,6 +71,17 @@ rules:
   - projectconfigs
   verbs:
   - create
+# Freight resources left by releases that kept Freight in Kubernetes are
+# imported into the database and then deleted.
+- apiGroups:
+  - kargo.akuity.io
+  resources:
+  - freights
+  verbs:
+  - delete
+  - get
+  - list
+  - watch
 - apiGroups:
   - kargo.akuity.io
   resources:
