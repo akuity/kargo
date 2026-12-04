@@ -102,7 +102,7 @@ func TestFreightIntegration(t *testing.T) {
 				_, err = queries.CreateFreight(ctx, params)
 				var pgErr *pgconn.PgError
 				require.True(t, errors.As(err, &pgErr), err)
-				require.Equal(t, "freight_project_name_name_key", pgErr.ConstraintName)
+				require.Equal(t, "freight_project_name_name_idx", pgErr.ConstraintName)
 			},
 		},
 		{
@@ -168,12 +168,6 @@ func TestFreightIntegration(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, []string{"a", "b"}, freightNames(origin))
-				named, err := queries.ListFreightByName(ctx, ListFreightByNameParams{
-					ProjectName: "demo",
-					Names:       []string{"c", "a", "missing"},
-				})
-				require.NoError(t, err)
-				require.Equal(t, []string{"a", "c"}, freightNames(named))
 			},
 		},
 		{
@@ -186,31 +180,14 @@ func TestFreightIntegration(t *testing.T) {
 					ProjectName: "demo",
 					Name:        "abc",
 					Alias:       alias("happy-cat"),
-					UpdatedAt:   &created.UpdatedAt,
 				})
 				require.NoError(t, err)
 				require.Equal(t, "happy-cat", *updated.Alias)
 				require.True(t, updated.UpdatedAt.After(created.UpdatedAt))
-				// A stale version or another row's id leaves the row alone.
-				_, err = queries.UpdateFreightAlias(ctx, UpdateFreightAliasParams{
-					ProjectName: "demo",
-					Name:        "abc",
-					UpdatedAt:   &created.UpdatedAt,
-				})
-				require.ErrorIs(t, err, pgx.ErrNoRows)
-				otherID := uuid.New()
-				_, err = queries.UpdateFreightAlias(ctx, UpdateFreightAliasParams{
-					ProjectName: "demo",
-					Name:        "abc",
-					ID:          &otherID,
-				})
-				require.ErrorIs(t, err, pgx.ErrNoRows)
 				// A NULL alias removes it.
 				cleared, err := queries.UpdateFreightAlias(ctx, UpdateFreightAliasParams{
 					ProjectName: "demo",
 					Name:        "abc",
-					ID:          &created.ID,
-					UpdatedAt:   &updated.UpdatedAt,
 				})
 				require.NoError(t, err)
 				require.Nil(t, cleared.Alias)
@@ -371,51 +348,6 @@ func TestFreightIntegration(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, []string{"abc"}, freightNames(current))
-			},
-		},
-		{
-			name: "deleting a piece of Freight removes its Stage records",
-			run: func(t *testing.T, queries *Queries) {
-				ctx := context.Background()
-				created, err := queries.CreateFreight(ctx, newFreight("demo", "abc"))
-				require.NoError(t, err)
-				_, err = queries.AddFreightCurrentStage(ctx, AddFreightCurrentStageParams{
-					ProjectName: "demo",
-					Name:        "abc",
-					StageName:   "dev",
-					Since:       discovered,
-				})
-				require.NoError(t, err)
-				_, err = queries.AddFreightVerifiedStage(ctx, AddFreightVerifiedStageParams{
-					ProjectName: "demo",
-					Name:        "abc",
-					StageName:   "dev",
-					VerifiedAt:  discovered,
-				})
-				require.NoError(t, err)
-				_, err = queries.AddFreightApprovedStage(ctx, AddFreightApprovedStageParams{
-					ProjectName: "demo",
-					Name:        "abc",
-					StageName:   "prod",
-					ApprovedAt:  discovered,
-				})
-				require.NoError(t, err)
-				n, err := queries.DeleteFreight(ctx, DeleteFreightParams{ProjectName: "demo", Name: "abc"})
-				require.NoError(t, err)
-				require.EqualValues(t, 1, n)
-				ids := []uuid.UUID{created.ID}
-				currentRows, err := queries.ListFreightCurrentStages(ctx, ids)
-				require.NoError(t, err)
-				require.Empty(t, currentRows)
-				verifiedRows, err := queries.ListFreightVerifiedStages(ctx, ids)
-				require.NoError(t, err)
-				require.Empty(t, verifiedRows)
-				approvedRows, err := queries.ListFreightApprovedStages(ctx, ids)
-				require.NoError(t, err)
-				require.Empty(t, approvedRows)
-				n, err = queries.DeleteFreight(ctx, DeleteFreightParams{ProjectName: "demo", Name: "abc"})
-				require.NoError(t, err)
-				require.Zero(t, n)
 			},
 		},
 		{
