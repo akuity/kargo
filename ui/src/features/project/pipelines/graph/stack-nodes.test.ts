@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { Stage } from '@ui/gen/api/v2/models';
 
 import { stackedIndexer } from './node-indexer';
-import { stackNodes } from './stack-nodes';
+import { nodesOnlyIntoStacks, stackNodes } from './stack-nodes';
 
 const stageId = (name: string) => `stage/${name}-uid/${name}`;
 
@@ -237,5 +237,27 @@ describe('stackNodes', () => {
     // where prod-apac, the nearer of the two to the middle, was
     expect(graph.node(stackedIndexer.index(apac))).toMatchObject({ x: 975, y: 100 });
     expect(graph.node(prodGov)).toMatchObject({ x: 1000, y: 300 });
+  });
+});
+
+describe('nodesOnlyIntoStacks', () => {
+  test('gives the nodes every edge out of which ends at a stack', () => {
+    const stack = stackedIndexer.index(stageId('parent'));
+
+    const edges = [
+      // stacked from: its only edge is into its stack
+      { source: stageId('parent'), target: stack },
+      // a sibling feeding the same stack, and nothing else
+      { source: stageId('sibling'), target: stack },
+      // a sibling feeding the stack and a Stage still drawn
+      { source: stageId('other'), target: stack },
+      { source: stageId('other'), target: stageId('drawn') },
+      // no stack at all
+      { source: 'warehouse', target: stageId('parent') }
+    ];
+
+    expect([...nodesOnlyIntoStacks(edges)].sort()).toEqual(
+      [stageId('parent'), stageId('sibling')].sort()
+    );
   });
 });

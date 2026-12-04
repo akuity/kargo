@@ -160,6 +160,20 @@ const placeStack = (graph: graphlib.Graph, index: string, spots: Node[]) => {
   }
 };
 
+// nodesOnlyIntoStacks is the nodes every edge out of which ends at a stack:
+// all that comes after them is stacked already, so they have nothing left to
+// stack. A node with an edge to anything else drawn has.
+export const nodesOnlyIntoStacks = (edges: { source: string; target: string }[]): Set<string> => {
+  const intoStacks = new Set<string>();
+  const elsewhere = new Set<string>();
+
+  for (const edge of edges) {
+    (stackedIndexer.is(edge.target) ? intoStacks : elsewhere).add(edge.source);
+  }
+
+  return new Set([...intoStacks].filter((source) => !elsewhere.has(source)));
+};
+
 const getAllSuccessors = (afterNode: string, graph: graphlib.Graph) => {
   const successors = new Set<string>();
   const visited = new Set<string>();

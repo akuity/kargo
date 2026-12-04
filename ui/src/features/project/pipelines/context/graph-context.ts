@@ -13,6 +13,9 @@ export type GraphContextType = {
   stackedNodesParents: string[];
   onStack(parentNode: string): void;
   onUnstack(parentNode: string): void;
+  // the nodes all that comes after which is stacked already, which have
+  // nothing left to stack
+  onlyIntoStacks: Set<string>;
 
   // false during the first render pass so each CustomNode renders a cheap
   // fixed-size placeholder. ReactFlow always mounts every node once -- even

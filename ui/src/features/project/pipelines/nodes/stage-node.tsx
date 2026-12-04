@@ -326,7 +326,10 @@ export const StageNode = (props: { stage: Stage }) => {
 
       {resumeAutoPromotionDrawer}
 
+      {/* nothing to stack once all after the Stage is stacked already, such
+          as a sibling of a stacked Stage promoting only to its stack */}
       {!graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+        !graphContext?.onlyIntoStacks?.has(stageNodeIndex) &&
         totalSubscribersToThisStage > 0 && (
           <Button
             style={{ width: 16, height: 16 }}
