@@ -913,11 +913,11 @@ type ApiCreateTargetRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
 	project string
-	body *Target
+	body *CreateTargetRequest
 }
 
 // Target resource
-func (r ApiCreateTargetRequest) Body(body Target) ApiCreateTargetRequest {
+func (r ApiCreateTargetRequest) Body(body CreateTargetRequest) ApiCreateTargetRequest {
 	r.body = &body
 	return r
 }
@@ -8074,11 +8074,11 @@ type ApiUpdateTargetRequest struct {
 	ApiService *CoreAPIService
 	project string
 	targetName string
-	body *Target
+	body *UpdateTargetRequest
 }
 
 // Target resource
-func (r ApiUpdateTargetRequest) Body(body Target) ApiUpdateTargetRequest {
+func (r ApiUpdateTargetRequest) Body(body UpdateTargetRequest) ApiUpdateTargetRequest {
 	r.body = &body
 	return r
 }
