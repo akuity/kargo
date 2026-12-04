@@ -19,7 +19,7 @@
 }
 
 @media (max-width: 996px) {
-    .navbar__items--right .version_dropdown {
+    .navbar__items .version_dropdown {
         display: none;
     }
 
