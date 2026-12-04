@@ -8,5 +8,5 @@
 import type { Target } from './target';
 
 export interface CreateTargetRequest {
-  target?: Target;
+  target: Target;
 }

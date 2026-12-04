@@ -13,6 +13,8 @@ package generated
 import (
 	"encoding/json"
 	"github.com/akuity/kargo/api/v1alpha1"
+	"bytes"
+	"fmt"
 )
 
 // checks if the CreateTargetRequest type satisfies the MappedNullable interface at compile time
@@ -20,15 +22,18 @@ var _ MappedNullable = &CreateTargetRequest{}
 
 // CreateTargetRequest struct for CreateTargetRequest
 type CreateTargetRequest struct {
-	Target *v1alpha1.Target `json:"target,omitempty"`
+	Target v1alpha1.Target `json:"target"`
 }
+
+type _CreateTargetRequest CreateTargetRequest
 
 // NewCreateTargetRequest instantiates a new CreateTargetRequest object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCreateTargetRequest() *CreateTargetRequest {
+func NewCreateTargetRequest(target v1alpha1.Target) *CreateTargetRequest {
 	this := CreateTargetRequest{}
+	this.Target = target
 	return &this
 }
 
@@ -40,36 +45,28 @@ func NewCreateTargetRequestWithDefaults() *CreateTargetRequest {
 	return &this
 }
 
-// GetTarget returns the Target field value if set, zero value otherwise.
+// GetTarget returns the Target field value
 func (o *CreateTargetRequest) GetTarget() v1alpha1.Target {
-	if o == nil || IsNil(o.Target) {
+	if o == nil {
 		var ret v1alpha1.Target
 		return ret
 	}
-	return *o.Target
+
+	return o.Target
 }
 
-// GetTargetOk returns a tuple with the Target field value if set, nil otherwise
+// GetTargetOk returns a tuple with the Target field value
 // and a boolean to check if the value has been set.
 func (o *CreateTargetRequest) GetTargetOk() (*v1alpha1.Target, bool) {
-	if o == nil || IsNil(o.Target) {
+	if o == nil {
 		return nil, false
 	}
-	return o.Target, true
+	return &o.Target, true
 }
 
-// HasTarget returns a boolean if a field has been set.
-func (o *CreateTargetRequest) HasTarget() bool {
-	if o != nil && !IsNil(o.Target) {
-		return true
-	}
-
-	return false
-}
-
-// SetTarget gets a reference to the given v1alpha1.Target and assigns it to the Target field.
+// SetTarget sets field value
 func (o *CreateTargetRequest) SetTarget(v v1alpha1.Target) {
-	o.Target = &v
+	o.Target = v
 }
 
 func (o CreateTargetRequest) MarshalJSON() ([]byte, error) {
@@ -82,10 +79,45 @@ func (o CreateTargetRequest) MarshalJSON() ([]byte, error) {
 
 func (o CreateTargetRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Target) {
-		toSerialize["target"] = o.Target
-	}
+	toSerialize["target"] = o.Target
 	return toSerialize, nil
+}
+
+func (o *CreateTargetRequest) UnmarshalJSON(data []byte) (err error) {
+	// This validates that all required properties are included in the JSON object
+	// by unmarshalling the object into a generic map with string keys and checking
+	// that every required field exists as a key in the generic map.
+	requiredProperties := []string{
+		"target",
+	}
+
+	allProperties := make(map[string]interface{})
+
+	err = json.Unmarshal(data, &allProperties)
+
+	if err != nil {
+		return err;
+	}
+
+	for _, requiredProperty := range(requiredProperties) {
+		if _, exists := allProperties[requiredProperty]; !exists {
+			return fmt.Errorf("no value given for required property %v", requiredProperty)
+		}
+	}
+
+	varCreateTargetRequest := _CreateTargetRequest{}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(&varCreateTargetRequest)
+
+	if err != nil {
+		return err
+	}
+
+	*o = CreateTargetRequest(varCreateTargetRequest)
+
+	return err
 }
 
 type NullableCreateTargetRequest struct {
