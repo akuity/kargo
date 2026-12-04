@@ -36,13 +36,15 @@ func Test_stages_subscribeFreightCreated(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	ch, err := subscribeFreightCreated(ctx, conn)
+	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
+	subscriber := natsevent.NewNatsSubscriber(conn, kargoEvent.EventsSubjectPrefix)
+
+	ch, err := subscribeFreightCreated(ctx, subscriber)
 	require.NoError(t, err)
 
 	evt, err := kargoEvent.NewFreightCreated("created", "test", testFreightForEvents())
 	require.NoError(t, err)
 
-	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
 	require.NoError(t, sender.Send(ctx, evt))
 	sender.Shutdown()
 
@@ -68,13 +70,15 @@ func Test_stages_subscribeFreightVerifiedInStage(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	ch, err := subscribeFreightVerifiedInStage(ctx, conn)
+	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
+	subscriber := natsevent.NewNatsSubscriber(conn, kargoEvent.EventsSubjectPrefix)
+
+	ch, err := subscribeFreightVerifiedInStage(ctx, subscriber)
 	require.NoError(t, err)
 
 	evt, err := kargoEvent.NewFreightVerifiedInStage("test", "actor", "up", testFreightForEvents())
 	require.NoError(t, err)
 
-	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
 	require.NoError(t, sender.Send(ctx, evt))
 	sender.Shutdown()
 
@@ -100,10 +104,11 @@ func Test_stages_subscribeFreightCurrentlyInStage(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	ch, err := subscribeFreightCurrentlyInStage(ctx, conn)
-	require.NoError(t, err)
-
 	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
+	subscriber := natsevent.NewNatsSubscriber(conn, kargoEvent.EventsSubjectPrefix)
+
+	ch, err := subscribeFreightCurrentlyInStage(ctx, subscriber)
+	require.NoError(t, err)
 
 	// Verified: the flag is encoded into Status.VerifiedIn.
 	verifiedEvt, err := kargoEvent.NewFreightCurrentlyInStage("test", "actor", "up", true, testFreightForEvents())
@@ -148,13 +153,15 @@ func Test_stages_subscribeFreightApproved(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	ch, err := subscribeFreightApproved(ctx, conn)
+	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
+	subscriber := natsevent.NewNatsSubscriber(conn, kargoEvent.EventsSubjectPrefix)
+
+	ch, err := subscribeFreightApproved(ctx, subscriber)
 	require.NoError(t, err)
 
 	evt, err := kargoEvent.NewFreightApproved("approved", "actor", "stage-a", testFreightForEvents())
 	require.NoError(t, err)
 
-	sender := natsevent.NewDefaultingEventSender(conn, kargoEvent.EventsSubjectPrefix, "test")
 	require.NoError(t, sender.Send(ctx, evt))
 	sender.Shutdown()
 
@@ -181,7 +188,9 @@ func Test_stages_subscribeFreightCreated_dropsUndecodableMessages(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	ch, err := subscribeFreightCreated(ctx, conn)
+	subscriber := natsevent.NewNatsSubscriber(conn, kargoEvent.EventsSubjectPrefix)
+
+	ch, err := subscribeFreightCreated(ctx, subscriber)
 	require.NoError(t, err)
 
 	subject, err := kargoEvent.NewEventSubject(string(kargoapi.EventTypeFreightCreated))

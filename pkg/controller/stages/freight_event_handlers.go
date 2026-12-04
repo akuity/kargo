@@ -2,14 +2,11 @@ package stages
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
 	cloudevents "github.com/cloudevents/sdk-go/v2/event"
-	"github.com/nats-io/nats.go"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
@@ -20,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	kargoEvent "github.com/akuity/kargo/pkg/event"
+	kargoevent "github.com/akuity/kargo/pkg/event"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
 )
@@ -42,48 +39,35 @@ const freightEventChannelBufferSize = 1024
 // The subscription is torn down when ctx is done.
 func subscribeFreightEvent(
 	ctx context.Context,
-	conn *nats.Conn,
+	subscriber kargoevent.Subscriber,
 	eventType kargoapi.EventType,
 	decode func(cloudevents.Event) (*kargoapi.Freight, error),
 ) (<-chan event.TypedGenericEvent[*kargoapi.Freight], error) {
-	subject, err := kargoEvent.NewEventSubject(string(eventType))
-	if err != nil {
-		return nil, fmt.Errorf("error building subject for %s events: %w", eventType, err)
-	}
-
-	logger := logging.LoggerFromContext(ctx).WithValues("subject", subject)
+	logger := logging.LoggerFromContext(ctx).WithValues("eventType", eventType)
 	ch := make(chan event.TypedGenericEvent[*kargoapi.Freight], freightEventChannelBufferSize)
 
-	sub, err := conn.Subscribe(subject, func(msg *nats.Msg) {
-		if ctx.Err() != nil {
-			return
-		}
-		var ce cloudevents.Event
-		if unmarshalErr := json.Unmarshal(msg.Data, &ce); unmarshalErr != nil {
-			logger.Error(unmarshalErr, "dropping message that is not a CloudEvent")
-			return
-		}
+	sub, err := subscriber.Subscribe(ctx, eventType, func(ce cloudevents.Event) error {
 		freight, decodeErr := decode(ce)
 		if decodeErr != nil {
-			logger.Error(decodeErr, "dropping event with undecodable data")
-			return
+			return fmt.Errorf("dropping event with undecodable data: %w", decodeErr)
 		}
 		if freight == nil {
-			return
+			return fmt.Errorf("cannot extract freight from event")
 		}
 		select {
 		case ch <- event.TypedGenericEvent[*kargoapi.Freight]{Object: freight}:
 		case <-ctx.Done():
 		}
+		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("error subscribing to %q: %w", subject, err)
+		return nil, fmt.Errorf("error subscribing to %q: %w", eventType, err)
 	}
 
 	go func() {
 		<-ctx.Done()
-		if err := sub.Unsubscribe(); err != nil && !errors.Is(err, nats.ErrConnectionClosed) {
-			logger.Error(err, "error unsubscribing", "subject", subject)
+		if err := sub.Unsubscribe(); err != nil {
+			logger.Error(err, "error unsubscribing", "eventType", eventType)
 		}
 	}()
 
@@ -95,14 +79,14 @@ func subscribeFreightEvent(
 // Warehouse whose subscribed Stages should be reconciled.
 func subscribeFreightCreated(
 	ctx context.Context,
-	conn *nats.Conn,
+	subscriber kargoevent.Subscriber,
 ) (<-chan event.TypedGenericEvent[*kargoapi.Freight], error) {
 	return subscribeFreightEvent(
 		ctx,
-		conn,
+		subscriber,
 		kargoapi.EventTypeFreightCreated,
 		func(ce cloudevents.Event) (*kargoapi.Freight, error) {
-			var data kargoEvent.FreightCreated
+			var data kargoevent.FreightCreated
 			if err := ce.DataAs(&data); err != nil {
 				return nil, err
 			}
@@ -126,14 +110,14 @@ func subscribeFreightCreated(
 // used to resolve the downstream Stages to reconcile.
 func subscribeFreightVerifiedInStage(
 	ctx context.Context,
-	conn *nats.Conn,
+	subscriber kargoevent.Subscriber,
 ) (<-chan event.TypedGenericEvent[*kargoapi.Freight], error) {
 	return subscribeFreightEvent(
 		ctx,
-		conn,
+		subscriber,
 		kargoapi.EventTypeFreightVerifiedInStage,
 		func(ce cloudevents.Event) (*kargoapi.Freight, error) {
-			var data kargoEvent.FreightVerifiedInStage
+			var data kargoevent.FreightVerifiedInStage
 			if err := ce.DataAs(&data); err != nil {
 				return nil, err
 			}
@@ -162,14 +146,14 @@ func subscribeFreightVerifiedInStage(
 // filter.
 func subscribeFreightCurrentlyInStage(
 	ctx context.Context,
-	conn *nats.Conn,
+	subscriber kargoevent.Subscriber,
 ) (<-chan event.TypedGenericEvent[*kargoapi.Freight], error) {
 	return subscribeFreightEvent(
 		ctx,
-		conn,
+		subscriber,
 		kargoapi.EventTypeFreightCurrentlyInStage,
 		func(ce cloudevents.Event) (*kargoapi.Freight, error) {
-			var data kargoEvent.FreightCurrentlyInStage
+			var data kargoevent.FreightCurrentlyInStage
 			if err := ce.DataAs(&data); err != nil {
 				return nil, err
 			}
@@ -199,14 +183,14 @@ func subscribeFreightCurrentlyInStage(
 // the Stage the Freight was approved for, which should be reconciled.
 func subscribeFreightApproved(
 	ctx context.Context,
-	conn *nats.Conn,
+	subscriber kargoevent.Subscriber,
 ) (<-chan event.TypedGenericEvent[*kargoapi.Freight], error) {
 	return subscribeFreightEvent(
 		ctx,
-		conn,
+		subscriber,
 		kargoapi.EventTypeFreightApproved,
 		func(ce cloudevents.Event) (*kargoapi.Freight, error) {
-			var data kargoEvent.FreightApproved
+			var data kargoevent.FreightApproved
 			if err := ce.DataAs(&data); err != nil {
 				return nil, err
 			}

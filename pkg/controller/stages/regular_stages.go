@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/kelseyhightower/envconfig"
-	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -116,7 +115,7 @@ func (r *RegularStageReconciler) SetupWithManager(
 	kargoMgr, argocdMgr ctrl.Manager,
 	sharedIndexer client.FieldIndexer,
 	eventSender kargoEvent.Sender,
-	natsConn *nats.Conn,
+	natsConn kargoEvent.Subscriber,
 ) error {
 	// Configure client using manager.
 	r.client = kargoMgr.GetClient()
