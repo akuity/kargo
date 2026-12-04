@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/request"
 )
 
@@ -42,9 +43,14 @@ func (s *server) markFreightsCurrentlyInStage(c *gin.Context) {
 		return
 	}
 
+	if err := s.authorize(ctx, can.Update().Freight(project, "")); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
 	// The authorizing client runs a SubjectAccessReview for patch on
 	// freights/status, which is the authorization decision for this write.
-	err := s.freightClientFn().MarkFreightsCurrentlyInStage(ctx, project, stageName, req.FreightNames)
+	err := s.storageClient.MarkFreightsCurrentlyInStage(ctx, project, stageName, req.FreightNames)
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -90,9 +96,14 @@ func (s *server) markFreightsVerifiedInStage(c *gin.Context) {
 		verifiedAtTime = req.VerifiedAt.Time
 	}
 
+	if err := s.authorize(ctx, can.Update().Freight(project, "")); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
 	// The authorizing client runs a SubjectAccessReview for patch on
 	// freights/status, which is the authorization decision for this write.
-	err := s.freightClientFn().MarkFreightsVerifiedInStage(ctx, project, stageName, req.FreightNames, verifiedAtTime)
+	err := s.storageClient.MarkFreightsVerifiedInStage(ctx, project, stageName, req.FreightNames, verifiedAtTime)
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -118,9 +129,14 @@ func (s *server) clearStageFreights(c *gin.Context) {
 	project := c.Param("project")
 	stageName := c.Param("stage")
 
+	if err := s.authorize(ctx, can.Update().Freight(project, "")); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
 	// The authorizing client runs a SubjectAccessReview for patch on
 	// freights/status, which is the authorization decision for this write.
-	err := s.freightClientFn().ClearStageFreights(ctx, project, stageName)
+	err := s.storageClient.ClearStageFreights(ctx, project, stageName)
 	if err != nil {
 		_ = c.Error(err)
 		return

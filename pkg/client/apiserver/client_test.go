@@ -1342,11 +1342,13 @@ func TestClientCreateFreight(t *testing.T) {
 				Kind: kargoapi.FreightOriginKindWarehouse,
 				Name: "test-warehouse",
 			},
+			Status: kargoapi.FreightStatus{
+				Metadata: map[string]apiextensionsv1.JSON{
+					"something": {Raw: []byte(`["a","b"]`)},
+				},
+			},
 		}
-		metadata := map[string]apiextensionsv1.JSON{
-			"something": {Raw: []byte(`["a","b"]`)},
-		}
-		created, isNew, err := c.CreateFreight(t.Context(), freight, metadata)
+		created, isNew, err := c.CreateFreight(t.Context(), freight)
 		require.NoError(t, err)
 		require.True(t, isNew)
 		require.NotNil(t, created)

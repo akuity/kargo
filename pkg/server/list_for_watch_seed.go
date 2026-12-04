@@ -64,11 +64,8 @@ func (s *server) listFreightForWatchSeed(
 	ctx context.Context,
 	project string,
 ) ([]kargoapi.Freight, string, error) {
-	objectList := &kargoapi.FreightList{}
-	if err := s.listForWatchSeed(ctx, "freights", objectList, client.InNamespace(project)); err != nil {
+	if err := s.authorize(ctx, can.List().Freight(project, "")); err != nil {
 		return nil, "", err
 	}
-	items := objectList.Items
-	resourceVersion := normalizeListResourceVersion(objectList.GetResourceVersion())
-	return items, resourceVersion, nil
+	return s.storageClient.ListFreightForWatchSeed(ctx, project)
 }

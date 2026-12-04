@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/auth/can"
 )
 
 // @id PatchFreightAlias
@@ -34,7 +35,12 @@ func (s *server) patchFreightAliasHandler(c *gin.Context) {
 		return
 	}
 
-	err := s.freightClientFn().PatchFreightAlias(ctx, project, nameOrAlias, newAlias)
+	if err := s.authorize(ctx, can.Update().Freight(project, nameOrAlias)); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	err := s.storageClient.PatchFreightAlias(ctx, project, nameOrAlias, newAlias)
 	if err != nil {
 		_ = c.Error(err)
 		return

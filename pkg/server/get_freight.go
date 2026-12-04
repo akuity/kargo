@@ -8,6 +8,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/server/auth/can"
 )
 
 // @id GetFreight
@@ -33,6 +34,11 @@ func (s *server) getFreight(c *gin.Context) {
 	nameOnly := c.Query("nameOnly") == trueStr
 	aliasOnly := c.Query("aliasOnly") == trueStr
 
+	if err = s.authorize(ctx, can.Get().Freight(project, nameOrAlias)); err != nil {
+		_ = c.Error(err)
+		return
+	}
+
 	switch {
 	case nameOnly && aliasOnly:
 		_ = c.Error(libhttp.Error(
@@ -41,11 +47,11 @@ func (s *server) getFreight(c *gin.Context) {
 		))
 		return
 	case nameOnly:
-		freight, err = s.freightClientFn().GetFreight(ctx, project, nameOrAlias)
+		freight, err = s.storageClient.GetFreight(ctx, project, nameOrAlias)
 	case aliasOnly:
-		freight, err = s.freightClientFn().GetFreightByAlias(ctx, project, nameOrAlias)
+		freight, err = s.storageClient.GetFreightByAlias(ctx, project, nameOrAlias)
 	default:
-		freight, err = s.freightClientFn().GetFreightByNameOrAlias(ctx, project, nameOrAlias)
+		freight, err = s.storageClient.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 	}
 	if err != nil {
 		_ = c.Error(err)

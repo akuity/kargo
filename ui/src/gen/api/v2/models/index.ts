@@ -35,7 +35,6 @@ export * from './createAPITokenRequest';
 export * from './createConfigMapRequest';
 export * from './createConfigMapRequestData';
 export * from './createFreightRequest';
-export * from './createFreightRequestMetadata';
 export * from './createGenericCredentialsRequest';
 export * from './createGenericCredentialsRequestData';
 export * from './createOrUpdateResourceResponse';

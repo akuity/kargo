@@ -760,8 +760,7 @@ paths:
       description: |-
         Create a Freight resource, optionally recording status metadata on
         it. The operation is idempotent: creating a piece of Freight that
-        already exists is not an error, and any metadata is applied
-        fill-if-missing so existing metadata is preserved.
+        already exists is not an error.
       operationId: CreateFreight
       parameters:
       - description: Project name
@@ -4283,8 +4282,6 @@ components:
     CreateFreightRequest:
       example:
         freight: "{}"
-        metadata:
-          key: "{}"
       properties:
         freight:
           allOf:
@@ -4292,14 +4289,8 @@ components:
           description: |-
             Freight is the Freight resource to create. Its namespace is overridden with
             the Project from the request path.
-          type: object
-        metadata:
-          additionalProperties:
-            type: object
-          description: |-
-            Metadata is optional status metadata to record on the Freight. Each key is
-            set only if absent (fill-if-missing), so re-creating an already-existing
-            piece of Freight never overwrites metadata already recorded for it.
+            Freight Metadata is the only field from Freight.Status that is used on create
+            all other Status fields are ignored.
           type: object
       type: object
     CreateGenericCredentialsRequest:

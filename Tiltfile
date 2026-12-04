@@ -280,7 +280,7 @@ k8s_resource(
     'kargo-garbage-collector:configmap',
     'kargo-garbage-collector:serviceaccount'
   ],
-  resource_deps=['back-end-compile']
+  resource_deps=['back-end-compile', 'db-migrate']
 )
 
 k8s_resource(
@@ -323,7 +323,7 @@ k8s_resource(
     'kargo-webhooks-server-ns-controller:clusterrole',
     'kargo-webhooks-server-ns-controller:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile', 'ensure-cert-manager', 'nats']
+  resource_deps=['back-end-compile', 'ensure-cert-manager', 'db-migrate', 'nats']
 )
 
 k8s_resource(

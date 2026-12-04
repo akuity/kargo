@@ -38,6 +38,10 @@ const (
 	// for a specific collection of Freight has this label set to the ID of the
 	// collection.
 	LabelKeyFreightCollection = "kargo.akuity.io/freight-collection"
+	// LabelKeyFreightName is used to identify the Freight
+	// that a resource is associated with. For example, an AnalysisRun created
+	// for a specific freight has this label.
+	LabelKeyFreightName = "kargo.akuity.io/freight-name"
 	// LabelKeyProject can be used to mark a namespace as a Project namespace
 	// by setting the value to "true". This allows Kargo to adopt a namespace
 	// that was created before the creation of the Project.

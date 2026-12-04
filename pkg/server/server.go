@@ -25,8 +25,8 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	"github.com/akuity/kargo/pkg/client/storage"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
 	"github.com/akuity/kargo/pkg/database/targetstore"
@@ -45,6 +45,30 @@ import (
 //go:embed all:ui
 var ui embed.FS
 
+// freightStorage captures everything the server needs from the Freight
+// storage backend: the FreightClient shared with other components, plus the
+// operations only the API server performs.
+type freightStorage interface {
+	freightclient.FreightClient
+	freightNextLister
+
+	// DeleteFreight deletes the Freight with the given name or alias.
+	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
+
+	// ApproveFreight approves the Freight with the given name or alias for
+	// promotion to the given Stage.
+	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
+
+	// ListFreightForWatchSeed lists all Freight in the Project along with a
+	// continue token from which a watch can resume.
+	ListFreightForWatchSeed(
+		ctx context.Context,
+		project string,
+	) ([]kargoapi.Freight, string, error)
+}
+
+var _ freightStorage = (*freightstore.Store)(nil)
+
 type server struct {
 	cfg     config.ServerConfig
 	client  kubernetes.Client
@@ -61,10 +85,7 @@ type server struct {
 	// in which case nothing is published.
 	events *nats.Publisher
 
-	storageClient         *storage.Client
-	storageClientInternal *storage.Client
-
-	freightClientFn func() freightclient.FreightClient
+	storageClient freightStorage
 
 	// The following behaviors are overridable for testing purposes:
 
@@ -154,11 +175,6 @@ func NewServer(
 		events:  events,
 	}
 
-	s.storageClient = storage.NewStorageClient(kubeClient, sender, db)
-	// TODO: this is temporary measure to pass InternalClient to approve_freight
-	// Once switched to DB, all auth needs to be made explicit and this client will be deleted
-	s.storageClientInternal = storage.NewStorageClient(kubeClient.InternalClient(), sender, db)
-
 	s.getStageFn = api.GetStage
 	s.createPromotionFn = kubeClient.Create
 	s.findDownstreamStagesFn = s.findDownstreamStages
@@ -178,12 +194,17 @@ func NewServer(
 	s.getAnalysisTemplateFn = rollouts.GetAnalysisTemplate
 	s.getClusterAnalysisTemplateFn = rollouts.GetClusterAnalysisTemplate
 	s.getAnalysisRunFn = rollouts.GetAnalysisRun
-	s.freightClientFn = s.freightClient
 
 	return s
 }
 
 func (s *server) Serve(ctx context.Context, l net.Listener) error {
+	nameGenerator, err := freightstore.NewFreightNameGenerator()
+	if err != nil {
+		return err
+	}
+	s.storageClient = freightstore.NewFreightStore(s.client, s.sender, s.db, nameGenerator)
+
 	logger := logging.LoggerFromContext(ctx)
 	mux := http.NewServeMux()
 
@@ -450,8 +471,4 @@ func (s *server) targetStatusStore() targetstatusstore.Store {
 		return nil
 	}
 	return targetstatusstore.New(s.db)
-}
-
-func (s *server) freightClient() freightclient.FreightClient {
-	return s.storageClient
 }

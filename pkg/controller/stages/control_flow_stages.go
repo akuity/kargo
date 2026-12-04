@@ -2,7 +2,6 @@ package stages
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -20,7 +19,6 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
-	"github.com/akuity/kargo/pkg/client/apiserver"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/controller"
@@ -37,7 +35,6 @@ import (
 type ControlFlowStageReconciler struct {
 	cfg            ReconcilerConfig
 	client         client.Client
-	apiClient      *apiserver.Client
 	eventSender    event.Sender
 	shardPredicate controller.ResponsibleFor[kargoapi.Stage]
 
@@ -52,18 +49,15 @@ type ControlFlowStageReconciler struct {
 // controller manager.
 func NewControlFlowStageReconciler(
 	cfg ReconcilerConfig,
-	apiClient *apiserver.Client,
+	freightClient freightclient.FreightClient,
 ) *ControlFlowStageReconciler {
 	r := &ControlFlowStageReconciler{
-		cfg:       cfg,
-		apiClient: apiClient,
+		cfg:           cfg,
+		freightClient: freightClient,
 		shardPredicate: controller.ResponsibleFor[kargoapi.Stage]{
 			IsDefaultController: cfg.IsDefaultController,
 			ShardName:           cfg.ShardName,
 		},
-	}
-	if apiClient != nil {
-		r.freightClient = apiClient
 	}
 	return r
 }
@@ -78,15 +72,6 @@ func (r *ControlFlowStageReconciler) SetupWithManager(
 	eventSender event.Sender,
 	natsConn *nats.Conn,
 ) error {
-	// The reconciler reads and writes Freight status through the API server
-	// rather than Kubernetes, so an API server client is required.
-	if r.apiClient == nil {
-		return errors.New(
-			"the control flow Stage reconciler requires an API server client; " +
-				"set API_SERVER_ADDRESS",
-		)
-	}
-
 	// Configure client using manager.
 	r.client = mgr.GetClient()
 	r.eventSender = eventSender
@@ -558,7 +543,7 @@ func (r *ControlFlowStageReconciler) newVerifier() verification.Verifier {
 			r.cfg.RolloutsControllerInstanceID,
 			wait.Backoff{},
 			r.client,
-			r.apiClient,
+			r.freightClient,
 			nil,
 			r.cfg.RolloutsIntegrationEnabled,
 		),
