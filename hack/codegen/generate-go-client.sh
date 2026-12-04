@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Regenerates the Go client under pkg/x/client/generated from the repo's
+# Regenerates the Go client under CLIENT_PATH:pkg/x/client/generated from the repo's
 # swagger.json using openapi-generator. The pkg/x/ path signals no stability
 # promise: the published swagger.json is the contract; consumers should
 # generate their own clients from it and use ours at their own risk.
@@ -15,10 +15,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-OUT_DIR="${REPO_ROOT}/pkg/x/client/generated"
-JQ="${SCRIPT_DIR}/../bin/jq"
+CLIENT_PATH="${CLIENT_PATH:-pkg/x/client}"
+OUT_DIR="${REPO_ROOT}/${CLIENT_PATH}/generated"
+JQ="${JQ:-${SCRIPT_DIR}/../bin/jq}"
 GENERATOR_JAR="${SCRIPT_DIR}/../bin/openapi-generator-cli.jar"
 TEMPLATE_DIR="${SCRIPT_DIR}/templates/go-client"
+CONFIG="${CONFIG:-}"
 
 if [[ ! -x "$JQ" ]]; then
     echo "Error: jq not found at $JQ -- run 'make install-jq' first" >&2
@@ -78,12 +80,19 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 # withGoMod=false: the generated package belongs to the module rooted at
 # pkg/x/client, whose go.mod is one directory up and untouched by the
 # `rm -rf` below.
+
+if [[ -z "${CONFIG}" ]]; then
+  CONFIG_ARG=""
+else
+  CONFIG_ARG="--config ${CONFIG}"
+fi
+
 rm -rf "${OUT_DIR}"
-java -jar "$GENERATOR_JAR" generate \
+java -jar "$GENERATOR_JAR" generate ${CONFIG_ARG} \
   -i "${WORK_DIR}/swagger-go-gen.json" \
   -g go \
   -o "${OUT_DIR}" \
-  --git-user-id akuity --git-repo-id "kargo/pkg/x/client/generated" \
+  --git-user-id akuity --git-repo-id "kargo/${CLIENT_PATH}/generated" \
   --template-dir "${TEMPLATE_DIR}" \
   --type-mappings 'object=any' \
   --additional-properties=packageName=generated,withGoMod=false,generateInterfaces=false,enumClassPrefix=true \
@@ -91,6 +100,6 @@ java -jar "$GENERATOR_JAR" generate \
   --skip-validate-spec
 
 # --- Step 3: tidy and build the client module --------------------------------
-(cd "${REPO_ROOT}/pkg/x/client" && go mod tidy && go build ./...)
+(cd "${REPO_ROOT}/${CLIENT_PATH}" && go mod tidy && go build ./...)
 
-echo "OK: pkg/x/client/generated regenerated."
+echo "OK: ${CLIENT_PATH}/generated regenerated."
