@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/logging"
 )
 
@@ -282,7 +282,7 @@ func (s *server) watchFreightEvents(
 	ctx context.Context,
 	project string,
 	resourceVersion string,
-) storageEventsWatcher[*kargoapi.Freight, dbstorage.FreightDBWatchEvent] {
+) storageEventsWatcher[*kargoapi.Freight, freightstore.FreightDBWatchEvent] {
 	return newStorageEventsWatcherFreightDB(
 		ctx,
 		s.storageClient,

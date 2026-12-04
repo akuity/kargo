@@ -1,4 +1,4 @@
-package dbstorage
+package freightstore
 
 import (
 	"context"
@@ -39,9 +39,9 @@ func (s *recordingSender) types() []string {
 
 func TestListFreightFromOriginRejectsBadOptions(t *testing.T) {
 	t.Parallel()
-	// Options are checked before the database is used, so the Client needs
+	// Options are checked before the database is used, so the Store needs
 	// none.
-	c := &Client{}
+	c := &Store{}
 	origin := kargoapi.FreightOrigin{
 		Kind: kargoapi.FreightOriginKindWarehouse,
 		Name: "fake-warehouse",
@@ -301,9 +301,9 @@ func TestFilterFreightForOrigin(t *testing.T) {
 
 func TestListFreightWatchRejectsBadToken(t *testing.T) {
 	t.Parallel()
-	// The token is parsed before the database is used, so the Client needs
+	// The token is parsed before the database is used, so the Store needs
 	// none.
-	_, _, err := (&Client{}).ListFreightWatch(context.Background(), "fake-project", "not-a-time")
+	_, _, err := (&Store{}).ListFreightWatch(context.Background(), "fake-project", "not-a-time")
 	var tokenErr *ContinueTokenError
 	require.ErrorAs(t, err, &tokenErr)
 	require.Equal(t, "not-a-time", tokenErr.Token)

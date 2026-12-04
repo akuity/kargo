@@ -15,7 +15,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 )
 
 type freightClient interface {
@@ -23,7 +23,7 @@ type freightClient interface {
 	DeleteFreight(ctx context.Context, project string, nameOrAlias string) error
 }
 
-var _ freightClient = (*dbstorage.Client)(nil)
+var _ freightClient = (*freightstore.Store)(nil)
 
 // CollectorConfig is configuration for the garbage collector.
 type CollectorConfig struct {

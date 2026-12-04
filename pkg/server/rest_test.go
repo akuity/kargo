@@ -31,7 +31,7 @@ import (
 	rollouts "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
@@ -422,7 +422,7 @@ func (s *watchStartedFreightStorage) ListFreightWatch(
 	ctx context.Context,
 	project string,
 	continueToken string,
-) ([]dbstorage.FreightDBWatchEvent, string, error) {
+) ([]freightstore.FreightDBWatchEvent, string, error) {
 	events, nextToken, err := s.freightStorage.ListFreightWatch(ctx, project, continueToken)
 	s.signal()
 	return events, nextToken, err

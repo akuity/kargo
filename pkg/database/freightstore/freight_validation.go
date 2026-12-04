@@ -1,4 +1,4 @@
-package dbstorage
+package freightstore
 
 import (
 	"context"
@@ -44,7 +44,7 @@ type artifactSubscription struct {
 	Type artifactType
 }
 
-func (storage *Client) validateCreate(ctx context.Context, freight *kargoapi.Freight) error {
+func (storage *Store) validateCreate(ctx context.Context, freight *kargoapi.Freight) error {
 	if _, err := storage.db.GetProject(ctx, freight.Namespace); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return projectNotFound(freight.Namespace)

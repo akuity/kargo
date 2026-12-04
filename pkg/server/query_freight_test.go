@@ -19,7 +19,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -302,13 +302,13 @@ func Test_server_queryFreight(t *testing.T) {
 // ListFreightWatch poll returns the given created, updated and deleted Freight
 // and whose later polls return nothing, as if the Freight had changed once,
 // right after the watch began.
-func freightOnFirstPoll(events []dbstorage.FreightDBWatchEvent) *mockFreightStorage {
+func freightOnFirstPoll(events []freightstore.FreightDBWatchEvent) *mockFreightStorage {
 	m := &mockFreightStorage{}
 	m.ListFreightWatchFun = func(
 		_ context.Context,
 		_ string,
 		continueToken string,
-	) ([]dbstorage.FreightDBWatchEvent, string, error) {
+	) ([]freightstore.FreightDBWatchEvent, string, error) {
 		if len(m.CallsTo("ListFreightWatch")) > 1 {
 			return nil, continueToken, nil
 		}
@@ -344,20 +344,20 @@ func Test_server_queryFreight_watch(t *testing.T) {
 	}
 
 	allStorage := freightOnFirstPoll(
-		[]dbstorage.FreightDBWatchEvent{
+		[]freightstore.FreightDBWatchEvent{
 			{Type: watch.Added, Object: new(newFreight("freight-2", "warehouse-1"))},
 		},
 	)
 
 	changesStorage := freightOnFirstPoll(
-		[]dbstorage.FreightDBWatchEvent{
+		[]freightstore.FreightDBWatchEvent{
 			{Type: watch.Added, Object: new(newFreight("created", "warehouse-1"))},
 			{Type: watch.Modified, Object: new(newFreight("updated", "warehouse-1"))},
 			{Type: watch.Deleted, Object: new(newFreight("deleted", "warehouse-1"))},
 		},
 	)
 	originsStorage := freightOnFirstPoll(
-		[]dbstorage.FreightDBWatchEvent{
+		[]freightstore.FreightDBWatchEvent{
 			{Type: watch.Added, Object: new(newFreight("freight-wh1", "warehouse-1"))},
 			{Type: watch.Added, Object: new(newFreight("freight-wh2", "warehouse-2"))},
 			{Type: watch.Modified, Object: new(newFreight("updated-wh2", "warehouse-2"))},
@@ -365,7 +365,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 		})
 	emptyStorage := freightOnFirstPoll(nil)
 	forbiddenStorage := freightOnFirstPoll(
-		[]dbstorage.FreightDBWatchEvent{
+		[]freightstore.FreightDBWatchEvent{
 			{Type: watch.Added, Object: new(newFreight("freight-1", "warehouse-1"))},
 		},
 	)

@@ -1,4 +1,4 @@
-package dbstorage
+package freightstore
 
 import (
 	"testing"

@@ -14,8 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/garbage"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
@@ -111,7 +111,7 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 	defer pool.Close()
 	db = database.New(pool)
 
-	storageClient := dbstorage.NewStorageClient(mgr.GetClient(), nil, db, nil)
+	storageClient := freightstore.NewFreightStore(mgr.GetClient(), nil, db, nil)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

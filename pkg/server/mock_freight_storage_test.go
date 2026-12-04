@@ -9,7 +9,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 )
 
 var _ freightStorage = &mockFreightStorage{}
@@ -62,7 +62,7 @@ type mockFreightStorage struct {
 		ctx context.Context,
 		project string,
 		continueToken string,
-	) ([]dbstorage.FreightDBWatchEvent, string, error)
+	) ([]freightstore.FreightDBWatchEvent, string, error)
 
 	mu    sync.Mutex
 	calls []mockFreightStorageCall
@@ -198,7 +198,7 @@ func (m *mockFreightStorage) ListFreightWatch(
 	ctx context.Context,
 	project string,
 	continueToken string,
-) ([]dbstorage.FreightDBWatchEvent, string, error) {
+) ([]freightstore.FreightDBWatchEvent, string, error) {
 	m.record("ListFreightWatch", project, continueToken)
 	return m.ListFreightWatchFun(ctx, project, continueToken)
 }

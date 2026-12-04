@@ -14,12 +14,12 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 )
 
 // freightNextResult is one result of a fakeFreightNextLister.
 type freightNextResult struct {
-	events        []dbstorage.FreightDBWatchEvent
+	events        []freightstore.FreightDBWatchEvent
 	continueToken string
 	err           error
 }
@@ -36,7 +36,7 @@ func (f *fakeFreightNextLister) ListFreightWatch(
 	_ context.Context,
 	_ string,
 	continueToken string,
-) ([]dbstorage.FreightDBWatchEvent, string, error) {
+) ([]freightstore.FreightDBWatchEvent, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tokens = append(f.tokens, continueToken)
@@ -57,14 +57,14 @@ func (f *fakeFreightNextLister) calledTokens() []string {
 func receiveFreightDBEvent(
 	t *testing.T,
 	w *storageEventsWatcherFreightDB,
-) (dbstorage.FreightDBWatchEvent, bool) {
+) (freightstore.FreightDBWatchEvent, bool) {
 	t.Helper()
 	select {
 	case e, ok := <-w.ResultChan():
 		return e, ok
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for watch event")
-		return dbstorage.FreightDBWatchEvent{}, false
+		return freightstore.FreightDBWatchEvent{}, false
 	}
 }
 
@@ -73,7 +73,7 @@ func receiveFreightDBEvent(
 func requireFreightDBEvent(
 	t *testing.T,
 	w *storageEventsWatcherFreightDB,
-	want dbstorage.FreightDBWatchEvent,
+	want freightstore.FreightDBWatchEvent,
 ) {
 	t.Helper()
 	e, ok := receiveFreightDBEvent(t, w)
@@ -96,19 +96,19 @@ func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 	const nextToken = "2000"
 
 	// The deleted and re-created Freight share a name, but not a UID.
-	updatedEvent := dbstorage.FreightDBWatchEvent{
+	updatedEvent := freightstore.FreightDBWatchEvent{
 		Type:   watch.Modified,
 		Object: testFreight("updated", "uid-updated"),
 	}
-	deletedEvent := dbstorage.FreightDBWatchEvent{
+	deletedEvent := freightstore.FreightDBWatchEvent{
 		Type:   watch.Deleted,
 		Object: testFreight("recreated", "uid-deleted"),
 	}
-	recreatedEvent := dbstorage.FreightDBWatchEvent{
+	recreatedEvent := freightstore.FreightDBWatchEvent{
 		Type:   watch.Added,
 		Object: testFreight("recreated", "uid-recreated"),
 	}
-	createdEvent := dbstorage.FreightDBWatchEvent{
+	createdEvent := freightstore.FreightDBWatchEvent{
 		Type:   watch.Added,
 		Object: testFreight("created", "uid-created"),
 	}
@@ -123,7 +123,7 @@ func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 			results: []freightNextResult{{
 				// Freight deleted and created again under the same name must
 				// reach the client deleted first, or the client drops it
-				events: []dbstorage.FreightDBWatchEvent{
+				events: []freightstore.FreightDBWatchEvent{
 					updatedEvent,
 					deletedEvent,
 					recreatedEvent,
@@ -156,7 +156,7 @@ func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 			results: []freightNextResult{
 				{continueToken: nextToken},
 				{
-					events:        []dbstorage.FreightDBWatchEvent{deletedEvent},
+					events:        []freightstore.FreightDBWatchEvent{deletedEvent},
 					continueToken: nextToken,
 				},
 			},
@@ -194,7 +194,7 @@ func Test_newStorageEventsWatcherFreightDB(t *testing.T) {
 		},
 		{
 			name: "continue token rejected by the storage",
-			results: []freightNextResult{{err: &dbstorage.ContinueTokenError{
+			results: []freightNextResult{{err: &freightstore.ContinueTokenError{
 				Token: seedToken,
 				Err:   errors.New("expired"),
 			}}},
@@ -253,33 +253,33 @@ func Test_storageEventsWatcherFreightDB_ErrorFromEvent(t *testing.T) {
 
 	testCases := []struct {
 		name   string
-		event  dbstorage.FreightDBWatchEvent
+		event  freightstore.FreightDBWatchEvent
 		assert func(*testing.T, error)
 	}{
 		{
 			name:  "not an error event",
-			event: dbstorage.FreightDBWatchEvent{Type: watch.Added, Err: errors.New("ignored")},
+			event: freightstore.FreightDBWatchEvent{Type: watch.Added, Err: errors.New("ignored")},
 			assert: func(t *testing.T, err error) {
 				require.NoError(t, err)
 			},
 		},
 		{
 			name:  "error event without error",
-			event: dbstorage.FreightDBWatchEvent{Type: watch.Error},
+			event: freightstore.FreightDBWatchEvent{Type: watch.Error},
 			assert: func(t *testing.T, err error) {
 				require.Equal(t, connect.CodeUnknown, connect.CodeOf(err))
 			},
 		},
 		{
 			name:  "connect error passes through",
-			event: dbstorage.FreightDBWatchEvent{Type: watch.Error, Err: connectErr},
+			event: freightstore.FreightDBWatchEvent{Type: watch.Error, Err: connectErr},
 			assert: func(t *testing.T, err error) {
 				require.Same(t, connectErr, err)
 			},
 		},
 		{
 			name:  "other error is wrapped",
-			event: dbstorage.FreightDBWatchEvent{Type: watch.Error, Err: errors.New("boom")},
+			event: freightstore.FreightDBWatchEvent{Type: watch.Error, Err: errors.New("boom")},
 			assert: func(t *testing.T, err error) {
 				require.Equal(t, connect.CodeUnknown, connect.CodeOf(err))
 				require.ErrorContains(t, err, "watch error: boom")

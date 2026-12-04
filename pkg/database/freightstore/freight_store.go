@@ -1,4 +1,4 @@
-package dbstorage
+package freightstore
 
 import (
 	"context"
@@ -25,13 +25,13 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/database"
-	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/event"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/namer"
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
-var _ freightclient.FreightClient = (*Client)(nil)
+var _ freightclient.FreightClient = (*Store)(nil)
 
 var freightGR = kargoapi.GroupVersion.WithResource("freights").GroupResource()
 
@@ -55,7 +55,30 @@ const (
 	maxAliasAttempts = 10
 )
 
-func (storage *Client) CreateFreight(
+type Store struct {
+	client      client.Client
+	eventSender event.Sender
+	db          *database.Queries
+	// aliasNamer generates the aliases of Freight created without one.
+	aliasNamer namer.Namer
+}
+
+func NewFreightStore(
+	cl client.Client,
+	eventSender event.Sender,
+	db *database.Queries,
+	aliasNamer namer.Namer,
+) *Store {
+	// FIXME: enforce no nil pointer ref for DB and namer
+	return &Store{
+		client:      cl,
+		eventSender: eventSender,
+		db:          db,
+		aliasNamer:  aliasNamer,
+	}
+}
+
+func (storage *Store) CreateFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
@@ -73,7 +96,7 @@ func (storage *Client) CreateFreight(
 		return nil, false, err
 	}
 
-	stored, err := freightstore.FromAPI(freight)
+	stored, err := FromAPI(freight)
 	if err != nil {
 		return nil, false, fmt.Errorf("create freight: %w", err)
 	}
@@ -144,7 +167,7 @@ func (storage *Client) CreateFreight(
 
 // DeleteFreight deletes existing freight.
 // If freight does not exist, it returns apierrors.NotFound error - caller should handle idempotency, if necessary
-func (storage *Client) DeleteFreight(ctx context.Context, project string, nameOrAlias string) error {
+func (storage *Store) DeleteFreight(ctx context.Context, project string, nameOrAlias string) error {
 	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
 		return err
@@ -166,7 +189,7 @@ func (storage *Client) DeleteFreight(ctx context.Context, project string, nameOr
 	return nil
 }
 
-func (storage *Client) GetFreight(ctx context.Context, project string, name string) (*kargoapi.Freight, error) {
+func (storage *Store) GetFreight(ctx context.Context, project string, name string) (*kargoapi.Freight, error) {
 	row, err := storage.db.GetFreight(ctx, database.GetFreightParams{ProjectName: project, Name: name})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -177,7 +200,7 @@ func (storage *Client) GetFreight(ctx context.Context, project string, name stri
 	return storage.toAPIOne(ctx, row)
 }
 
-func (storage *Client) GetFreightByAlias(
+func (storage *Store) GetFreightByAlias(
 	ctx context.Context,
 	project string, alias string,
 ) (*kargoapi.Freight, error) {
@@ -194,7 +217,7 @@ func (storage *Client) GetFreightByAlias(
 	return storage.toAPIOne(ctx, row)
 }
 
-func (storage *Client) GetFreightByNameOrAlias(
+func (storage *Store) GetFreightByNameOrAlias(
 	ctx context.Context,
 	project, nameOrAlias string,
 ) (*kargoapi.Freight, error) {
@@ -208,7 +231,7 @@ func (storage *Client) GetFreightByNameOrAlias(
 	return freight, nil
 }
 
-func (storage *Client) PatchFreightAlias(
+func (storage *Store) PatchFreightAlias(
 	ctx context.Context,
 	project string,
 	nameOrAlias string, newAlias string,
@@ -245,7 +268,7 @@ func (storage *Client) PatchFreightAlias(
 	return nil
 }
 
-func (storage *Client) PatchFreightMetadata(
+func (storage *Store) PatchFreightMetadata(
 	ctx context.Context,
 	project string, freightName string,
 	metadata map[string]apiextensionsv1.JSON,
@@ -267,7 +290,7 @@ func (storage *Client) PatchFreightMetadata(
 	return nil
 }
 
-func (storage *Client) ApproveFreight(ctx context.Context,
+func (storage *Store) ApproveFreight(ctx context.Context,
 	project, stageName, nameOrAlias string) error {
 	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
@@ -330,7 +353,7 @@ func (storage *Client) ApproveFreight(ctx context.Context,
 	return nil
 }
 
-func (storage *Client) ListFreightFromOrigin(
+func (storage *Store) ListFreightFromOrigin(
 	ctx context.Context,
 	project string, origin kargoapi.FreightOrigin,
 	opts *freightclient.ListFreightFromOriginOptions,
@@ -472,7 +495,7 @@ func matchesListOptions(
 	return false
 }
 
-func (storage *Client) ClearStageFreights(ctx context.Context, project string, stageName string) error {
+func (storage *Store) ClearStageFreights(ctx context.Context, project string, stageName string) error {
 	if err := storage.db.ClearStageFreight(ctx, database.ClearStageFreightParams{
 		ProjectName: project,
 		StageName:   stageName,
@@ -485,7 +508,7 @@ func (storage *Client) ClearStageFreights(ctx context.Context, project string, s
 	return nil
 }
 
-func (storage *Client) MarkFreightsCurrentlyInStage(
+func (storage *Store) MarkFreightsCurrentlyInStage(
 	ctx context.Context,
 	project string, stageName string,
 	freightNames []string,
@@ -568,7 +591,7 @@ func (storage *Client) MarkFreightsCurrentlyInStage(
 // removeCurrentStage records that the Freight is no longer in the Stage. If
 // the Freight was verified in the Stage, the longest completed soak time is
 // raised to the time the Freight spent in it, if that is longer.
-func (storage *Client) removeCurrentStage(
+func (storage *Store) removeCurrentStage(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 	stageName string,
@@ -629,7 +652,7 @@ func emitFreightCurrentlyInStage(
 	}
 }
 
-func (storage *Client) MarkFreightsVerifiedInStage(
+func (storage *Store) MarkFreightsVerifiedInStage(
 	ctx context.Context,
 	project string, stageName string,
 	freightNames []string,
@@ -701,7 +724,7 @@ func emitFreightVerifiedInStage(
 }
 
 // toAPIOne presents one row as a Freight resource, with its Stage records.
-func (storage *Client) toAPIOne(
+func (storage *Store) toAPIOne(
 	ctx context.Context,
 	row database.FreightRow,
 ) (*kargoapi.Freight, error) {
@@ -714,7 +737,7 @@ func (storage *Client) toAPIOne(
 
 // toAPI presents rows as Freight resources, in the order given. The Stage
 // records of all the rows are read at once.
-func (storage *Client) toAPI(
+func (storage *Store) toAPI(
 	ctx context.Context,
 	rows []database.FreightRow,
 ) ([]kargoapi.Freight, error) {
@@ -737,9 +760,9 @@ func (storage *Client) toAPI(
 	if err != nil {
 		return nil, fmt.Errorf("error listing Freight approved stages: %w", err)
 	}
-	stored := make(map[uuid.UUID]*freightstore.Freight, len(rows))
+	stored := make(map[uuid.UUID]*Freight, len(rows))
 	for _, row := range rows {
-		stored[row.ID] = &freightstore.Freight{FreightRow: row}
+		stored[row.ID] = &Freight{FreightRow: row}
 	}
 	for _, row := range currentRows {
 		stored[row.FreightID].CurrentStages = append(stored[row.FreightID].CurrentStages, row)
@@ -752,7 +775,7 @@ func (storage *Client) toAPI(
 	}
 	freight := make([]kargoapi.Freight, len(rows))
 	for i, row := range rows {
-		f, err := freightstore.ToAPI(*stored[row.ID])
+		f, err := ToAPI(*stored[row.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -775,7 +798,7 @@ func isForeignKeyViolation(err error, constraint string) bool {
 
 // ListFreightForWatchSeed returns all freight for project and continueToken to be used in ListFreightWatch.
 // It is used to initiate a watch of freight updates.
-func (storage *Client) ListFreightForWatchSeed(
+func (storage *Store) ListFreightForWatchSeed(
 	ctx context.Context,
 	project string,
 ) ([]kargoapi.Freight, string, error) {
@@ -812,7 +835,7 @@ type FreightDBWatchEvent struct {
 // it returns all non-deleted freights as ADDED events.
 // If continueToken is not "0", "" or "-62135596800000000" (go 0 time in unix),
 // it returns freights created, updated or deleted after the continueToken time as ADDED, MODIFIED or DELETED events.
-func (storage *Client) ListFreightWatch(
+func (storage *Store) ListFreightWatch(
 	ctx context.Context,
 	project string,
 	continueToken string,
@@ -880,7 +903,7 @@ func (storage *Client) ListFreightWatch(
 	return events, newContinueToken, nil
 }
 
-func (storage *Client) calculateLatestUpdate(base time.Time, rows []database.FreightRow) time.Time {
+func (storage *Store) calculateLatestUpdate(base time.Time, rows []database.FreightRow) time.Time {
 	latestUpdate := base
 	for _, row := range rows {
 		if row.UpdatedAt.After(latestUpdate) {

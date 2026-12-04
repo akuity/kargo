@@ -21,8 +21,8 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	"github.com/akuity/kargo/pkg/client/dbstorage"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	kargoEvent "github.com/akuity/kargo/pkg/event"
 	"github.com/akuity/kargo/pkg/kubernetes"
 	"github.com/akuity/kargo/pkg/logging"
@@ -122,7 +122,7 @@ func SetupWebhookWithManager(
 	w.apiReader = mgr.GetAPIReader()
 	w.getStageNoCacheFn = w.apiReader.Get
 
-	storageClient := dbstorage.NewStorageClient(mgr.GetClient(), sender, db, nil)
+	storageClient := freightstore.NewFreightStore(mgr.GetClient(), sender, db, nil)
 	w.freightClient = storageClient
 
 	return libWebhook.SetupValidatingAndDefaultingWebhook(mgr, &kargoapi.Promotion{}, w)
