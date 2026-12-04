@@ -256,9 +256,8 @@ func TestStepExecutionMetadataList_HasFailures(t *testing.T) {
 
 // TestPromotionStep_DescriptionValidation guards the admission rules on
 // PromotionStep.Description. They are enforced by the generated CRDs, so this
-// asserts on the markers that generate them, in the same style as
-// TestPromotionRequestSpec_Immutability: dropping or loosening one is a test
-// failure rather than a silent behavior change.
+// asserts on the markers that generate them: dropping or loosening one is a
+// test failure rather than a silent behavior change.
 //
 // The length cap is a CEL rule and deliberately not MaxLength. The API server's
 // built-in maxLength error says "bytes", although the limit counts characters.

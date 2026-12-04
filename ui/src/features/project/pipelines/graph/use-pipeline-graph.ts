@@ -1,6 +1,6 @@
 import { layout } from '@dagrejs/dagre';
 import { Edge, MarkerType, Node } from '@xyflow/react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ColorContext } from '@ui/context/colors';
 import { WarehouseExpanded } from '@ui/extend/types';
@@ -48,24 +48,41 @@ export const useReactFlowPipelineGraph = (
 ) => {
   const { warehouseColorMap } = useContext(ColorContext);
 
+  // The Stages and Warehouses as last rendered. A layout held back by the
+  // throttle below lays these out, not those it was scheduled with: the graph
+  // takes in watch events without laying out again, so those can be seconds
+  // out of date, and laying them out would undo what it took in.
+  const latest = useRef({ stages, warehouses });
+  useLayoutEffect(() => {
+    latest.current = { stages, warehouses };
+  }, [stages, warehouses]);
+
   const [result, setResult] = useState<{ nodes: Node[]; edges: Edge[] }>({
     nodes: [],
     edges: []
   });
   const lastRunRef = useRef(0);
   const functionCalled = useRef(false);
+  // the Stages stacked, by name, as the array is rebuilt whenever the URL
+  // changes, even when they do not
+  const stacked = (stack?.afterNodes || []).join(',');
+  // Likewise the Warehouses filtered in, and the Warehouses' colors, whose map
+  // is rebuilt on every Warehouse update, with the same colors. Laid out again
+  // on a new array or map, the graph would be laid out on every such update.
+  const filtered = pipeline.join(',');
+  const colors = JSON.stringify(warehouseColorMap ?? {});
   // the display settings the current layout was computed with
-  const laidOut = useRef({ hideSubscriptions, mergeEdges });
+  const laidOut = useRef({ hideSubscriptions, mergeEdges, stacked });
 
   useEffect(() => {
     const compute = () => {
       lastRunRef.current = Date.now();
-      laidOut.current = { hideSubscriptions, mergeEdges };
+      laidOut.current = { hideSubscriptions, mergeEdges, stacked };
 
       // eslint-disable-next-line prefer-const
       let { graph, stageByName, maxStageHeight } = layoutGraph(
         {
-          stages,
+          stages: latest.current.stages,
           ignore(s) {
             return (
               !!pipeline.length &&
@@ -74,7 +91,7 @@ export const useReactFlowPipelineGraph = (
           }
         },
         {
-          warehouses,
+          warehouses: latest.current.warehouses,
           ignore(w) {
             return !!pipeline.length && !pipeline.includes(w?.metadata?.name || '');
           }
@@ -84,9 +101,13 @@ export const useReactFlowPipelineGraph = (
         mergeEdges
       );
 
-      graph = stackNodes(stack?.afterNodes || [], graph, stageByName, maxStageHeight);
-
+      // Laid out whole, before any Stages are stacked away, so that stacking or
+      // expanding them leaves every other node where it is. Laid out without
+      // them, dagre would pack the rest anew, e.g. close up a column it had
+      // spread out to line up with a taller one now stacked.
       layout(graph, { disableOptimalOrderHeuristic: true });
+
+      graph = stackNodes(stack?.afterNodes || [], graph, stageByName, maxStageHeight);
 
       const reactFlowNodes: Node[] = [];
       const reactFlowEdges: Edge[] = [];
@@ -117,7 +138,8 @@ export const useReactFlowPipelineGraph = (
             data: {
               value: dagreNode?.value,
               id: dagreNode?.id,
-              parentNodeId: dagreNode?.parentNodeId
+              parentNodeId: dagreNode?.parentNodeId,
+              stageNames: dagreNode?.stageNames
             }
           });
           continue;
@@ -213,14 +235,16 @@ export const useReactFlowPipelineGraph = (
 
     // Run the first layout immediately so the graph paints without delay, and
     // likewise one that changes a display setting, such as showing or hiding
-    // subscriptions, which the user has just asked for and is waiting on.
+    // subscriptions, or stacking or expanding Stages, which the user has just
+    // asked for and is waiting on.
     // Subsequent recomputes are throttled to at most once per 3s, since layout
     // is expensive and watch-driven redraws can fire frequently. The watch
     // hooks coalesce their event bursts (see watch-utils debounce), which keeps
     // this throttle from being starved by a constant stream of redraw triggers.
     const displayChanged =
       laidOut.current.hideSubscriptions !== hideSubscriptions ||
-      laidOut.current.mergeEdges !== mergeEdges;
+      laidOut.current.mergeEdges !== mergeEdges ||
+      laidOut.current.stacked !== stacked;
 
     if (!functionCalled.current || displayChanged) {
       functionCalled.current = true;
@@ -232,7 +256,7 @@ export const useReactFlowPipelineGraph = (
     const delay = Math.max(0, 3000 - elapsed);
     const id = setTimeout(compute, delay);
     return () => clearTimeout(id);
-  }, [stack?.afterNodes, pipeline, redraw, warehouseColorMap, hideSubscriptions, mergeEdges]);
+  }, [stacked, filtered, redraw, colors, hideSubscriptions, mergeEdges]);
 
   return result;
 };

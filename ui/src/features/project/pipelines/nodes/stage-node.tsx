@@ -1,5 +1,6 @@
 import { useDroppable } from '@dnd-kit/core';
 import {
+  faArrowLeft,
   faEllipsisVertical,
   faMinus,
   faShareNodes,
@@ -43,7 +44,12 @@ import { StageNodeHealth } from './stage-node-health';
 import { StageNodeStatus } from './stage-node-status';
 import styles from './stage-node.module.less';
 
-export const StageNode = (props: { stage: Stage }) => {
+export const StageNode = (props: {
+  stage: Stage;
+  // Shown in place of the stack it is stacked in, the node leads its header
+  // with a way back to the stack, and has no stacking of its own to offer.
+  onBack?: () => void;
+}) => {
   const stageName = props.stage?.metadata?.name || '';
   const projectName = props.stage?.metadata?.namespace || '';
 
@@ -207,6 +213,18 @@ export const StageNode = (props: { stage: Stage }) => {
         size='small'
       >
         <Flex align='center' gap={8} className={classNames(styles.header, 'min-w-0')}>
+          {props.onBack && (
+            <Button
+              size='small'
+              type='text'
+              className={classNames(styles.action, 'flex-none')}
+              title='Back to the stack'
+              aria-label='Back to the stack'
+              icon={<FontAwesomeIcon icon={faArrowLeft} />}
+              onClick={props.onBack}
+            />
+          )}
+
           {/* everything up to the action buttons opens the Stage */}
           <Link to={stagePath} className={styles.title}>
             {controlFlow ? (
@@ -326,7 +344,11 @@ export const StageNode = (props: { stage: Stage }) => {
 
       {resumeAutoPromotionDrawer}
 
-      {!graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+      {/* nothing to stack once all after the Stage is stacked already, such
+          as a sibling of a stacked Stage promoting only to its stack */}
+      {!props.onBack &&
+        !graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+        !graphContext?.onlyIntoStacks?.has(stageNodeIndex) &&
         totalSubscribersToThisStage > 0 && (
           <Button
             style={{ width: 16, height: 16 }}

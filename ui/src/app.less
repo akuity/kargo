@@ -95,7 +95,8 @@ body {
 // xyflow canvas defaults to white regardless of colorMode; use the themed bg.
 // A faint dot grid on it (1.2px dots every 20px) gives the canvas structure and
 // stays put while the graph pans and zooms over it. `.kargo-pipeline-canvas`
-// lends the same canvas to the pipeline's loading placeholder.
+// lends the same canvas to the pipeline's loading placeholder and the login
+// page.
 .react-flow.kargo-pipeline-graph,
 .kargo-pipeline-canvas {
     --kargo-graph-dot-color: var(--kargo-color-border, #d9d9d9);
@@ -135,18 +136,17 @@ body {
 }
 
 // CheckableTag hover text defaults to colorPrimary (too-dark blue); keep white.
-:root[data-theme='dark']
-    .ant-tag-checkable:not(.ant-tag-checkable-checked):not(.kargo-light-scope *):hover {
+:root[data-theme='dark'] .ant-tag-checkable:not(.ant-tag-checkable-checked):hover {
     color: #fff;
 }
 
 // Spin has no color token; recolor the loader (dots + text) to secondary grey.
-:root[data-theme='dark'] .ant-spin:not(.kargo-light-scope *),
-:root[data-theme='dark'] .ant-spin-section:not(.kargo-light-scope *),
-:root[data-theme='dark'] .ant-spin-dot-holder:not(.kargo-light-scope *) {
+:root[data-theme='dark'] .ant-spin,
+:root[data-theme='dark'] .ant-spin-section,
+:root[data-theme='dark'] .ant-spin-dot-holder {
     color: var(--kargo-color-text-secondary, rgba(255, 255, 255, 0.65));
 }
-:root[data-theme='dark'] .ant-spin-dot-item:not(.kargo-light-scope *) {
+:root[data-theme='dark'] .ant-spin-dot-item {
     background-color: var(--kargo-color-text-secondary, rgba(255, 255, 255, 0.65));
 }
 

@@ -44,12 +44,12 @@ its [CLI](../../05-cli/10-installation.md), you will need to log in first.
 
         :::
 
-    1. Enter the admin user's password and click <Hlt>Login</Hlt>.
+    1. Enter the admin user's password and click <Hlt>Sign in</Hlt>.
 
        OR
 
-       Click <Hlt>SSO Login</Hlt> and follow the instructions to authenticate
-       to your identity provider.
+       Click <Hlt>Sign in with SSO</Hlt> and follow the instructions to
+       authenticate to your identity provider.
 
        When you have successfully authenticated, you will be redirected to the
        UI's main screen, which displays a list of Kargo `Project`s.

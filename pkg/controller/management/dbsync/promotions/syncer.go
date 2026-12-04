@@ -192,8 +192,8 @@ func toUpsertParams(promotion *kargoapi.Promotion) (database.UpsertPromotionPara
 
 // setOwnerStage carries the id of the Stage that owns the Promotion, if one
 // does, onto the upsert, which records the Promotion under that Stage alone.
-// A Promotion owned by something else, such as a PromotionRequest, is
-// recorded under whichever Stage has its Stage's name.
+// A Promotion owned by anything else is recorded under whichever Stage has
+// its Stage's name.
 func setOwnerStage(promotion *kargoapi.Promotion, params *database.UpsertPromotionParams) {
 	owner := metav1.GetControllerOf(promotion)
 	if owner == nil || owner.Kind != "Stage" || owner.APIVersion != kargoapi.GroupVersion.String() {

@@ -8,7 +8,7 @@ import { TargetRow, stateCounts } from '@ui/features/project/targets/model/targe
 import { totalStateCount } from '@ui/features/project/targets/model/target-state';
 import { Figures } from '@ui/features/project/targets/model/target-status';
 import { surfaceClassName } from '@ui/features/project/targets/shared/surface';
-import { Round, isRolloutRound, roundPath } from '@ui/features/stage/utils/promotion-rollout';
+import { Round, roundPath } from '@ui/features/stage/utils/promotion-rollout';
 
 import { MarkBar, MarkDot } from './mark-visuals';
 import { Marking, tally } from './marks';
@@ -129,7 +129,7 @@ export const TargetTiles = ({
             <>
               {' · '}
               <Link to={roundLink}>
-                view {isRolloutRound(round) ? 'rollout' : 'request'}
+                view rollout
                 <FontAwesomeIcon icon={faArrowRight} className='ml-1' />
               </Link>
             </>

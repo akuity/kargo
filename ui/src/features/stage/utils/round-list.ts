@@ -8,13 +8,15 @@ import {
   unreachedPhase
 } from '@ui/features/common/promotion-status/promotion-phase';
 import { RoundSummary, summaryKey } from '@ui/features/common/promotion-status/round-progress';
-import { Freight, PromotionRequest } from '@ui/gen/api/v2/models';
+import { Freight } from '@ui/gen/api/v2/models';
 import { parseDate } from '@ui/utils/dates';
 
-// requestPhase is the phase a PromotionRequest is in. A request the reconciler
-// has not acted on yet records none, and is in effect Pending.
-export const requestPhase = (request?: PromotionRequest): PromotionPhase => {
-  const phase = request?.status?.phase;
+import { Round } from './promotion-rollout';
+
+// roundPhase is the phase a round is in. A round that has not been acted on
+// yet records none, and is in effect Pending.
+export const roundPhase = (round?: Round): PromotionPhase => {
+  const phase = round?.status?.phase;
   return isPromotionPhase(phase) ? phase : 'Pending';
 };
 
@@ -25,10 +27,10 @@ export const requestPhase = (request?: PromotionRequest): PromotionPhase => {
 // round is then tallied over every Target it names, the way its detail
 // tallies it. A round that has not fanned out at all records no summary, and
 // every Target it names is counted that way.
-export const roundSummary = (request?: PromotionRequest): RoundSummary => {
-  const named = request?.spec?.targets?.length || 0;
-  const recorded: RoundSummary | undefined = request?.status?.summary;
-  const unreached = summaryKey(unreachedPhase(request?.status?.phase));
+export const roundSummary = (round?: Round): RoundSummary => {
+  const named = round?.spec?.targets?.length || 0;
+  const recorded: RoundSummary | undefined = round?.status?.summary;
+  const unreached = summaryKey(unreachedPhase(round?.status?.phase));
   if (!recorded) {
     return { [unreached]: named };
   }
@@ -76,18 +78,15 @@ export const describeTargets = (tally: TargetsTally): string => {
   return `${parts.join(' · ')} / ${tally.total}`;
 };
 
-// requestDurationMs is how long a round took, or how long it has been going.
+// roundDurationMs is how long a round took, or how long it has been going.
 // Clock skew between the control plane and the browser can put `now` behind the
 // start, and showing a negative duration would be worse than showing none.
-export const requestDurationMs = (
-  request?: PromotionRequest,
-  now: number = Date.now()
-): number | undefined => {
-  const started = parseDate(request?.status?.startedAt);
+export const roundDurationMs = (round?: Round, now: number = Date.now()): number | undefined => {
+  const started = parseDate(round?.status?.startedAt);
   if (!started) {
     return undefined;
   }
-  const finished = parseDate(request?.status?.finishedAt);
+  const finished = parseDate(round?.status?.finishedAt);
   const elapsed = (finished?.getTime() ?? now) - started.getTime();
   return elapsed < 0 ? undefined : elapsed;
 };
@@ -108,14 +107,14 @@ const chipPhases: readonly PromotionPhase[] = [
 // it from a chip that is not there. The rest appear only once they occur.
 const alwaysOffered: readonly PromotionPhase[] = ['Running', 'Succeeded', 'Failed'];
 
-export const phaseFilters = (requests: PromotionRequest[]): PhaseFilter[] => {
-  const counts = requests.reduce<Partial<Record<PromotionPhase, number>>>((acc, request) => {
-    const phase = requestPhase(request);
+export const phaseFilters = (rounds: Round[]): PhaseFilter[] => {
+  const counts = rounds.reduce<Partial<Record<PromotionPhase, number>>>((acc, round) => {
+    const phase = roundPhase(round);
     acc[phase] = (acc[phase] || 0) + 1;
     return acc;
   }, {});
   return [
-    { count: requests.length },
+    { count: rounds.length },
     ...chipPhases
       .filter((phase) => counts[phase] || alwaysOffered.includes(phase))
       .map((phase) => ({ phase, count: counts[phase] || 0 }))

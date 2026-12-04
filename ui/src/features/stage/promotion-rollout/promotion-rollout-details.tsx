@@ -1,10 +1,9 @@
-import { useMemo } from 'react';
-
 import { useGetPromotionRollout } from '@ui/gen/api/v2/core/core';
 
-import { RoundDetails } from '../promotion-request/round-details';
 import { ROLLOUTS_POLL_INTERVAL_MS } from '../use-promotion-rollouts';
-import { isRolloutFinished, rolloutToRound } from '../utils/promotion-rollout';
+import { isRolloutFinished } from '../utils/promotion-rollout';
+
+import { RoundDetails } from './round-details';
 
 /**
  * PromotionRolloutDetails is one PromotionRollout, read by its number among
@@ -43,16 +42,14 @@ export const PromotionRolloutDetails = ({
   });
 
   const rollout = rolloutQuery.data?.data;
-  const round = useMemo(() => rollout && rolloutToRound(rollout), [rollout]);
 
   return (
     <RoundDetails
       project={project}
       stageName={stageName}
-      kind='rollout'
       identifier={`#${number}`}
       identifierHint={rollout?.metadata?.name}
-      round={round}
+      round={rollout}
       isLoading={rolloutQuery.isLoading}
       error={rolloutQuery.error}
     />

@@ -17,7 +17,7 @@ import {
 } from '@ui/features/project/targets/model/target-state';
 import { LastPromotion } from '@ui/features/project/targets/shared/last-promotion';
 import { OriginRows, Row } from '@ui/features/project/targets/shared/origin-rows';
-import { failedStepName } from '@ui/features/stage/promotion-request/round-detail';
+import { failedStepName } from '@ui/features/stage/promotion-rollout/round-detail';
 import { rolloutPath } from '@ui/features/stage/utils/promotion-rollout';
 import { useGetPromotion } from '@ui/gen/api/v2/core/core';
 import { parseDate } from '@ui/utils/dates';

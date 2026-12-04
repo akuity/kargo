@@ -45,7 +45,7 @@ import { StageSettings } from './tabs/settings/stage-settings';
 import { StageTargets } from './tabs/targets/targets';
 import { useCurrentRound } from './use-current-round';
 import { useImages } from './use-images';
-import { roundBlock } from './utils/promotion-request';
+import { roundBlock } from './utils/round';
 import { Verifications } from './verifications';
 
 enum TabsTypes {
@@ -58,15 +58,9 @@ enum TabsTypes {
 }
 
 export const StageDetails = ({ stage }: { stage: Stage }) => {
-  const {
-    name: projectName,
-    stageName,
-    promotionRequestName,
-    promotionRolloutNumber
-  } = useParams();
-  // The round the route names, if it names one: a PromotionRequest by name or
-  // a PromotionRollout by number.
-  const openRound = promotionRequestName || promotionRolloutNumber;
+  const { name: projectName, stageName, promotionRolloutNumber } = useParams();
+  // The round the route names, if it names one: a PromotionRollout by number.
+  const openRound = promotionRolloutNumber;
   const navigate = useNavigate();
 
   const images = useImages([stage]);

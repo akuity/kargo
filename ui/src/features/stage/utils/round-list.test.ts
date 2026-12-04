@@ -1,64 +1,64 @@
 import { describe, expect, test } from 'vitest';
 
-import { Freight, PromotionRequest } from '@ui/gen/api/v2/models';
+import { Freight } from '@ui/gen/api/v2/models';
 
+import { Round } from './promotion-rollout';
 import {
   describeTargets,
   freightVersion,
   phaseFilters,
-  requestDurationMs,
-  requestPhase,
+  roundDurationMs,
+  roundPhase,
   roundSummary,
   targetsTally
-} from './promotion-request-list';
+} from './round-list';
 
-const request = (partial: Partial<PromotionRequest>): PromotionRequest =>
-  ({
-    spec: { stage: 'prod-us', freight: 'abc', targets: [] },
-    ...partial
-  }) as PromotionRequest;
+const round = (partial: Partial<Round>): Round => ({
+  spec: { stage: 'prod-us', freight: 'abc', targets: [] },
+  ...partial
+});
 
-describe('requestPhase()', () => {
+describe('roundPhase()', () => {
   test('reads the recorded phase', () => {
-    expect(requestPhase(request({ status: { phase: 'Running' } }))).toBe('Running');
+    expect(roundPhase(round({ status: { phase: 'Running' } }))).toBe('Running');
   });
 
-  test('a request the reconciler has not acted on is Pending', () => {
-    expect(requestPhase(request({}))).toBe('Pending');
-    expect(requestPhase(request({ status: {} }))).toBe('Pending');
-    expect(requestPhase(undefined)).toBe('Pending');
+  test('a round that has not been acted on is Pending', () => {
+    expect(roundPhase(round({}))).toBe('Pending');
+    expect(roundPhase(round({ status: {} }))).toBe('Pending');
+    expect(roundPhase(undefined)).toBe('Pending');
   });
 
   test('a phase this UI does not know reads as Pending', () => {
-    expect(requestPhase(request({ status: { phase: 'Rethinking' } }))).toBe('Pending');
+    expect(roundPhase(round({ status: { phase: 'Rethinking' } }))).toBe('Pending');
   });
 });
 
 describe('roundSummary()', () => {
   test('uses the recorded summary', () => {
     const summary = { succeeded: 130, failed: 6 };
-    expect(roundSummary(request({ status: { summary } }))).toEqual(summary);
+    expect(roundSummary(round({ status: { summary } }))).toEqual(summary);
   });
 
-  test('a request that has not fanned out yet has every Target pending', () => {
+  test('a round that has not fanned out yet has every Target pending', () => {
     expect(
       roundSummary(
-        request({
+        round({
           spec: { stage: 'prod-us', freight: 'abc', targets: [{ name: 'a' }, { name: 'b' }] }
         })
       )
     ).toEqual({ pending: 2 });
   });
 
-  test('a request naming no Targets has nothing pending', () => {
-    expect(roundSummary(request({}))).toEqual({ pending: 0 });
+  test('a round naming no Targets has nothing pending', () => {
+    expect(roundSummary(round({}))).toEqual({ pending: 0 });
   });
 
   test('a round part way through its fan-out counts the Targets it has yet to reach', () => {
     const targets = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name }));
     expect(
       roundSummary(
-        request({
+        round({
           spec: { stage: 'prod-us', freight: 'abc', targets },
           status: { summary: { succeeded: 1, running: 1 } }
         })
@@ -70,7 +70,7 @@ describe('roundSummary()', () => {
     const targets = ['a', 'b', 'c'].map((name) => ({ name }));
     expect(
       roundSummary(
-        request({
+        round({
           spec: { stage: 'prod-us', freight: 'abc', targets },
           status: { summary: { pending: 1, succeeded: 1 } }
         })
@@ -86,7 +86,7 @@ describe('roundSummary()', () => {
       '%s: the Targets it never reached were not attempted, and are not pending',
       (phase) => {
         expect(
-          roundSummary(request({ spec, status: { phase, summary: { succeeded: 1, failed: 1 } } }))
+          roundSummary(round({ spec, status: { phase, summary: { succeeded: 1, failed: 1 } } }))
         ).toEqual({ succeeded: 1, failed: 1, notAttempted: 3 });
       }
     );
@@ -94,13 +94,13 @@ describe('roundSummary()', () => {
     test('Promotions still pending when it ended are counted apart from them', () => {
       expect(
         roundSummary(
-          request({ spec, status: { phase: 'Failed', summary: { failed: 1, pending: 1 } } })
+          round({ spec, status: { phase: 'Failed', summary: { failed: 1, pending: 1 } } })
         )
       ).toEqual({ failed: 1, pending: 1, notAttempted: 3 });
     });
 
     test('ending without fanning out at all attempted none of them', () => {
-      expect(roundSummary(request({ spec, status: { phase: 'Errored' } }))).toEqual({
+      expect(roundSummary(round({ spec, status: { phase: 'Errored' } }))).toEqual({
         notAttempted: 5
       });
     });
@@ -108,7 +108,7 @@ describe('roundSummary()', () => {
     test('while it is still running, the same Targets are pending', () => {
       expect(
         roundSummary(
-          request({ spec, status: { phase: 'Running', summary: { succeeded: 1, failed: 1 } } })
+          round({ spec, status: { phase: 'Running', summary: { succeeded: 1, failed: 1 } } })
         )
       ).toEqual({ succeeded: 1, failed: 1, pending: 3 });
     });
@@ -118,7 +118,7 @@ describe('roundSummary()', () => {
     const summary = { succeeded: 1, failed: 1 };
     expect(
       roundSummary(
-        request({
+        round({
           spec: { stage: 'prod-us', freight: 'abc', targets: [{ name: 'a' }, { name: 'b' }] },
           status: { summary }
         })
@@ -165,35 +165,33 @@ describe('targetsTally()', () => {
   });
 });
 
-describe('requestDurationMs()', () => {
+describe('roundDurationMs()', () => {
   const started = '2026-10-13T03:14:40Z';
 
   test('a finished round is measured end to end', () => {
     expect(
-      requestDurationMs(
-        request({ status: { startedAt: started, finishedAt: '2026-10-13T03:18:30Z' } })
-      )
+      roundDurationMs(round({ status: { startedAt: started, finishedAt: '2026-10-13T03:18:30Z' } }))
     ).toBe(230_000);
   });
 
   test('a running round is measured against now', () => {
     const now = new Date('2026-10-13T03:16:40Z').getTime();
-    expect(requestDurationMs(request({ status: { startedAt: started } }), now)).toBe(120_000);
+    expect(roundDurationMs(round({ status: { startedAt: started } }), now)).toBe(120_000);
   });
 
   test('a round that has not started has no duration', () => {
-    expect(requestDurationMs(request({ status: {} }))).toBeUndefined();
-    expect(requestDurationMs(undefined)).toBeUndefined();
+    expect(roundDurationMs(round({ status: {} }))).toBeUndefined();
+    expect(roundDurationMs(undefined)).toBeUndefined();
   });
 
   test('clock skew yields no duration rather than a negative one', () => {
     const now = new Date('2026-10-13T03:14:00Z').getTime();
-    expect(requestDurationMs(request({ status: { startedAt: started } }), now)).toBeUndefined();
+    expect(roundDurationMs(round({ status: { startedAt: started } }), now)).toBeUndefined();
   });
 });
 
 describe('phaseFilters()', () => {
-  const withPhase = (phase: string) => request({ status: { phase } });
+  const withPhase = (phase: string) => round({ status: { phase } });
 
   test('the mockup tab: All, then Running, Succeeded and Failed with their counts', () => {
     expect(phaseFilters([withPhase('Failed'), withPhase('Succeeded')])).toEqual([
@@ -214,7 +212,7 @@ describe('phaseFilters()', () => {
   });
 
   test('Pending, Errored and Aborted appear only once they occur', () => {
-    const filters = phaseFilters([withPhase('Aborted'), withPhase('Errored'), request({})]);
+    const filters = phaseFilters([withPhase('Aborted'), withPhase('Errored'), round({})]);
     expect(filters).toEqual([
       { count: 3 },
       { phase: 'Running', count: 0 },

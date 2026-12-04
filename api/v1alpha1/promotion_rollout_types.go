@@ -101,8 +101,7 @@ type PromotionRolloutSpec struct {
 
 // PromotionRolloutUpdateStrategy is a Stage's TargetUpdateStrategy as a
 // PromotionRollout records it when it is created: as numbers of Targets,
-// with any percentage the Stage gives resolved against the Stage's Targets,
-// as for a PromotionRequest.
+// with any percentage the Stage gives resolved against the Stage's Targets.
 type PromotionRolloutUpdateStrategy struct {
 	// MaxConcurrent specifies a number of Targets which can be promoted to at
 	// the same time. Zero means there is no limit (default).

@@ -34,8 +34,9 @@ import {
 
 import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from './custom-node';
 import { edgeCarriesWarehouse, opaqueEdgeStyle } from './edge-style';
-import { getMergeEdges, getMixingStages } from './layout-graph';
+import { getLayoutKey, getMergeEdges, getMixingStages } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
+import { nodesOnlyIntoStacks } from './stack-nodes';
 import { useEventsWatcher } from './use-events-watcher';
 import { useFadingWarehouse } from './use-fading-warehouse';
 import { useHeldDiscovering } from './use-held-discovering';
@@ -131,6 +132,24 @@ export const Graph = (props: GraphProps) => {
     setNodes(graph.nodes);
   }, [graph.nodes]);
 
+  // The graph is laid out again only when what the layout is built from
+  // changes, e.g. a Stage or Warehouse is added or deleted, or a Stage's
+  // sources are edited. Any other change the watch events bring is taken into
+  // the nodes where they are, below. Laying out replaces every node, which has
+  // React Flow measure each one again, and a watch event landing in between
+  // can leave a node without its edges or hidden.
+  const layoutKey = useMemo(
+    () => getLayoutKey(props.stages, props.warehouses),
+    [props.stages, props.warehouses]
+  );
+  const laidOutKey = useRef(layoutKey);
+  useEffect(() => {
+    if (laidOutKey.current !== layoutKey) {
+      laidOutKey.current = layoutKey;
+      setRedraw((prev) => !prev);
+    }
+  }, [layoutKey]);
+
   useEventsWatcher(
     props.project,
     {
@@ -152,13 +171,6 @@ export const Graph = (props: GraphProps) => {
             return node;
           })
         );
-
-        // A stage without an existing node is new and needs a full relayout.
-        if (stages.some((stage) => !nodes.find((n) => n.id === stageIndexer.index(stage)))) {
-          setTimeout(() => {
-            setRedraw((prev) => !prev);
-          });
-        }
 
         for (const stage of stages) {
           queryCache.imageStageMatrix.update(stage);
@@ -184,17 +196,6 @@ export const Graph = (props: GraphProps) => {
             return node;
           })
         );
-
-        // A warehouse without an existing node is new and needs a full relayout.
-        if (
-          warehouses.some(
-            (warehouse) => !nodes.find((n) => n.id === warehouseIndexer.index(warehouse))
-          )
-        ) {
-          setTimeout(() => {
-            setRedraw((prev) => !prev);
-          });
-        }
 
         queryCache.freight.refetch(props.project);
       }
@@ -280,6 +281,10 @@ export const Graph = (props: GraphProps) => {
   const { warehouseColorMap } = useContext(ColorContext);
 
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
+
+  // Stages whose edges all lead into stacks offer no stacking of their own:
+  // there is nothing after them left to stack.
+  const onlyIntoStacks = useMemo(() => nodesOnlyIntoStacks(graph.edges), [graph.edges]);
 
   // Step edges into a Stage that takes freight from more than one Warehouse
   // take none of their Warehouses' colors.
@@ -451,6 +456,7 @@ export const Graph = (props: GraphProps) => {
         stackedNodesParents,
         onStack,
         onUnstack,
+        onlyIntoStacks,
         ready,
         hoveredWarehouseName,
         setHoveredWarehouseName,

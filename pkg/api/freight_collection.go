@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/logging"
 )
@@ -25,17 +22,13 @@ type RolloutFreightGetter interface {
 // If Status.Freight and Status.FreightCollection already set, it just returns them
 // If the promotion is the child of a PromotionRollout - the collection is the one the rollout
 // recorded when it started, read through rollouts, or targetFreight alone if it recorded none
-// If the stage is otherwise target aware - freight references are taken from PromotionRequest
-// owning the promotion
 // If it's a regular stage - freight references are constructed from targetFreight and stage status
 // It returns errors if:
 // targetFreight is nil
 // targetFreight is not yet available for the stage
-// for PromotionRequest Status.Freight or Status.FreightCollection are not set yet
-// targetFreight is not the freight referenced in PromotionRequest
+// the stage is target aware but the promotion is not the child of a PromotionRollout
 func ResolveFreightRefs(
 	ctx context.Context,
-	cli client.Client,
 	rollouts RolloutFreightGetter,
 	promo kargoapi.Promotion,
 	stage *kargoapi.Stage,
@@ -68,17 +61,20 @@ func ResolveFreightRefs(
 	case promo.Spec.PromotionRollout != "":
 		// A PromotionRollout's child: the collection the rollout recorded
 		// when it started. Such a Promotion is recognized by its spec, since
-		// a rollout is not a Kubernetes resource and owns nothing, and must
-		// be checked for before the next case: its Stage is target aware,
-		// but no PromotionRequest stands behind it.
+		// a rollout is not a Kubernetes resource and owns nothing.
 		freightCol, err := rolloutFreightCollection(ctx, rollouts, promo, targetFreightRef)
 		if err != nil {
 			return nil, nil, err
 		}
 		return &targetFreightRef, freightCol, nil
 	case stage.IsTargetAware():
-		// A PromotionRequest's child: the request already resolved both.
-		return GetPromotionRequestFreightRefs(ctx, cli, promo, targetFreight)
+		// A target-aware Stage is promoted to only through PromotionRollouts.
+		// nolint:staticcheck
+		return nil, nil, fmt.Errorf(
+			"Promotion %q in namespace %q promotes to target-aware Stage %q "+
+				"but was not created by a PromotionRollout",
+			promo.Name, promo.Namespace, stage.Name,
+		)
 	default:
 		// A regular Stage's Promotion: what the last Promotion left, plus
 		// this Freight.
@@ -191,45 +187,4 @@ func newFreightReference(freight *kargoapi.Freight) kargoapi.FreightReference {
 		Artifacts: freight.Artifacts,
 		Origin:    freight.Origin,
 	}
-}
-
-func GetPromotionRequestFreightRefs(
-	ctx context.Context,
-	cli client.Client,
-	promo kargoapi.Promotion,
-	targetFreight *kargoapi.Freight,
-) (*kargoapi.FreightReference, *kargoapi.FreightCollection, error) {
-	owner := PromotionRequestOwner(&promo)
-	request, err := GetPromotionRequest(
-		ctx,
-		cli,
-		types.NamespacedName{
-			Namespace: promo.Namespace,
-			Name:      owner,
-		},
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	if request == nil {
-		return nil, nil, fmt.Errorf("cannot find PromotionRequest %q for Promotion %q", owner, promo.Name)
-	}
-
-	// PromotionRequest supposed to set their freight values by now,
-	// but it may not propagated though the caches.
-	// Since promotion is already running, the reconciler will restart
-	// and hopefully pick up the PromotionRequest changes.
-	if request.Status.Freight == nil || request.Status.FreightCollection == nil {
-		return nil,
-			nil,
-			fmt.Errorf("missing freight reference in PromotionRequest for Promotion %q in namespace %q",
-				promo.Name, promo.Namespace)
-	}
-	if request.Status.Freight.Name != targetFreight.Name {
-		return nil,
-			nil,
-			fmt.Errorf("freight mismatch between PromotionRequest and Promotion %q in namespace %q",
-				promo.Name, promo.Namespace)
-	}
-	return request.Status.Freight, request.Status.FreightCollection, nil
 }

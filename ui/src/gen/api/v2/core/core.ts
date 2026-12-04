@@ -35,7 +35,6 @@ import type {
   ListImages200,
   ListProjectsParams,
   ListProjectsResponse,
-  ListPromotionRequestsParams,
   ListPromotionRolloutsParams,
   ListPromotionsParams,
   ListStagesParams,
@@ -51,8 +50,6 @@ import type {
   PromoteToStageRequest,
   Promotion,
   PromotionList,
-  PromotionRequest,
-  PromotionRequestList,
   PromotionRollout,
   PromotionRolloutList,
   PromotionTask,
@@ -2425,331 +2422,6 @@ export function useListImages<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export type listPromotionRequestsResponse200 = {
-  data: PromotionRequestList;
-  status: 200;
-};
-
-export type listPromotionRequestsResponseSuccess = listPromotionRequestsResponse200 & {
-  headers: Headers;
-};
-export type listPromotionRequestsResponse = listPromotionRequestsResponseSuccess;
-
-export const getListPromotionRequestsUrl = (
-  project: string,
-  params?: ListPromotionRequestsParams
-) => {
-  const stringifiedParams = serializeParams(params);
-
-  return stringifiedParams.length > 0
-    ? `/v1beta1/projects/${project}/promotion-requests?${stringifiedParams}`
-    : `/v1beta1/projects/${project}/promotion-requests`;
-};
-
-/**
- * List PromotionRequest resources from a project's namespace.
- * Returns a PromotionRequestList resource.
- * @summary List PromotionRequests
- */
-export const listPromotionRequests = async (
-  project: string,
-  params?: ListPromotionRequestsParams,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<listPromotionRequestsResponse> => {
-  return customFetch<listPromotionRequestsResponse>(getListPromotionRequestsUrl(project, params), {
-    ...options,
-    method: 'GET'
-  });
-};
-
-export const getListPromotionRequestsQueryKey = (
-  project: string,
-  params?: ListPromotionRequestsParams
-) => {
-  return [`/v1beta1/projects/${project}/promotion-requests`, ...(params ? [params] : [])] as const;
-};
-
-export const getListPromotionRequestsQueryOptions = <
-  TData = Awaited<ReturnType<typeof listPromotionRequests>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListPromotionRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listPromotionRequests>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  }
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getListPromotionRequestsQueryKey(project, params);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listPromotionRequests>>> = () =>
-    listPromotionRequests(project, params, requestOptions);
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: project !== null && project !== undefined,
-    ...queryOptions
-  } as UseQueryOptions<Awaited<ReturnType<typeof listPromotionRequests>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type ListPromotionRequestsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof listPromotionRequests>>
->;
-export type ListPromotionRequestsQueryError = ErrorType<unknown>;
-
-export function useListPromotionRequests<
-  TData = Awaited<ReturnType<typeof listPromotionRequests>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params: undefined | ListPromotionRequestsParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listPromotionRequests>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPromotionRequests>>,
-          TError,
-          Awaited<ReturnType<typeof listPromotionRequests>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListPromotionRequests<
-  TData = Awaited<ReturnType<typeof listPromotionRequests>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListPromotionRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listPromotionRequests>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPromotionRequests>>,
-          TError,
-          Awaited<ReturnType<typeof listPromotionRequests>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListPromotionRequests<
-  TData = Awaited<ReturnType<typeof listPromotionRequests>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListPromotionRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listPromotionRequests>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/**
- * @summary List PromotionRequests
- */
-
-export function useListPromotionRequests<
-  TData = Awaited<ReturnType<typeof listPromotionRequests>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListPromotionRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listPromotionRequests>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getListPromotionRequestsQueryOptions(project, params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type getPromotionRequestResponse200 = {
-  data: PromotionRequest;
-  status: 200;
-};
-
-export type getPromotionRequestResponseSuccess = getPromotionRequestResponse200 & {
-  headers: Headers;
-};
-export type getPromotionRequestResponse = getPromotionRequestResponseSuccess;
-
-export const getGetPromotionRequestUrl = (project: string, promotionRequest: string) => {
-  return `/v1beta1/projects/${project}/promotion-requests/${promotionRequest}`;
-};
-
-/**
- * Retrieve a PromotionRequest resource from a project's namespace.
- * @summary Retrieve a PromotionRequest
- */
-export const getPromotionRequest = async (
-  project: string,
-  promotionRequest: string,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<getPromotionRequestResponse> => {
-  return customFetch<getPromotionRequestResponse>(
-    getGetPromotionRequestUrl(project, promotionRequest),
-    {
-      ...options,
-      method: 'GET'
-    }
-  );
-};
-
-export const getGetPromotionRequestQueryKey = (project: string, promotionRequest: string) => {
-  return [`/v1beta1/projects/${project}/promotion-requests/${promotionRequest}`] as const;
-};
-
-export const getGetPromotionRequestQueryOptions = <
-  TData = Awaited<ReturnType<typeof getPromotionRequest>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  promotionRequest: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getPromotionRequest>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  }
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey =
-    queryOptions?.queryKey ?? getGetPromotionRequestQueryKey(project, promotionRequest);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPromotionRequest>>> = () =>
-    getPromotionRequest(project, promotionRequest, requestOptions);
-
-  return {
-    queryKey,
-    queryFn,
-    enabled:
-      project !== null &&
-      project !== undefined &&
-      promotionRequest !== null &&
-      promotionRequest !== undefined,
-    ...queryOptions
-  } as UseQueryOptions<Awaited<ReturnType<typeof getPromotionRequest>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type GetPromotionRequestQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getPromotionRequest>>
->;
-export type GetPromotionRequestQueryError = ErrorType<unknown>;
-
-export function useGetPromotionRequest<
-  TData = Awaited<ReturnType<typeof getPromotionRequest>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  promotionRequest: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getPromotionRequest>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPromotionRequest>>,
-          TError,
-          Awaited<ReturnType<typeof getPromotionRequest>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useGetPromotionRequest<
-  TData = Awaited<ReturnType<typeof getPromotionRequest>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  promotionRequest: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getPromotionRequest>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPromotionRequest>>,
-          TError,
-          Awaited<ReturnType<typeof getPromotionRequest>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useGetPromotionRequest<
-  TData = Awaited<ReturnType<typeof getPromotionRequest>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  promotionRequest: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getPromotionRequest>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/**
- * @summary Retrieve a PromotionRequest
- */
-
-export function useGetPromotionRequest<
-  TData = Awaited<ReturnType<typeof getPromotionRequest>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  promotionRequest: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getPromotionRequest>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getGetPromotionRequestQueryOptions(project, promotionRequest, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
 export type listPromotionRolloutsResponse200 = {
   data: PromotionRolloutList;
   status: 200;
@@ -4430,8 +4102,7 @@ export const getCreatePromotionRolloutUrl = (project: string, stage: string) => 
  * request succeeds once its selectors match a Target.
  * Everything else about the rollout is assigned by the server.
  * This is a promotion: it requires the promote verb on the
- * Stage. A server that does not create PromotionRollouts
- * responds 501.
+ * Stage. A server without a database responds 501.
  * @summary Create a PromotionRollout
  */
 export const createPromotionRollout = async (
@@ -4827,13 +4498,12 @@ export const getPromoteToStageUrl = (project: string, stage: string) => {
  * Create a Promotion resource to transition a specified Stage into
  * the state represented by the specified Freight.
  * A Stage that selects Targets yields, in place of a single
- * Promotion, something that fans the Freight out to each of
- * them: a PromotionRollout on a server that creates
- * PromotionRollouts, and a PromotionRequest otherwise. Either
- * way, the body's targets and updateStrategy narrow which
- * Targets are promoted to and at what pace. A PromotionRollout
- * is not created for a Stage that governs no Targets: the
- * response is a 409 until its selectors match one.
+ * Promotion, a PromotionRollout that fans the Freight out to
+ * each of them. The body's targets and updateStrategy narrow
+ * which Targets are promoted to and at what pace. A
+ * PromotionRollout is not created for a Stage that governs no
+ * Targets: the response is a 409 until its selectors match one.
+ * A server without a database answers 501.
  * @summary Promote to Stage
  */
 export const promoteToStage = async (
@@ -4945,16 +4615,14 @@ export const getPromoteDownstreamUrl = (project: string, stage: string) => {
  * Creates a Promotion resource for each of a Stage's immediately
  * downstream Stages, returned under "promotions". Downstream
  * Stages that select Targets each yield, in place of a
- * Promotion, a PromotionRollout on a server that creates
- * PromotionRollouts, returned under "promotionRollouts", or a
- * PromotionRequest otherwise, returned under
- * "promotionRequests"; each key is present only when it has
+ * Promotion, a PromotionRollout, returned under
+ * "promotionRollouts", which is present only when it has
  * entries. Each promotes to every Target its Stage governs, at
  * the Stage's pace. A Stage that could not be promoted to is
  * reported under "errors", with a 207 status, and the rest
- * are still promoted to. On a server that creates
- * PromotionRollouts, that includes a Stage that governs no
- * Targets.
+ * are still promoted to. That includes a Stage that governs no
+ * Targets, and every Stage that selects Targets on a server
+ * without a database.
  * @summary Promote downstream
  */
 export const promoteDownstream = async (

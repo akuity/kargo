@@ -11,10 +11,11 @@ import {
   PromotionStatusPhase,
   isPromotionPhaseTerminal
 } from '@ui/features/common/promotion-status/utils';
-import { Promotion, PromotionRequest, Target } from '@ui/gen/api/v2/models';
+import { Promotion, Target } from '@ui/gen/api/v2/models';
 import { parseDate } from '@ui/utils/dates';
 
-import { targetRows } from '../utils/promotion-request';
+import { Round } from '../utils/promotion-rollout';
+import { targetRows } from '../utils/round';
 
 // ChildPromotion is one Target of a round: the Promotion promoting Freight to
 // it, how that went, and the labels the Target carries -- which are what a
@@ -64,7 +65,7 @@ const severity = (phase: RoundTargetPhase): number => {
  * once the round has ended without getting to it.
  */
 export const childPromotions = (
-  request?: PromotionRequest,
+  round?: Round,
   promotions: Promotion[] = [],
   targets: Target[] = []
 ): ChildPromotion[] => {
@@ -75,9 +76,9 @@ export const childPromotions = (
     targets.map((target) => [target.metadata?.name || '', target.metadata?.labels || {}])
   );
 
-  const unreached = unreachedPhase(request?.status?.phase);
+  const unreached = unreachedPhase(round?.status?.phase);
 
-  return targetRows(request)
+  return targetRows(round)
     .map<ChildPromotion>((row) => {
       const promotion = row.promotion ? byName.get(row.promotion) : undefined;
       const promoted = promotion?.status?.phase;
@@ -233,8 +234,8 @@ export const firstFailure = (children: ChildPromotion[]): ChildPromotion | undef
 
 // conditionSummary reports the round's Ready condition the way the API writes
 // it: "Ready=False · PromotionsFailed".
-export const conditionSummary = (request?: PromotionRequest): string | undefined => {
-  const ready = request?.status?.conditions?.find((condition) => condition.type === 'Ready');
+export const conditionSummary = (round?: Round): string | undefined => {
+  const ready = round?.status?.conditions?.find((condition) => condition.type === 'Ready');
   if (!ready?.status) {
     return undefined;
   }

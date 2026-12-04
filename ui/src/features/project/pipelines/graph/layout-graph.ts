@@ -16,6 +16,7 @@ export type GraphMeta = {
   value?: number;
   id?: string;
   parentNodeId?: string;
+  stageNames?: string[];
 };
 
 // Horizontal space between ranks (subscriptions, Warehouses, each tier of
@@ -48,6 +49,17 @@ export const getMixingStages = (stages: Stage[]): Set<string> =>
       .filter((stage) => (stage.spec?.requestedFreight?.length || 0) > 1)
       .map((stage) => stageIndexer.index(stage))
   );
+
+// getLayoutKey is what the layout is built from: which Stages and Warehouses
+// there are, where each Stage takes its freight from, and what each Warehouse
+// subscribes to. Nothing else moves a node, such as a Stage's status, which
+// the nodes take in where they are, so the layout is redone only when this
+// changes.
+export const getLayoutKey = (stages: Stage[], warehouses: WarehouseExpanded[]): string =>
+  JSON.stringify([
+    stages.map((stage) => [stage.metadata?.name, stage.spec?.requestedFreight]),
+    warehouses.map((warehouse) => [warehouse.metadata?.name, warehouse.spec?.subscriptions])
+  ]);
 
 export const layoutGraph = (
   stage: {

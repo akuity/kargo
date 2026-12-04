@@ -16,7 +16,7 @@ export interface TargetUpdateStrategy {
    */
   maxConcurrent?: unknown;
   /**
-   * MaxFailures specifies a number of target promotions which can fail before PromotionRequest is considered failed.
+   * MaxFailures specifies a number of target promotions which can fail before the PromotionRollout is considered failed.
    * Specifies a tolerable number, N failing promotions with maxFailures: N is a success, N+1 is a failure.
    * Value can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).
    * Absolute number is calculated from percentage by rounding up to a minimum of 1. Default value is 0.

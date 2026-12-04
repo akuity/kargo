@@ -10,53 +10,19 @@ import {
   StageConditionType,
   hasCondition
 } from '@ui/features/common/stage-status/utils';
-import { PromotionRequest, PromotionRollout, Stage } from '@ui/gen/api/v2/models';
+import { PromotionRollout, Stage } from '@ui/gen/api/v2/models';
 
 // Round is one fan-out of a Stage's promotion across the Targets it governs,
 // in the one shape every round view takes: the list of rounds, a round's
-// detail, the Targets tab, the progress bar.
-//
-// A Stage fans out through a PromotionRollout, or through a PromotionRequest
-// where rollouts are not in use. The two describe a round with the same
-// fields, so a PromotionRequest is a Round as it stands and a PromotionRollout
-// becomes one through rolloutToRound, which marks it by kind and keeps its
-// number: a rollout is read back by its number, where a request is read by
-// its name.
-export type Round = PromotionRequest & { number?: number };
+// detail, the Targets tab, the progress bar. A Stage fans out through
+// PromotionRollouts, so a round is a PromotionRollout.
+export type Round = PromotionRollout;
 
-const promotionRolloutKind = 'PromotionRollout';
-
-// rolloutToRound presents a PromotionRollout as a Round. It copies the fields
-// a round is read by and nothing else, so a field a rollout gains later is
-// simply not shown until a view asks for it.
-export const rolloutToRound = (rollout: PromotionRollout): Round => ({
-  kind: promotionRolloutKind,
-  metadata: rollout.metadata,
-  number: rollout.number,
-  spec: {
-    freight: rollout.spec?.freight || '',
-    stage: rollout.spec?.stage || '',
-    targets: (rollout.spec?.targets || []).flatMap(({ name }) => (name ? [{ name }] : [])),
-    updateStrategy: rollout.spec?.updateStrategy
-  },
-  status: rollout.status && {
-    conditions: rollout.status.conditions,
-    phase: rollout.status.phase,
-    message: rollout.status.message,
-    startedAt: rollout.status.startedAt,
-    finishedAt: rollout.status.finishedAt,
-    summary: rollout.status.summary,
-    targets: rollout.status.targets?.flatMap(({ name, ...rest }) =>
-      name ? [{ name, ...rest }] : []
-    )
-  }
-});
-
-// isRolloutRound tells a round that is a PromotionRollout from one that is a
-// PromotionRequest. A rollout without a number cannot be read back, so it does
-// not count.
-export const isRolloutRound = (round?: Round): round is Round & { number: number } =>
-  round?.kind === promotionRolloutKind && typeof round.number === 'number';
+// isNumberedRound tells whether a round carries its number among its Stage's
+// rollouts, which is what it is read back by. A round without one cannot be
+// read back.
+export const isNumberedRound = (round?: Round): round is Round & { number: number } =>
+  typeof round?.number === 'number';
 
 // RoundIdentity is what a round is known by where it is listed or opened: a
 // short label, and a hint for whoever wants more than the label says.
@@ -66,9 +32,9 @@ export type RoundIdentity = { label: string; hint?: string };
 // is known by its number among its Stage's rollouts, which is also what it is
 // read back by; its name identifies nothing a reader can follow, so it is
 // kept as a hint, for matching the rollout to a Stage's status or a log line.
-// A PromotionRequest has only its name.
+// One without a number has only its name.
 export const roundIdentity = (round?: Round): RoundIdentity =>
-  isRolloutRound(round)
+  isNumberedRound(round)
     ? { label: `#${round.number}`, hint: round.metadata?.name }
     : { label: round?.metadata?.name || '' };
 
@@ -76,11 +42,9 @@ export const roundIdentity = (round?: Round): RoundIdentity =>
 // tally of Targets. A rollout that succeeded has nothing to add: its message
 // only counts the Promotions that succeeded, which the tally beside it already
 // does. Any other rollout's message says what it is waiting on or why it did
-// not succeed, and a PromotionRequest's is shown whatever its phase.
-export const roundMessage = (round?: Round): string | undefined => {
-  const message = round?.status?.message || undefined;
-  return isRolloutRound(round) && round.status?.phase === 'Succeeded' ? undefined : message;
-};
+// not succeed.
+export const roundMessage = (round?: Round): string | undefined =>
+  round?.status?.phase === 'Succeeded' ? undefined : round?.status?.message || undefined;
 
 export const rolloutPath = (project: string, stageName: string, number: number) =>
   generatePath(paths.promotionRollout, {
@@ -90,35 +54,19 @@ export const rolloutPath = (project: string, stageName: string, number: number) 
   });
 
 // roundPath is where a round is read: a page of its own inside the Stage's
-// Promotions tab, addressed by number for a rollout and by name for a request.
-// A round that has neither has nowhere to lead.
-export const roundPath = (
-  project: string,
-  stageName: string,
-  round?: Round
-): string | undefined => {
-  if (isRolloutRound(round)) {
-    return rolloutPath(project, stageName, round.number);
-  }
-  const name = round?.metadata?.name;
-  return name
-    ? generatePath(paths.promotionRequest, { name: project, stageName, promotionRequestName: name })
-    : undefined;
-};
+// Promotions tab, addressed by its number. A round without one has nowhere to
+// lead.
+export const roundPath = (project: string, stageName: string, round?: Round): string | undefined =>
+  isNumberedRound(round) ? rolloutPath(project, stageName, round.number) : undefined;
 
 // promotedRoundPath is where to land after promoting to a Stage with Targets.
-// The server answers with the round it created: a PromotionRollout, which
-// carries a number, when it creates rollouts, and a PromotionRequest
-// otherwise. The generated client types either as a Promotion, so the two are
-// told apart by the number.
+// The server answers with the PromotionRollout it created, which the generated
+// client may type as a Promotion, so it is read for its number alone.
 export const promotedRoundPath = (
   project: string,
   stageName: string,
   created?: { metadata?: { name?: string }; number?: number }
-): string | undefined =>
-  typeof created?.number === 'number'
-    ? rolloutPath(project, stageName, created.number)
-    : roundPath(project, stageName, created as Round | undefined);
+): string | undefined => roundPath(project, stageName, { number: created?.number });
 
 // A rollout is finished once its phase is one it does not come back from. The
 // phases are the Promotion's own, so the Promotion's test serves.
@@ -129,7 +77,7 @@ export const isRolloutFinished = (rollout?: PromotionRollout) =>
 // asked to abort. The server serves the request as the annotation a Promotion
 // carries for the same, and keeps it once the rollout has finished.
 export const isRolloutAbortRequested = (round?: Round): boolean =>
-  isRolloutRound(round) && !!round.metadata?.annotations?.['kargo.akuity.io/abort'];
+  !!round?.metadata?.annotations?.['kargo.akuity.io/abort'];
 
 // isRolloutAborting tells whether a round is a rollout asked to abort that has
 // yet to stop: its running Promotions are being aborted, and it ends once
@@ -140,10 +88,10 @@ export const isRolloutAborting = (round?: Round): boolean =>
 
 // canAbortRollout tells whether a round is a rollout that can still be
 // aborted: one that is Pending or Running and that no one has asked to abort
-// yet. A PromotionRequest is not aborted from here. Whether the user may abort
-// it is the server's to say: aborting takes the promote verb on the Stage.
+// yet. One without a number cannot be addressed to abort. Whether the user may
+// abort it is the server's to say: aborting takes the promote verb on the Stage.
 export const canAbortRollout = (round?: Round): boolean =>
-  isRolloutRound(round) &&
+  isNumberedRound(round) &&
   abortablePhases.includes(round.status?.phase || 'Pending') &&
   !isRolloutAbortRequested(round);
 
@@ -186,30 +134,15 @@ export const latestRolloutsByStage = (
   return byStage;
 };
 
-// stageUsesRollouts is the one rule deciding which of the two a Stage's views
-// show. A Stage fans out through PromotionRollouts once it has recorded one,
-// or once one exists for it -- the second covers a Stage's first rollout,
-// which it has nothing to record of until it finishes. Any other Stage keeps
-// its PromotionRequest views.
-export const stageUsesRollouts = (stage: Stage | undefined, latest?: LatestRollouts): boolean =>
-  !!stage?.status?.lastPromotionRollout || !!latest?.unfinished || !!latest?.finished;
-
 // currentRollout is the rollout that best describes what a Stage is doing
 // right now: the one in flight, else the newest that finished. A Stage names
 // no current rollout of its own, so this is read off the list.
 export const currentRollout = (latest?: LatestRollouts): PromotionRollout | undefined =>
   latest?.unfinished ?? latest?.finished;
 
-// rolloutRound is the round of a Stage that fans out through
-// PromotionRollouts, in the shape the round views take.
-export const rolloutRound = (latest?: LatestRollouts): Round | undefined => {
-  const rollout = currentRollout(latest);
-  return rollout && rolloutToRound(rollout);
-};
-
-// isStagePromoting reports whether a Stage says it is promoting. For a Stage
-// that fans out through rollouts this condition is the Stage's only word on a
-// rollout in flight.
+// isStagePromoting reports whether a Stage says it is promoting. For a
+// target-aware Stage this condition is the Stage's only word on a rollout in
+// flight.
 export const isStagePromoting = (stage?: Stage): boolean =>
   hasCondition(
     StageConditionType.Promoting,
@@ -221,12 +154,9 @@ export const isStagePromoting = (stage?: Stage): boolean =>
 // itself. PromotionRollouts live in the database, which offers no watch, so a
 // list is read again on a timer -- but only while something is in flight: a
 // rollout in the list has yet to finish, or a Stage says it is promoting. The
-// second covers a rollout the list has not shown yet. A Stage that names a
-// PromotionRequest as current is promoting through that, not through a
-// rollout, and is no reason to read the list.
+// second covers a rollout the list has not shown yet.
 export const shouldPollRollouts = (stages: Stage[], rollouts: PromotionRollout[]): boolean =>
-  rollouts.some((rollout) => !isRolloutFinished(rollout)) ||
-  stages.some((stage) => isStagePromoting(stage) && !stage.status?.currentPromotionRequest);
+  rollouts.some((rollout) => !isRolloutFinished(rollout)) || stages.some(isStagePromoting);
 
 // recordedRollouts names the last rollout each Stage has recorded, as one
 // string to compare. A rollout can start and finish between two reads of a
