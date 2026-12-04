@@ -19,9 +19,16 @@ export const stageLabelling = {
 };
 
 export const stackedLabelling = {
-  label: (parentStage: Stage, parentStageId: string, count: number): Label => ({
+  label: (
+    parentStage: Stage,
+    parentStageId: string,
+    count: number,
+    stageNames: string[]
+  ): Label => ({
     value: count,
     id: parentStage?.spec?.requestedFreight?.[0]?.origin?.name,
-    parentNodeId: parentStageId
+    parentNodeId: parentStageId,
+    // the Stages stacked, whose status and health the stack sums up
+    stageNames
   })
 };

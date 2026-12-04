@@ -234,6 +234,15 @@ export const CustomStageNode = (props: {
       <div id={props.id} className='nodrag cursor-default flex items-center' style={{ height }}>
         {StageNodeBox}
       </div>
+      {/* The middle of the node, for an edge out of it that names no
+          Warehouse, such as one into a stack. It comes first because React
+          Flow takes a node's first handle for such an edge: after the
+          per-Warehouse ones, it would leave from the topmost of them. */}
+      <Handle
+        type='source'
+        position={Position.Right}
+        style={{ top: '50%', backgroundColor: 'transparent', border: 'none', right: 4 }}
+      />
       {sortedRequestedFreight.map((freight, idx) => (
         <Handle
           key={idx}
@@ -248,11 +257,6 @@ export const CustomStageNode = (props: {
           }}
         />
       ))}
-      <Handle
-        type='source'
-        position={Position.Right}
-        style={{ top: '50%', backgroundColor: 'transparent', border: 'none', right: 4 }}
-      />
     </>
   );
 };

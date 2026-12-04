@@ -36,6 +36,7 @@ import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from
 import { edgeCarriesWarehouse, opaqueEdgeStyle } from './edge-style';
 import { getLayoutKey, getMergeEdges, getMixingStages } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
+import { nodesOnlyIntoStacks } from './stack-nodes';
 import { useEventsWatcher } from './use-events-watcher';
 import { useFadingWarehouse } from './use-fading-warehouse';
 import { useHeldDiscovering } from './use-held-discovering';
@@ -281,6 +282,10 @@ export const Graph = (props: GraphProps) => {
 
   const edgeType = filterContext?.preferredFilter?.stepEdges ? 'step' : 'default';
 
+  // Stages whose edges all lead into stacks offer no stacking of their own:
+  // there is nothing after them left to stack.
+  const onlyIntoStacks = useMemo(() => nodesOnlyIntoStacks(graph.edges), [graph.edges]);
+
   // Step edges into a Stage that takes freight from more than one Warehouse
   // take none of their Warehouses' colors.
   const typedEdges = useMemo(() => {
@@ -451,6 +456,7 @@ export const Graph = (props: GraphProps) => {
         stackedNodesParents,
         onStack,
         onUnstack,
+        onlyIntoStacks,
         ready,
         hoveredWarehouseName,
         setHoveredWarehouseName,
