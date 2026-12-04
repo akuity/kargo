@@ -19,6 +19,36 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: kargo-external-webhooks-server
 
+  - it: mounts the chart's cert Secret by default
+    template: templates/external-webhooks-server/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-external-webhooks-server-cert
+              items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+
+  - it: mounts an existing cert Secret when one is named
+    template: templates/external-webhooks-server/deployment.yaml
+    set:
+      externalWebhooksServer.tls.existingSecret: my-webhooks-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: my-webhooks-cert
+              items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+
   - it: is not rendered when the external webhooks server is disabled
     template: templates/external-webhooks-server/deployment.yaml
     set:
@@ -108,6 +138,29 @@ tests:
       - equal:
           path: data.METRICS_BIND_ADDRESS
           value: ":9090"
+
+---
+suite: external-webhooks-server/ingress.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/external-webhooks-server/ingress.yaml
+set:
+  externalWebhooksServer.ingress.enabled: true
+tests:
+  - it: uses the chart's cert Secret by default
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: kargo-external-webhooks-server-ingress-cert
+
+  - it: uses an existing cert Secret when one is named
+    set:
+      externalWebhooksServer.ingress.tls.existingSecret: my-ingress-cert
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: my-ingress-cert
 
 ---
 suite: external-webhooks-server/service.yaml

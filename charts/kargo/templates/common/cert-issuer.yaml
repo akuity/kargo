@@ -1,10 +1,40 @@
 
-{{- if and .Values.workloads.install (or (and .Values.api.enabled .Values.api.tls.enabled .Values.api.tls.selfSignedCert) (and .Values.api.enabled .Values.api.ingress.enabled .Values.api.ingress.tls.enabled .Values.api.ingress.tls.selfSignedCert) (and .Values.api.enabled .Values.api.oidc.enabled .Values.api.oidc.dex.enabled .Values.api.oidc.dex.tls.selfSignedCert) (and .Values.externalWebhooksServer.enabled .Values.externalWebhooksServer.tls.enabled .Values.externalWebhooksServer.tls.selfSignedCert) (and .Values.externalWebhooksServer.enabled .Values.externalWebhooksServer.ingress.enabled .Values.externalWebhooksServer.ingress.tls.enabled .Values.externalWebhooksServer.ingress.tls.selfSignedCert) (and .Values.webhooksServer.enabled .Values.webhooksServer.tls.selfSignedCert)) }}
+{{- if and .Values.workloads.install (or
+      (and .Values.api.enabled .Values.api.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.tls))
+      (and .Values.api.enabled .Values.api.ingress.enabled .Values.api.ingress.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.ingress.tls))
+      (and .Values.api.enabled .Values.api.oidc.enabled .Values.api.oidc.dex.enabled (include "kargo.tls.usesChartCA" .Values.api.oidc.dex.tls))
+      (and .Values.externalWebhooksServer.enabled .Values.externalWebhooksServer.tls.enabled (include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.tls))
+      (and .Values.externalWebhooksServer.enabled .Values.externalWebhooksServer.ingress.enabled .Values.externalWebhooksServer.ingress.tls.enabled (include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.ingress.tls))
+      (and .Values.webhooksServer.enabled (include "kargo.tls.usesChartCA" .Values.webhooksServer.tls))) }}
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: kargo-selfsigned-cert-issuer
+  name: kargo-selfsigned
   namespace: {{ .Release.Namespace }}
 spec:
   selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kargo-ca
+  namespace: {{ .Release.Namespace }}
+spec:
+  isCA: true
+  commonName: kargo-ca
+  duration: 87600h
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: kargo-selfsigned
+  secretName: kargo-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: kargo-ca
+  namespace: {{ .Release.Namespace }}
+spec:
+  ca:
+    secretName: kargo-ca
 {{- end }}
