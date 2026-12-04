@@ -3322,7 +3322,7 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/Target"
+              "$ref": "#/definitions/CreateTargetRequest"
             }
           }
         ],
@@ -3418,7 +3418,7 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/Target"
+              "$ref": "#/definitions/UpdateTargetRequest"
             }
           }
         ],
@@ -5689,6 +5689,17 @@
         }
       }
     },
+    "CreateTargetRequest": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "properties": {
+        "target": {
+          "$ref": "#/definitions/Target"
+        }
+      }
+    },
     "DeleteResourceResponse": {
       "type": "object",
       "properties": {
@@ -6322,6 +6333,17 @@
         },
         "username": {
           "type": "string"
+        }
+      }
+    },
+    "UpdateTargetRequest": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "properties": {
+        "target": {
+          "$ref": "#/definitions/Target"
         }
       }
     },
