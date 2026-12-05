@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	xhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
 )
 
@@ -72,7 +73,9 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 	errCh := make(chan error)
 	go func() {
 		if s.cfg.TLSConfig != nil {
-			errCh <- srv.ServeTLS(
+			errCh <- xhttp.ServeTLS(
+				ctx,
+				srv,
 				l,
 				s.cfg.TLSConfig.CertPath,
 				s.cfg.TLSConfig.KeyPath,

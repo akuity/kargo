@@ -280,7 +280,9 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 	errCh := make(chan error)
 	go func() {
 		if s.cfg.TLSConfig != nil {
-			errCh <- srv.ServeTLS(
+			errCh <- httputil.ServeTLS(
+				ctx,
+				srv,
 				l,
 				s.cfg.TLSConfig.CertPath,
 				s.cfg.TLSConfig.KeyPath,
