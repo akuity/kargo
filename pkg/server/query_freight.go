@@ -191,6 +191,12 @@ func (s *server) queryFreight(c *gin.Context) {
 	}
 
 	if watchMode := c.Query("watch") == trueStr; watchMode {
+		// NOTE: we enforce `watch` here, `list` is enforces a level higher
+		// Both `list` and `watch` required to watch freights. Similar to client-go watch permissions.
+		if err := s.authorize(ctx, can.Watch().Freight(project, "")); err != nil {
+			_ = c.Error(err)
+			return
+		}
 		s.watchFreight(c, project, origins, c.Query("resourceVersion"))
 		return
 	}

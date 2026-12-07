@@ -1,3 +1,5 @@
+// freightstore implements a backing storage for using freight in controlplane (including apiserver).
+// NOTE: currently it's backed by k8s client and storage. This will be replaced by proper DB storage.
 package freightstore
 
 import (
@@ -79,6 +81,17 @@ func NewFreightStore(
 }
 
 func (storage *Store) CreateFreight(
+	ctx context.Context,
+	freight *kargoapi.Freight,
+) (*kargoapi.Freight, bool, error) {
+	current, created, err := storage.createFreight(ctx, freight)
+	if err != nil && created {
+		storage.emitFreightCreated(ctx, current)
+	}
+	return current, created, err
+}
+
+func (storage *Store) createFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
@@ -375,7 +388,7 @@ func (storage *Store) ListFreightFromOrigin(
 			opts.AvailabilityStrategy,
 		)
 	}
-
+	// FIXME: check that origin exists and return error if it doesn't
 	// The Origin's Freight is read whole and filtered here, by the same rules
 	// as the field selectors of the Kubernetes implementation.
 	rows, err := storage.db.ListOriginFreight(ctx, database.ListOriginFreightParams{
@@ -580,8 +593,8 @@ func (storage *Store) MarkFreightsCurrentlyInStage(
 
 		if newlyCurrentlyIn {
 			// Include verifiedIn information in the CurrentlyIn event
-			emitFreightCurrentlyInStage(
-				ctx, storage.eventSender, freight, stageName, freight.IsVerifiedIn(stageName))
+			storage.emitFreightCurrentlyInStage(
+				ctx, freight, stageName, freight.IsVerifiedIn(stageName))
 		}
 	}
 
@@ -622,36 +635,6 @@ func (storage *Store) removeCurrentStage(
 	return err
 }
 
-// emitFreightCurrentlyInStage sends a FreightCurrentlyInStage event for the
-// Freight. It is a no-op when no event sender is configured.
-func emitFreightCurrentlyInStage(
-	ctx context.Context,
-	eventSender event.Sender,
-	freight *kargoapi.Freight,
-	stageName string,
-	verifiedInStage bool,
-) {
-	if eventSender == nil {
-		return
-	}
-
-	var actor string
-	msg := fmt.Sprintf("Freight currently in Stage %q", stageName)
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-		msg += fmt.Sprintf(" by %q", actor)
-	}
-
-	evt, err := event.NewFreightCurrentlyInStage(msg, actor, stageName, verifiedInStage, freight)
-	if err == nil {
-		err = eventSender.Send(ctx, evt)
-	}
-	if err != nil {
-		logging.LoggerFromContext(ctx).Error(err,
-			"error sending Freight currently in Stage event")
-	}
-}
-
 func (storage *Store) MarkFreightsVerifiedInStage(
 	ctx context.Context,
 	project string, stageName string,
@@ -687,40 +670,11 @@ func (storage *Store) MarkFreightsVerifiedInStage(
 		}
 
 		if newlyVerified {
-			emitFreightVerifiedInStage(ctx, storage.eventSender, freight, stageName)
+			storage.emitFreightVerifiedInStage(ctx, freight, stageName)
 		}
 	}
 
 	return nil
-}
-
-// emitFreightVerifiedInStage sends a FreightVerifiedInStage event for the
-// Freight. It is a no-op when no event sender is configured.
-func emitFreightVerifiedInStage(
-	ctx context.Context,
-	eventSender event.Sender,
-	freight *kargoapi.Freight,
-	stageName string,
-) {
-	if eventSender == nil {
-		return
-	}
-
-	var actor string
-	msg := fmt.Sprintf("Freight verified in Stage %q", stageName)
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-		msg += fmt.Sprintf(" by %q", actor)
-	}
-
-	evt, err := event.NewFreightVerifiedInStage(msg, actor, stageName, freight)
-	if err == nil {
-		err = eventSender.Send(ctx, evt)
-	}
-	if err != nil {
-		logging.LoggerFromContext(ctx).Error(err,
-			"error sending Freight verified in Stage event")
-	}
 }
 
 // toAPIOne presents one row as a Freight resource, with its Stage records.
@@ -938,4 +892,83 @@ func parseContinueToken(continueToken string) (*time.Time, error) {
 		return nil, err
 	}
 	return new(time.UnixMicro(timestamp)), nil
+}
+
+
+func (storage *Store) emitFreightCreated(ctx context.Context, current *kargoapi.Freight) {
+	if storage.eventSender == nil {
+		return
+	}
+
+	var actor string
+	eventMsg := "Freight created"
+	if u, ok := user.IdentityFromContext(ctx); ok {
+		actor = u.Actor()
+		eventMsg += fmt.Sprintf(" by %q", actor)
+	}
+	evt, err := event.NewFreightCreated(eventMsg, actor, current)
+	if err == nil {
+		err = storage.eventSender.Send(ctx, evt)
+	}
+	if err != nil {
+		logging.LoggerFromContext(ctx).Error(err,
+			"error sending Freight currently in Stage event")
+	}
+}
+
+// emitFreightCurrentlyInStage sends a FreightCurrentlyInStage event for the
+// Freight. It is a no-op when no event sender is configured.
+func (storage *Store) emitFreightCurrentlyInStage(
+	ctx context.Context,
+	freight *kargoapi.Freight,
+	stageName string,
+	verifiedInStage bool,
+) {
+	if storage.eventSender == nil {
+		return
+	}
+
+	var actor string
+	msg := fmt.Sprintf("Freight currently in Stage %q", stageName)
+	if u, ok := user.IdentityFromContext(ctx); ok {
+		actor = u.Actor()
+		msg += fmt.Sprintf(" by %q", actor)
+	}
+
+	evt, err := event.NewFreightCurrentlyInStage(msg, actor, stageName, verifiedInStage, freight)
+	if err == nil {
+		err = storage.eventSender.Send(ctx, evt)
+	}
+	if err != nil {
+		logging.LoggerFromContext(ctx).Error(err,
+			"error sending Freight currently in Stage event")
+	}
+}
+
+// emitFreightVerifiedInStage sends a FreightVerifiedInStage event for the
+// Freight. It is a no-op when no event sender is configured.
+func (storage *Store) emitFreightVerifiedInStage(
+	ctx context.Context,
+	freight *kargoapi.Freight,
+	stageName string,
+) {
+	if storage.eventSender == nil {
+		return
+	}
+
+	var actor string
+	msg := fmt.Sprintf("Freight verified in Stage %q", stageName)
+	if u, ok := user.IdentityFromContext(ctx); ok {
+		actor = u.Actor()
+		msg += fmt.Sprintf(" by %q", actor)
+	}
+
+	evt, err := event.NewFreightVerifiedInStage(msg, actor, stageName, freight)
+	if err == nil {
+		err = storage.eventSender.Send(ctx, evt)
+	}
+	if err != nil {
+		logging.LoggerFromContext(ctx).Error(err,
+			"error sending Freight verified in Stage event")
+	}
 }

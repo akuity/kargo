@@ -45,12 +45,23 @@ import (
 //go:embed all:ui
 var ui embed.FS
 
+type freightWatcher interface {
+	freightNextLister
+	// ListFreightForWatchSeed lists all Freight in the Project along with a
+	// continue token from which a watch can resume.
+	ListFreightForWatchSeed(
+		ctx context.Context,
+		project string,
+	) ([]kargoapi.Freight, string, error)
+}
+
+
 // freightStorage captures everything the server needs from the Freight
 // storage backend: the FreightClient shared with other components, plus the
 // operations only the API server performs.
 type freightStorage interface {
 	freightclient.FreightClient
-	freightNextLister
+	freightWatcher
 
 	// DeleteFreight deletes the Freight with the given name or alias.
 	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
@@ -58,13 +69,6 @@ type freightStorage interface {
 	// ApproveFreight approves the Freight with the given name or alias for
 	// promotion to the given Stage.
 	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
-
-	// ListFreightForWatchSeed lists all Freight in the Project along with a
-	// continue token from which a watch can resume.
-	ListFreightForWatchSeed(
-		ctx context.Context,
-		project string,
-	) ([]kargoapi.Freight, string, error)
 }
 
 var _ freightStorage = (*freightstore.Store)(nil)
