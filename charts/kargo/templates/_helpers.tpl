@@ -118,28 +118,28 @@ Generate the base URL for the API service.
 
 {{/*
 Generate the address at which the controller reaches the API server, from
-which it reads Targets: the operator's, else the API server's in-cluster
-Service when the chart installs one. Empty when there is neither.
+which it reads Targets: the operator's, else the API server's internal Service
+when the chart installs one. Empty when there is neither.
 */}}
 {{- define "kargo.controller.apiServerAddress" -}}
 {{- if .Values.controller.apiServer.address -}}
 {{- .Values.controller.apiServer.address -}}
 {{- else if .Values.api.enabled -}}
-{{- if .Values.api.tls.enabled -}}
-{{- printf "https://kargo-api.%s.svc" .Release.Namespace -}}
+{{- if .Values.api.internal.tls.enabled -}}
+{{- printf "https://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- else -}}
-{{- printf "http://kargo-api.%s.svc" .Release.Namespace -}}
+{{- printf "http://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Whether the controller must be given the API server's self-signed CA to reach
-it in-cluster: it does when it uses the in-cluster address and the chart's own
-CA issued the certificate.
+Whether the controller must be given the chart's own CA to reach the API
+server: it does when it uses the API server's internal Service and the chart's
+own CA issued the internal port's certificate.
 */}}
 {{- define "kargo.controller.mountsAPIServerCA" -}}
-{{- if and (not .Values.controller.apiServer.address) .Values.api.enabled .Values.api.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.tls) -}}
+{{- if and (not .Values.controller.apiServer.address) .Values.api.enabled .Values.api.internal.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.internal.tls) -}}
 true
 {{- end -}}
 {{- end -}}

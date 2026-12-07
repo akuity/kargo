@@ -730,7 +730,7 @@ api:
       # failureThreshold: 3
 
   tls:
-    ## @param api.tls.enabled Whether to enable TLS directly on the API server. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`.
+    ## @param api.tls.enabled Whether to enable TLS directly on the API server's public port, which the `kargo-api` `Service`, and through it the `Ingress` and clients outside the cluster, reach. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`. The API server's internal port has its own settings, under `api.internal.tls`.
     enabled: true
     ## @param api.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `api.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
     existingSecret: ""
@@ -742,6 +742,19 @@ api:
         # group: cert-manager.io
     ## @param api.tls.terminatedUpstream Whether TLS is terminated upstream, i.e. a load balancer, reverse-proxy, or an `Ingress` controller using a single wildcard cert is terminating it. Setting this to `true` forces all API server URLs to use HTTPS even if the `Ingress` (if applicable) or API server itself are listening for plain HTTP requests.
     terminatedUpstream: false
+
+  internal:
+    tls:
+      ## @param api.internal.tls.enabled Whether to enable TLS on the API server's internal port, which Kargo's components inside the cluster, such as the controller, reach through the `kargo-api-internal` `Service`. This is independent of `api.tls`. All other settings in this section will be ignored when this is set to `false`.
+      enabled: true
+      ## @param api.internal.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server's internal port to use. The cert **must** be valid for `kargo-api-internal.<namespace>.svc`, and the controller will not trust it unless configured to, e.g. through `controller.cabundle`. If set, the chart creates no `Certificate` and `api.internal.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Leaving this empty is strongly recommended.
+      existingSecret: ""
+      certManager:
+        ## @param api.internal.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The issuer **must** be able to issue certs for in-cluster names, which public certificate authorities cannot, and the controller will not trust its certs unless configured to, e.g. through `controller.cabundle`. If empty, the cert is issued by a CA that cert-manager creates for the chart, which the controller trusts automatically. Leaving this empty is strongly recommended.
+        issuerRef: {}
+          # name: example-issuer
+          # kind: ClusterIssuer
+          # group: cert-manager.io
 
   ingress:
     ## @param api.ingress.enabled Whether to enable ingress by creating an Ingress resource. By default, this is disabled. Enabling ingress is advanced usage.
@@ -951,7 +964,7 @@ controller:
   ## in the control plane's database and the controller, which may run far from
   ## it, reads them through the API server.
   apiServer:
-    ## @param controller.apiServer.address The URL at which the controller reaches the API server, e.g. `https://kargo.example.com`. When empty and `api.enabled` is `true`, the API server's in-cluster `Service` is used, and the controller trusts the API server's certificate automatically if the chart's own CA issued it. Set this for a controller installed apart from the API server, such as a shard in another cluster; a certificate the controller does not already trust can be added through `controller.cabundle`. Without an API server the controller cannot fully function. The controller acts as the ServiceAccount of the control plane that its control plane credential resolves to, requesting short-lived tokens for it; a controller installed apart from the control plane must therefore be given a credential for a ServiceAccount there, bound to the `kargo-controller` ClusterRole and allowed to `create` its own `token` subresource.
+    ## @param controller.apiServer.address The URL at which the controller reaches the API server, e.g. `https://kargo.example.com`. When empty and `api.enabled` is `true`, the controller reaches the API server's internal port through the `kargo-api-internal` `Service`, and trusts that port's certificate automatically if the chart's own CA issued it; see `api.internal.tls`. Set this for a controller installed apart from the API server, such as a shard in another cluster; a certificate the controller does not already trust can be added through `controller.cabundle`. Without an API server the controller cannot fully function. The controller acts as the ServiceAccount of the control plane that its control plane credential resolves to, requesting short-lived tokens for it; a controller installed apart from the control plane must therefore be given a credential for a ServiceAccount there, bound to the `kargo-controller` ClusterRole and allowed to `create` its own `token` subresource.
     address: ""
 
   cabundle:

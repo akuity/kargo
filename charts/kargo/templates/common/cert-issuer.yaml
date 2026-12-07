@@ -1,6 +1,7 @@
 
 {{- if and .Values.workloads.install (or
       (and .Values.api.enabled .Values.api.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.tls))
+      (and .Values.api.enabled .Values.api.internal.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.internal.tls))
       (and .Values.api.enabled .Values.api.ingress.enabled .Values.api.ingress.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.ingress.tls))
       (and .Values.api.enabled .Values.api.oidc.enabled .Values.api.oidc.dex.enabled (include "kargo.tls.usesChartCA" .Values.api.oidc.dex.tls))
       (and .Values.externalWebhooksServer.enabled .Values.externalWebhooksServer.tls.enabled (include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.tls))

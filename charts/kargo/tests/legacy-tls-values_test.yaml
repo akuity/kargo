@@ -2,7 +2,7 @@ suite: _helpers.tpl/kargo.tls.validateNoLegacyValues
 values:
   - ../test/values-unittest.yaml
 templates:
-  - templates/api/cert.yaml
+  - templates/api/certs.yaml
 tests:
   - it: does not fail by default
     asserts:

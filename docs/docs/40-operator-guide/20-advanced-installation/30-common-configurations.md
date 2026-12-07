@@ -144,14 +144,15 @@ With the default configuration, cert-manager must be installed in the cluster.
 
 To have cert-manager issue the certificate from an issuer of your choosing,
 reference that issuer in the same form as a cert-manager `Certificate`'s
-`spec.issuerRef`:
+`spec.issuerRef`. The certificate names only the API server's public host, so
+an ACME issuer, such as one backed by Let's Encrypt, works here:
 
 ```yaml
 api:
   tls:
     certManager:
       issuerRef:
-        name: my-issuer
+        name: letsencrypt
         kind: ClusterIssuer
 ```
 
@@ -166,23 +167,41 @@ api:
     existingSecret: my-api-cert
 ```
 
-:::note
+#### Internal TLS
 
-The API server's certificate also secures in-cluster communication: Kargo's
-controller reaches the API server at its in-cluster `Service`
-(`kargo-api.<namespace>.svc`), so a certificate from your own issuer or `Secret`
-must be valid for that name. Public certificate authorities, including those
-reached through ACME, such as Let's Encrypt, do not issue certificates for
-in-cluster names, so this certificate must come from a private CA. If the
-controller does not already trust that CA, supply it using
+Kargo's components inside the cluster, such as the controller, reach the API
+server on a separate, internal port, through the `kargo-api-internal` `Service`,
+which is never exposed outside the cluster. That port has its own TLS settings,
+under `api.internal.tls`, which are independent of `api.tls`. By default, its
+certificate comes from the same CA that cert-manager creates for the chart, and
+the controller trusts it automatically.
+
+The same options are available as for the API server's public port, but a
+certificate from your own issuer or `Secret` must be valid for
+`kargo-api-internal.<namespace>.svc`. Public certificate authorities do not
+issue certificates for in-cluster names, so it must come from a private CA. If
+the controller does not already trust that CA, supply it using
 `controller.cabundle`.
 
-This limitation does not apply to the API server's `Ingress` resource, whose
-certificate names only the API server's public host. A certificate from Let's
-Encrypt or another public certificate authority belongs there. Refer to
-[Ingress TLS](#ingress-tls).
+```yaml
+api:
+  internal:
+    tls:
+      certManager:
+        issuerRef:
+          name: my-private-issuer
+          kind: ClusterIssuer
+```
 
-:::
+To serve plain HTTP on the internal port, regardless of the public port's
+settings:
+
+```yaml
+api:
+  internal:
+    tls:
+      enabled: false
+```
 
 #### Terminating TLS
 
@@ -257,9 +276,8 @@ With the default configuration, cert-manager must be installed in the cluster.
 
 To have cert-manager issue the certificate from an issuer of your choosing,
 reference that issuer in the same form as a cert-manager `Certificate`'s
-`spec.issuerRef`. Unlike the API server's own certificate, this one names only
-the API server's public host, so an ACME issuer, such as one backed by Let's
-Encrypt, works here:
+`spec.issuerRef`. This certificate names only the API server's public host, so
+an ACME issuer, such as one backed by Let's Encrypt, works here:
 
 ```yaml
 api:

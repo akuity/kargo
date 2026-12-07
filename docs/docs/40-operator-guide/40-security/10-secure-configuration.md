@@ -140,14 +140,19 @@ manner for a certificate described
 [here](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets).
 Refer to
 [API TLS](../20-advanced-installation/30-common-configurations.md#api-tls) for
-what this certificate must satisfy.
+details.
 
 If you _have_ opted into using `Ingress` (`api.ingress.enabled` set to `true`),
 it will also default to using a certificate issued by the chart's own CA. To
 __use a certificate that users' browsers trust__, set
 `api.ingress.tls.certManager.issuerRef` or `api.ingress.tls.existingSecret` in
-the same manner. Unlike the API server's own certificate, this one may come
-from a public certificate authority, such as Let's Encrypt.
+the same manner.
+
+Kargo's own components reach the API server on a separate, internal port, whose
+TLS is also enabled by default, with a certificate they trust automatically.
+__Leave it that way.__ Refer to
+[Internal TLS](../20-advanced-installation/30-common-configurations.md#internal-tls)
+for its settings.
 
 :::info
 

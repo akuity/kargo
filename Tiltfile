@@ -233,6 +233,7 @@ k8s_resource(
     'kargo-api:rolebinding',
     'kargo-api:secret',
     'kargo-api:serviceaccount',
+    'kargo-api-internal:certificate',
     'kargo-api-rollouts:clusterrole',
     'kargo-api-rollouts:clusterrolebinding'
   ],

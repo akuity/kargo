@@ -32,6 +32,11 @@ data:
   TLS_CERT_PATH: /etc/kargo/tls.crt
   TLS_KEY_PATH: /etc/kargo/tls.key
   {{- end }}
+  {{- if .Values.api.internal.tls.enabled }}
+  INTERNAL_TLS_ENABLED: "true"
+  INTERNAL_TLS_CERT_PATH: /etc/kargo/internal-tls.crt
+  INTERNAL_TLS_KEY_PATH: /etc/kargo/internal-tls.key
+  {{- end }}
   {{- if .Values.api.secretManagementEnabled }}
   SECRET_MANAGEMENT_ENABLED: "true"
   {{- end }}
