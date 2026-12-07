@@ -158,6 +158,8 @@ func TestCAReloadingTransportReload(t *testing.T) {
 }
 
 func TestCAReloadingTransportConcurrentReload(t *testing.T) {
+	t.Parallel()
+
 	const (
 		numGoroutines = 20
 		numRequests   = 10
@@ -209,6 +211,8 @@ func TestCAReloadingTransportConcurrentReload(t *testing.T) {
 }
 
 func TestBuildCACertPool(t *testing.T) {
+	t.Parallel()
+
 	_, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 	testCases := []struct {
 		name        string
@@ -234,6 +238,7 @@ func TestBuildCACertPool(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 			caCertPool, err := buildCACertPool(testCase.caCertBytes)
 			testCase.assertions(t, caCertPool, err)
 		})

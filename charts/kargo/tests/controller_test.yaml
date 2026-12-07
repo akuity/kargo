@@ -45,10 +45,9 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].volumeMounts
           content:
-            mountPath: /etc/kargo/api-ca
             name: api-ca
             subPath: ca.crt
-            readOnly: true
+          any: true
       - contains:
           path: spec.template.spec.volumes
           content:

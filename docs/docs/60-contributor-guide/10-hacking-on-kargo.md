@@ -557,7 +557,9 @@ default) and is replaced once most of that has passed.
 
 The chart points a controller installed beside the API server at the API
 server's `Service` and, when it generated the API server's certificate, hands
-the controller its CA (`API_SERVER_CA_CERT_PATH`). A controller installed
+the controller its CA (`API_SERVER_CA_CERT_PATH`). The controller rereads
+that file at most every `API_SERVER_CA_CERT_RELOAD_INTERVAL` (30 seconds by
+default), so a changed CA needs no restart. A controller installed
 elsewhere, such as a shard in another cluster, is given the address at which
 it reaches the API server through `controller.apiServer.address`. Each
 request is bounded by `API_SERVER_TIMEOUT` (30 seconds by default), so an
