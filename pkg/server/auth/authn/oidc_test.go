@@ -15,9 +15,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/akuity/kargo/pkg/http/tlstest"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/dex"
-	"github.com/akuity/kargo/pkg/server/dex/dextest"
 	libOIDC "github.com/akuity/kargo/pkg/server/oidc"
 	"github.com/akuity/kargo/pkg/server/user"
 )
@@ -174,7 +174,7 @@ func TestGetKeySet(t *testing.T) {
 func TestGetKeySetCACertReload(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
-	dexSrv, certPEM := dextest.NewRotatingTLSServer(t, mux)
+	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, mux)
 	issuerURL := dexSrv.URL + "/dex"
 	mux.HandleFunc(
 		"/dex/.well-known/openid-configuration",
@@ -192,7 +192,7 @@ func TestGetKeySetCACertReload(t *testing.T) {
 		require.NoError(t, err)
 	})
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
-	dextest.ReplaceFile(t, caCertPath, certPEM)
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
 
 	keyset, err := getKeySet(
 		t.Context(),
@@ -212,7 +212,7 @@ func TestGetKeySetCACertReload(t *testing.T) {
 
 	// cert-manager reissues Dex's cert and the kubelet updates the mounted
 	// CA cert file.
-	dextest.ReplaceFile(t, caCertPath, dexSrv.Rotate(t))
+	tlstest.ReplaceFile(t, caCertPath, dexSrv.Rotate(t))
 	_, err = keyset.VerifySignature(t.Context(), jws)
 	// Keys were fetched over a trusted connection; only the signature failed.
 	require.EqualError(t, err, "failed to verify id token signature")

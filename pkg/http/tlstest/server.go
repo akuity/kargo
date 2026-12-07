@@ -1,6 +1,6 @@
-// Package dextest provides utilities for testing code that talks to Dex over
-// TLS.
-package dextest
+// Package tlstest provides utilities for testing code that talks to a TLS
+// server.
+package tlstest
 
 import (
 	"crypto/ecdsa"
@@ -23,7 +23,7 @@ import (
 )
 
 // RotatingTLSServer is a TLS test server whose certificate can be replaced
-// while it runs, the way cert-manager reissues Dex's certificate.
+// while it runs, the way cert-manager reissues a certificate.
 type RotatingTLSServer struct {
 	*httptest.Server
 	cert atomic.Pointer[tls.Certificate]
@@ -66,7 +66,7 @@ func (s *RotatingTLSServer) Rotate(t *testing.T) []byte {
 	require.NoError(t, err)
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
-		Subject:      pkix.Name{CommonName: "kargo-dex-server"},
+		Subject:      pkix.Name{CommonName: "kargo-test-server"},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
 		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},

@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/akuity/kargo/pkg/server/dex/dextest"
+	"github.com/akuity/kargo/pkg/http/tlstest"
 )
 
 // This is self-signed and completely useless CA cert just for testing purposes.
@@ -108,9 +108,9 @@ func TestNewProxy(t *testing.T) {
 
 func TestNewProxyCACertReload(t *testing.T) {
 	t.Parallel()
-	dexSrv, certPEM := dextest.NewRotatingTLSServer(t, okHandler())
+	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
-	dextest.ReplaceFile(t, caCertPath, certPEM)
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
 	proxy, err := NewProxy(ProxyConfig{
 		ServerAddr: dexSrv.URL,
 		CACertPath: caCertPath,
@@ -133,6 +133,6 @@ func TestNewProxyCACertReload(t *testing.T) {
 	newCertPEM := dexSrv.Rotate(t)
 	require.Equal(t, http.StatusBadGateway, serve())
 	// The kubelet updates the mounted CA cert file.
-	dextest.ReplaceFile(t, caCertPath, newCertPEM)
+	tlstest.ReplaceFile(t, caCertPath, newCertPEM)
 	require.Equal(t, http.StatusOK, serve())
 }
