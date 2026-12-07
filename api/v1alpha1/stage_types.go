@@ -165,14 +165,16 @@ func (s *Stage) IsTargetAware() bool {
 }
 
 // PromotionInProgress returns true if there is a promotion currently in-flight
-// according to the stage status.
+// according to the stage status. A PromotionRollout the Stage has let start
+// counts from the moment the Stage names it, whether or not it has started
+// yet.
 func (s *Stage) PromotionInProgress() bool {
-	return s != nil && (s.Status.CurrentPromotion != nil || s.Status.CurrentPromotionRequest != nil)
+	return s != nil && (s.Status.CurrentPromotion != nil ||
+		s.Status.CurrentPromotionRollout != nil)
 }
 
-// LastPromotionName returns a name of last promotion, promotion rollout or
-// promotion request. Empty if stage is nil or there is no last promotion,
-// rollout or request.
+// LastPromotionName returns the name of the last promotion or promotion
+// rollout. Empty if stage is nil or there is no last promotion or rollout.
 func (s *Stage) LastPromotionName() string {
 	if s == nil {
 		return ""
@@ -180,14 +182,8 @@ func (s *Stage) LastPromotionName() string {
 	if s.Status.LastPromotion != nil {
 		return s.Status.LastPromotion.Name
 	}
-	// A Stage that fans out through PromotionRollouts may still carry the
-	// reference of a PromotionRequest from before it did, so the rollout comes
-	// first.
 	if s.Status.LastPromotionRollout != nil {
 		return s.Status.LastPromotionRollout.Name
-	}
-	if s.Status.LastPromotionRequest != nil {
-		return s.Status.LastPromotionRequest.Name
 	}
 	return ""
 }
@@ -329,9 +325,9 @@ type TargetUpdateStrategy struct {
 	// Percentage value cannot be 0%. Number value cannot be 0.
 	// If omitted or empty string, no limit is applied (default).
 	MaxConcurrent *intstr.IntOrString `json:"maxConcurrent,omitempty"`
-	// MaxFailures specifies a number of target promotions which can fail before PromotionRequest is considered failed.
+	// MaxFailures specifies a number of target promotions which can fail before the PromotionRollout is considered failed.
 	// Specifies a tolerable number, N failing promotions with maxFailures: N is a success, N+1 is a failure.
-	// Value can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%). 
+	// Value can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).
 	// Absolute number is calculated from percentage by rounding up to a minimum of 1. Default value is 0.
 	MaxFailures *intstr.IntOrString `json:"maxFailures,omitempty"`
 }
@@ -543,22 +539,15 @@ type StageStatus struct {
 	CurrentPromotion *PromotionReference `json:"currentPromotion,omitempty"`
 	// LastPromotion is a reference to the last completed promotion.
 	LastPromotion *PromotionReference `json:"lastPromotion,omitempty"`
-	// CurrentPromotionRequest is a reference to the PromotionRequest currently
-	// fanning Freight out to this Stage's Targets. It is absent for a Stage that
-	// governs no Targets.
-	//
-	// Fanning Freight out to Targets is a Kargo Enterprise-only feature. Kargo
-	// OSS maintains this field all the same, but the PromotionRequest it refers
-	// to never gets further than being marked Errored for that reason.
-	//
-	// +optional
-	CurrentPromotionRequest *PromotionRequestReference `json:"currentPromotionRequest,omitempty"`
-	// LastPromotionRequest is a reference to the last PromotionRequest to reach a
-	// terminal phase. It is absent for a Stage that governs no Targets, and only
-	// ever moves forward, so it outlives the PromotionRequest it refers to.
+	// CurrentPromotionRollout is a reference to the PromotionRollout this Stage
+	// is promoting through. A PromotionRollout does not start until its Stage
+	// names it here, and the Stage names the next one only once it has recorded
+	// the one before it and is not still to verify the Freight it is on. The
+	// reference stays until the Stage has recorded how that PromotionRollout
+	// ended. It is absent for a Stage that governs no Targets.
 	//
 	// +optional
-	LastPromotionRequest *PromotionRequestReference `json:"lastPromotionRequest,omitempty"`
+	CurrentPromotionRollout *PromotionRolloutReference `json:"currentPromotionRollout,omitempty"`
 	// LastPromotionRollout is a reference to the last PromotionRollout whose
 	// outcome this Stage has recorded. It is absent for a Stage that governs no
 	// Targets, and only ever moves forward: its number marks how far through
@@ -926,32 +915,11 @@ func (r *PromotionReference) GetHealthChecks() []HealthCheckStep {
 	return r.Status.HealthChecks
 }
 
-// PromotionRequestReference contains the relevant information about a
-// PromotionRequest as observed by a Stage. It mirrors the fields of the
-// PromotionRequest that a reader of the Stage needs in order to see which
-// round of fan-out the Stage is in, and how that round ended, without
-// listing PromotionRequests.
-type PromotionRequestReference struct {
-	// Name is the name of the PromotionRequest.
-	Name string `json:"name"`
-	// Freight identifies the Freight being promoted.
-	Freight *FreightReference `json:"freight,omitempty"`
-	// FreightCollection contains the details of the piece of Freight referenced
-	// by this Promotion as well as any additional Freight that is carried over
-	// from the target Stage's current state.
-	FreightCollection *FreightCollection `json:"freightCollection,omitempty"`
-	// Phase is a high-level summary of the PromotionRequest's lifecycle.
-	Phase PromotionRequestPhase `json:"phase,omitempty"`
-	// Message is a human-readable description of the promotion status
-	Message string `json:"message,omitempty"`
-	// FinishedAt is the time at which the PromotionRequest completed.
-	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
-}
-
 // PromotionRolloutReference contains the relevant information about a
 // PromotionRollout as observed by a Stage. A PromotionRollout is not a
-// Kubernetes resource, so the reference is how a reader of the Stage sees how
-// its last round of fan-out ended without asking the API server.
+// Kubernetes resource, so the reference is how a reader of the Stage sees
+// which round of fan-out the Stage is in, and how its last one ended, without
+// asking the API server.
 type PromotionRolloutReference struct {
 	// Name is the name of the PromotionRollout.
 	Name string `json:"name"`
@@ -963,9 +931,10 @@ type PromotionRolloutReference struct {
 	// Phase is a high-level summary of the PromotionRollout's lifecycle.
 	Phase PromotionRolloutPhase `json:"phase,omitempty"`
 	// Message is a human-readable description of how the PromotionRollout
-	// ended.
+	// ended. It is empty for one that has not.
 	Message string `json:"message,omitempty"`
-	// FinishedAt is the time at which the PromotionRollout completed.
+	// FinishedAt is the time at which the PromotionRollout completed. It is
+	// absent for one that has not.
 	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
 }
 

@@ -85,6 +85,10 @@ const lightComponents: ThemeConfig['components'] = {
 const darkAccentWhite = '#fff';
 const darkAccentBorder = 'rgba(255, 255, 255, 0.45)';
 
+// The chrome tone on dark -- the top bar, and the sidebar's --kargo-sidebar-bg
+// in app.less -- a step up from the page.
+export const darkChromeBg = '#1f1f1f';
+
 const darkComponents: ThemeConfig['components'] = {
   ...sharedComponents,
   Button: {
@@ -119,10 +123,10 @@ const darkComponents: ThemeConfig['components'] = {
   },
   Layout: {
     ...sharedComponents.Layout,
-    headerBg: '#1f1f1f'
+    headerBg: darkChromeBg
   },
   Segmented: {
-    trackBg: '#1f1f1f'
+    trackBg: darkChromeBg
   }
 };
 

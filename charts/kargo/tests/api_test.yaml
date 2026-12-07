@@ -33,6 +33,16 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].envFrom[1].secretRef.name
           value: kargo-api
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
 
   - it: points at the bundled PostgreSQL by default
     template: templates/api/deployment.yaml
@@ -153,6 +163,22 @@ tests:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.scheme
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpsGet
+
+  - it: mounts a service account token in the pod by default
+    template: templates/api/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+
+  - it: does not mount a service account token in the pod when api.automountServiceAccountToken is false
+    template: templates/api/deployment.yaml
+    set:
+      api.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
 
 ---
 suite: api/configmap.yaml
@@ -357,7 +383,7 @@ values:
 templates:
   - templates/api/cluster-roles.yaml
 tests:
-  - it: grants full PromotionRequest access
+  - it: grants full access to mutable Kargo resources
     documentSelector:
       path: metadata.name
       value: kargo-api
@@ -375,7 +401,6 @@ tests:
               - stages
               - warehouses
               - projectconfigs
-              - promotionrequests
             verbs:
               - "*"
   - it: grants read access to RBAC resources
@@ -421,3 +446,24 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+---
+suite: api/service-account.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/api/service-account.yaml
+tests:
+  - it: enables token automounting on the ServiceAccount by default
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: true
+
+  - it: disables token automounting on the ServiceAccount when api.automountServiceAccountToken is false
+    set:
+      api.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: false

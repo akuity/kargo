@@ -98,6 +98,22 @@ tests:
             name: http-metrics
             protocol: TCP
 
+  - it: mounts a service account token in the pod by default
+    template: templates/controller/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+
+  - it: does not mount a service account token in the pod when controller.automountServiceAccountToken is false
+    template: templates/controller/deployment.yaml
+    set:
+      controller.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
 ---
 suite: controller/configmap.yaml
 values:
@@ -211,14 +227,6 @@ tests:
       - equal:
           path: data.METRICS_BIND_ADDRESS
           value: ":9095"
-
-  - it: configures PromotionRequest reconciliation concurrency
-    set:
-      controller.reconcilers.promotionRequests.maxConcurrentReconciles: 7
-    asserts:
-      - equal:
-          path: data.MAX_CONCURRENT_PROMOTION_REQUEST_RECONCILES
-          value: "7"
 
 ---
 suite: controller/cluster-role-bindings.yaml
@@ -392,9 +400,9 @@ values:
 templates:
   - templates/controller/cluster-roles.yaml
 tests:
-  # The Stage controller is the only thing that creates PromotionRequests, so the
-  # controller needs create alongside the read verbs.
-  - it: grants PromotionRequest create access
+  # The Stage controller creates Promotions, so the controller needs create
+  # alongside the read verbs.
+  - it: grants Promotion create access
     documentSelector:
       path: metadata.name
       value: kargo-controller
@@ -406,7 +414,6 @@ tests:
               - kargo.akuity.io
             resources:
               - promotions
-              - promotionrequests
             verbs:
               - create
               - get
@@ -448,7 +455,22 @@ tests:
               - get
               - list
 
-  - it: grants PromotionRequest status patch access
+  - it: grants get on PromotionRollouts, to read their FreightCollections through the API server
+    documentSelector:
+      path: metadata.name
+      value: kargo-controller
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - kargo.akuity.io
+            resources:
+              - promotionrollouts
+            verbs:
+              - get
+
+  - it: grants status patch access
     documentSelector:
       path: metadata.name
       value: kargo-controller
@@ -461,7 +483,6 @@ tests:
             resources:
               - freights/status
               - promotions/status
-              - promotionrequests/status
               - stages/status
               - warehouses/finalizers
               - warehouses/status
@@ -583,3 +604,24 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+---
+suite: controller/service-account.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/controller/service-account.yaml
+tests:
+  - it: enables token automounting on the ServiceAccount by default
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: true
+
+  - it: disables token automounting on the ServiceAccount when controller.automountServiceAccountToken is false
+    set:
+      controller.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: false

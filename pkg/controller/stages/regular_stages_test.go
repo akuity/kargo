@@ -2547,7 +2547,8 @@ func TestRegularStageReconciler_syncPromotions_partitionsTargetPromotions(t *tes
 
 	now := metav1.NewTime(time.Now().Truncate(time.Second))
 	stagePromoName := api.GeneratePromotionName("test-stage", "test-freight")
-	childPromoName := api.GenerateChildPromotionName("test-stage", "blue", "test-freight")
+	const testRollout = "0193a6b0-0000-7000-8000-000000000001"
+	childPromoName := api.GenerateRolloutChildPromotionName("test-stage", "blue", testRollout)
 
 	newChildPromo := func(phase kargoapi.PromotionPhase, finishedAt *metav1.Time) *kargoapi.Promotion {
 		return &kargoapi.Promotion{
@@ -2556,9 +2557,10 @@ func TestRegularStageReconciler_syncPromotions_partitionsTargetPromotions(t *tes
 				Name:      childPromoName,
 			},
 			Spec: kargoapi.PromotionSpec{
-				Stage:   "test-stage",
-				Freight: "test-freight",
-				Target:  "blue",
+				Stage:            "test-stage",
+				Freight:          "test-freight",
+				Target:           "blue",
+				PromotionRollout: testRollout,
 			},
 			Status: kargoapi.PromotionStatus{
 				Phase:      phase,

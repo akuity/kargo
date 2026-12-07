@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"testing"
@@ -23,6 +23,17 @@ type rolloutCreation struct {
 	targets        []string
 	updateStrategy *kargoapi.TargetUpdateStrategy
 }
+
+// errNoTargets is the refusal a promotionrollouts.Creator answers with for a
+// Stage that governs no Targets: a conflict, since the same promotion
+// succeeds once the Stage governs one.
+var errNoTargets = libhttp.Error(
+	fmt.Errorf(
+		"%w right now, so there is nothing to promote to",
+		promotionrollouts.ErrNoTargets,
+	),
+	http.StatusConflict,
+)
 
 // fakeRolloutCreator is a promotionrollouts.Creator that records what it is
 // asked to create and answers with a rollout of the Stage's name, or with
@@ -138,26 +149,4 @@ func Test_server_createPromotionRollout(t *testing.T) {
 			testCase.assert(t, testCase.creator, rollout, err)
 		})
 	}
-}
-
-func Test_server_getListTargetsFn(t *testing.T) {
-	t.Parallel()
-	t.Run("without a database", func(t *testing.T) {
-		t.Parallel()
-		_, err := (&server{}).getListTargetsFn()
-		require.ErrorIs(t, err, errDatabaseNotConfigured)
-	})
-	t.Run("with a database", func(t *testing.T) {
-		t.Parallel()
-		errListing := errors.New("listing failed")
-		s := &server{
-			listTargetsFn: func(context.Context, string) ([]kargoapi.Target, error) {
-				return nil, errListing
-			},
-		}
-		fn, err := s.getListTargetsFn()
-		require.NoError(t, err)
-		_, err = fn(t.Context(), "fake-project")
-		require.ErrorIs(t, err, errListing)
-	})
 }

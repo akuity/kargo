@@ -14,8 +14,15 @@ import { FreightTimelineFilters } from './freight-timeline-filters';
 type Props = {
   className?: string;
   freights: Freight[];
+  // names of the project's Warehouses
+  warehouses: string[];
 };
 
+// These narrow the freight timeline only, not the graph beside it.
+const label = 'Freight timeline filters';
+
+// The Warehouse the freight timeline is narrowed to does not count: the
+// timeline already says so, with the Warehouse's name and an arrow back.
 const isFilterActive = (
   preferredFilter: FreightTimelineControllerContextType['preferredFilter']
 ): boolean =>
@@ -36,16 +43,20 @@ export const FreightTimelineFilterButton = (props: Props) => {
     <Popover
       trigger='click'
       placement='bottomRight'
+      title={label}
       content={
         <FreightTimelineFilters
           preferredFilter={ctx.preferredFilter}
           onPreferredFilterChange={ctx.setPreferredFilter}
           freights={props.freights}
+          warehouses={props.warehouses}
         />
       }
     >
       <Badge dot={active} offset={[-4, 4]}>
         <Button
+          aria-label={label}
+          title={label}
           className={classNames(props.className)}
           icon={<FontAwesomeIcon icon={faFilter} />}
         />

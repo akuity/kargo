@@ -8,7 +8,6 @@
 import type { FreightCollection } from './freightCollection';
 import type { Health } from './health';
 import type { PromotionReference } from './promotionReference';
-import type { PromotionRequestReference } from './promotionRequestReference';
 import type { PromotionRolloutReference } from './promotionRolloutReference';
 import type { PromotionWindowStatus } from './promotionWindowStatus';
 import type { StageStatusAutoPromotionHolds } from './stageStatusAutoPromotionHolds';
@@ -44,17 +43,16 @@ export interface StageStatus {
   /** CurrentPromotion is a reference to the currently Running promotion. */
   currentPromotion?: PromotionReference;
   /**
-   * CurrentPromotionRequest is a reference to the PromotionRequest currently
-   * fanning Freight out to this Stage's Targets. It is absent for a Stage that
-   * governs no Targets.
-   *
-   * Fanning Freight out to Targets is a Kargo Enterprise-only feature. Kargo
-   * OSS maintains this field all the same, but the PromotionRequest it refers
-   * to never gets further than being marked Errored for that reason.
+   * CurrentPromotionRollout is a reference to the PromotionRollout this Stage
+   * is promoting through. A PromotionRollout does not start until its Stage
+   * names it here, and the Stage names the next one only once it has recorded
+   * the one before it and is not still to verify the Freight it is on. The
+   * reference stays until the Stage has recorded how that PromotionRollout
+   * ended. It is absent for a Stage that governs no Targets.
    *
    * +optional
    */
-  currentPromotionRequest?: PromotionRequestReference;
+  currentPromotionRollout?: PromotionRolloutReference;
   /**
    * EffectiveAutoPromotionHolds is the set of auto-promotion holds in effect
    * right now. It is recomputed every reconciliation from AutoPromotionHolds
@@ -93,14 +91,6 @@ export interface StageStatus {
   lastHandledRefresh?: string;
   /** LastPromotion is a reference to the last completed promotion. */
   lastPromotion?: PromotionReference;
-  /**
-   * LastPromotionRequest is a reference to the last PromotionRequest to reach a
-   * terminal phase. It is absent for a Stage that governs no Targets, and only
-   * ever moves forward, so it outlives the PromotionRequest it refers to.
-   *
-   * +optional
-   */
-  lastPromotionRequest?: PromotionRequestReference;
   /**
    * LastPromotionRollout is a reference to the last PromotionRollout whose
    * outcome this Stage has recorded. It is absent for a Stage that governs no

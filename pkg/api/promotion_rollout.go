@@ -3,13 +3,19 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
+
+// ErrTargetNotSelected is returned when a PromotionRollout is asked to promote
+// to a Target that its Stage does not govern.
+var ErrTargetNotSelected = errors.New("target is not selected")
 
 // GeneratePromotionRolloutName generates a name for a PromotionRollout by
 // combining the Stage name, a ULID, and a short hash of the Freight, in the
@@ -96,9 +102,8 @@ const (
 // NewPromotionRolloutForAllTargets builds a PromotionRollout that promotes the named
 // Freight to the Targets the Stage governs, on behalf of the Stage.
 //
-// stageTargets should contain all of the Stage's Targets. As for a
-// PromotionRequest, they are recorded in the rollout's spec and any
-// percentage in the Stage's update strategy is resolved against how many
+// stageTargets should contain all of the Stage's Targets. They are recorded
+// in the rollout's spec and any percentage in the Stage's update strategy is resolved against how many
 // there are. That list is never recomputed, so the rollout's threshold and
 // terminal state are computed against a fixed set rather than a selector
 // that could match differently later. A Target that appears after the
@@ -134,9 +139,8 @@ func NewPromotionRolloutForAllTargets(
 // NewPromotionRolloutForSelectTargets builds a PromotionRollout that promotes the named
 // Freight to the selected rolloutTargets Targets, on behalf of the Stage.
 //
-// stageTargets should contain all of the Stage's Targets. As for a
-// PromotionRequest, they are recorded in the rollout's spec and any
-// percentage in the Stage's update strategy is resolved against how many
+// stageTargets should contain all of the Stage's Targets. They are recorded
+// in the rollout's spec and any percentage in the Stage's update strategy is resolved against how many
 // there are. That list is never recomputed, so the rollout's threshold and
 // terminal state are computed against a fixed set rather than a selector
 // that could match differently later. A Target that appears after the
@@ -213,10 +217,10 @@ func precheckPromotionRolloutFields(
 	updateStrategy *kargoapi.TargetUpdateStrategy,
 ) (*kargoapi.PromotionRolloutUpdateStrategy, error) {
 	if stage == nil {
-		return nil, fmt.Errorf("cannot create promotion request without a stage")
+		return nil, fmt.Errorf("cannot create promotion rollout without a stage")
 	}
 	if stage.Spec.Targets == nil {
-		return nil, fmt.Errorf("cannot create promotion request for a stage without targets")
+		return nil, fmt.Errorf("cannot create promotion rollout for a stage without targets")
 	}
 
 	promotionUpdateStrategy, err := ensureRolloutUpdateStrategy(updateStrategy, stage, stageTargets)
@@ -238,13 +242,30 @@ func ensureRolloutUpdateStrategy(
 	return calculateRolloutUpdateStrategy(*updateStrategy, len(stageTargets))
 }
 
+// calculateRolloutUpdateStrategy resolves a Stage's TargetUpdateStrategy into
+// the numbers of Targets a PromotionRollout records, resolving any percentage
+// against targetCount.
 func calculateRolloutUpdateStrategy(
-	targetUpdateStrategy kargoapi.TargetUpdateStrategy,
-	numTargets int,
+	stageStrategy kargoapi.TargetUpdateStrategy,
+	targetCount int,
 ) (*kargoapi.PromotionRolloutUpdateStrategy, error) {
-	strategy, err := CalculateUpdateStrategy(targetUpdateStrategy, numTargets)
+	maxConcurrent, err := calculateUpdateStrategyValue(stageStrategy.MaxConcurrent, targetCount)
 	if err != nil {
 		return nil, err
 	}
-	return new(kargoapi.PromotionRolloutUpdateStrategy(*strategy)), nil
+	maxFailures, err := calculateUpdateStrategyValue(stageStrategy.MaxFailures, targetCount)
+	if err != nil {
+		return nil, err
+	}
+	return &kargoapi.PromotionRolloutUpdateStrategy{
+		MaxConcurrent: int64(maxConcurrent),
+		MaxFailures:   int64(maxFailures),
+	}, nil
+}
+
+func calculateUpdateStrategyValue(configValue *intstr.IntOrString, targetCount int) (int, error) {
+	if configValue == nil {
+		return 0, nil
+	}
+	return intstr.GetScaledValueFromIntOrPercent(configValue, targetCount, true)
 }

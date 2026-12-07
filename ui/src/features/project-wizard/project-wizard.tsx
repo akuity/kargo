@@ -1,8 +1,8 @@
-import { faBoxes, faTableColumns } from '@fortawesome/free-solid-svg-icons';
+import { faTableColumns } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { Breadcrumb, Button, Space } from 'antd';
+import { Button } from 'antd';
 import { useState } from 'react';
-import { generatePath, Link, useNavigate } from 'react-router-dom';
+import { generatePath, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
 import { useDocumentTitle } from '@ui/features/common/document-title/use-document-title';
@@ -10,6 +10,7 @@ import { BaseHeader } from '@ui/features/common/layout/base-header';
 
 import { ResumeDraftModal } from './components/resume-draft-modal';
 import { StepHead } from './components/step-head';
+import { WizardBreadcrumb } from './components/wizard-breadcrumb';
 import { WizardFooter } from './components/wizard-footer';
 import { WizardSidebar } from './components/wizard-sidebar';
 import { YamlRail } from './components/yaml-rail';
@@ -173,24 +174,7 @@ export const ProjectWizard = () => {
         onStartFresh={startFresh}
       />
       <BaseHeader>
-        <Breadcrumb
-          separator='>'
-          items={[
-            {
-              title: (
-                <Link to={paths.projects}>
-                  <Space>
-                    <FontAwesomeIcon icon={faBoxes} />
-                    Projects
-                  </Space>
-                </Link>
-              )
-            },
-            ...(state.basics.name
-              ? [{ title: <span className='font-mono'>{state.basics.name}</span> }]
-              : [])
-          ]}
-        />
+        <WizardBreadcrumb name={state.basics.name} />
 
         <Button size='small' onClick={() => setYamlRailOpen((open) => !open)}>
           <FontAwesomeIcon icon={faTableColumns} size='sm' />

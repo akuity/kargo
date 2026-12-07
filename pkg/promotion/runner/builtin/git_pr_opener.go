@@ -120,6 +120,7 @@ func (g *gitPROpener) run(
 		}
 	}
 
+	sourceRef := "refs/heads/" + sourceBranch
 	repo, err := git.Clone(
 		ctx,
 		cfg.RepoURL,
@@ -128,8 +129,9 @@ func (g *gitPROpener) run(
 			InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
 		},
 		&git.CloneOptions{
-			Depth:  1,
-			Branch: sourceBranch,
+			Refs:     []string{sourceRef},
+			Depth:    1,
+			Checkout: sourceRef,
 		},
 	)
 	if err != nil {
@@ -251,7 +253,7 @@ func (g *gitPROpener) run(
 		}
 	}
 
-	if stepCtx.UIBaseURL != "" {
+	if stepCtx.UIBaseURL != "" && !cfg.DisableFooter {
 		description = fmt.Sprintf(
 			"%s\n\n[View in Kargo UI](%s/project/%s/stage/%s)",
 			description,

@@ -1,5 +1,6 @@
 import { useDroppable } from '@dnd-kit/core';
 import {
+  faArrowLeft,
   faEllipsisVertical,
   faMinus,
   faShareNodes,
@@ -28,9 +29,9 @@ import { AutoPromotionStatusIcon } from '../promotion/auto-promotion-status-icon
 import { DropOverlay } from '../promotion/drag-and-drop/drop-overlay';
 import { isPromotionWindowClosed } from '../promotion/promotion-window';
 
-import { AnalysisRunLogsLink } from './analysis-run-logs-link';
 import style from './node-size-source-of-truth.module.less';
 import { useGetPromotionDropdownItems } from './promotion/use-get-promotion-dropdown-items';
+import { splitOnMatch } from './split-on-match';
 import { StageFreight } from './stage-freight';
 import {
   getLastPromotionDate,
@@ -40,12 +41,15 @@ import {
   useStageAccentColor
 } from './stage-meta-utils';
 import { StageNodeHealth } from './stage-node-health';
-import { StageNodePhase } from './stage-node-phase';
-import { StageNodeWaiting } from './stage-node-waiting';
+import { StageNodeStatus } from './stage-node-status';
 import styles from './stage-node.module.less';
-import { useStageWaiting } from './use-stage-waiting';
 
-export const StageNode = (props: { stage: Stage }) => {
+export const StageNode = (props: {
+  stage: Stage;
+  // Shown in place of the stack it is stacked in, the node leads its header
+  // with a way back to the stack, and has no stacking of its own to offer.
+  onBack?: () => void;
+}) => {
   const stageName = props.stage?.metadata?.name || '';
   const projectName = props.stage?.metadata?.namespace || '';
 
@@ -118,14 +122,9 @@ export const StageNode = (props: { stage: Stage }) => {
 
   const currentPromotion = useCurrentPromotionRef(props.stage);
 
-  // What, if anything, has stopped this Stage's promotion and is waiting on a
-  // person to deal with it.
-  const waiting = useStageWaiting(props.stage);
-
   // A dead controller leaves the promotion it was running recorded on the
-  // Stage, so the Stage looks mid-promotion -- or parked on a step -- for good.
-  // Status reports it as Failed, and neither the glow nor a waiting label
-  // should say otherwise.
+  // Stage, so the Stage looks mid-promotion for good. Status reports it as
+  // Failed, and the glow should not say otherwise.
   const { isControllerDead } = useStageControllerStatus(props.stage);
 
   const isPromoting = Boolean(currentPromotion) && !isControllerDead;
@@ -141,22 +140,37 @@ export const StageNode = (props: { stage: Stage }) => {
 
   const stagePath = generatePath(paths.stage, { name: projectName, stageName });
 
-  const { isOver, setNodeRef } = useDroppable({
+  const requestedFreightNames =
+    props.stage.spec?.requestedFreight?.map((f) => f.origin?.name) || [];
+  const promotionWindowClosed = isPromotionWindowClosed(props.stage);
+
+  const { active, isOver, setNodeRef } = useDroppable({
     id: props.stage.metadata?.name || 'stage-node',
-    data: {
-      requestedFreightNames: props.stage.spec?.requestedFreight?.map((f) => f.origin?.name) || [],
-      promotionWindowClosed: isPromotionWindowClosed(props.stage)
-    }
+    data: { requestedFreightNames, promotionWindowClosed }
   });
 
-  const isSearchMatch = Boolean(graphContext?.matchedStageIndices?.has(stageNodeIndex));
+  // whether this Stage can take the Freight being dragged, if any
+  const dropEligible =
+    Boolean(active) && requestedFreightNames.includes(active?.data.current?.originName);
+
+  // Stages that can't take the Freight fall back for the whole drag, so the
+  // ones that can stand out. A hovered one comes back to say why not.
+  const dropDimmed = Boolean(active) && !dropEligible && !isOver;
+  const dropTarget = isOver && dropEligible && !promotionWindowClosed;
+
+  // the name with each occurrence of the search query marked, the way a
+  // browser's find-in-page marks it, rather than lighting up the whole card
+  const nameParts = useMemo(
+    () => splitOnMatch(stageName, graphContext?.stageSearchQuery || ''),
+    [stageName, graphContext?.stageSearchQuery]
+  );
 
   return (
     <div
       ref={setNodeRef}
       style={{
-        transform: isOver ? 'scale(0.98)' : undefined,
-        transition: 'transform 0.1s ease, opacity 0.2s ease'
+        opacity: dropDimmed ? 0.4 : undefined,
+        transition: 'opacity 0.2s ease'
       }}
     >
       <Card
@@ -191,14 +205,26 @@ export const StageNode = (props: { stage: Stage }) => {
           [styles.controlFlow]: controlFlow,
           // no color to band the header with, so it is ruled off instead
           [styles.uncolored]: !accentBorder,
-          [styles.promoting]: isPromoting,
-          [styles.searchMatch]: isSearchMatch
+          // the drop glow stands in for the promoting one while freight hovers
+          // the Stage -- it draws a box-shadow of its own that would hide it
+          [styles.promoting]: isPromoting && !dropTarget,
+          [styles.dropTarget]: dropTarget
         })}
         size='small'
       >
-        <DropOverlay isOver={isOver} stage={props.stage} />
-
         <Flex align='center' gap={8} className={classNames(styles.header, 'min-w-0')}>
+          {props.onBack && (
+            <Button
+              size='small'
+              type='text'
+              className={classNames(styles.action, 'flex-none')}
+              title='Back to the stack'
+              aria-label='Back to the stack'
+              icon={<FontAwesomeIcon icon={faArrowLeft} />}
+              onClick={props.onBack}
+            />
+          )}
+
           {/* everything up to the action buttons opens the Stage */}
           <Link to={stagePath} className={styles.title}>
             {controlFlow ? (
@@ -216,7 +242,15 @@ export const StageNode = (props: { stage: Stage }) => {
                   autoPromotionEnabled={Boolean(autoPromotionMode)}
                 />
                 <span className={styles.name} title={stageName}>
-                  {stageName}
+                  {nameParts.map((part, i) =>
+                    part.match ? (
+                      <mark key={i} className={styles.searchHit}>
+                        {part.text}
+                      </mark>
+                    ) : (
+                      part.text
+                    )
+                  )}
                 </span>
               </Flex>
             </div>
@@ -233,43 +267,11 @@ export const StageNode = (props: { stage: Stage }) => {
           </Dropdown>
         </Flex>
 
-        {/* a control flow Stage has no steps of its own, so the label is all
-            the card has to say below its header */}
-        {controlFlow && (
-          <div className={styles.controlFlowLabel}>
-            <FontAwesomeIcon icon={faShareNodes} className={styles.controlFlowIcon} />
-            Control flow
-          </div>
-        )}
-
         {!controlFlow && (
           <div className={styles.statusGrid}>
             <div className={styles.statusCell}>
               <div className={styles.statusLabel}>Status</div>
-
-              {/* A promotion stopped on a step says so here rather than in a
-                  tag below: "Promoting" is true but useless once something is
-                  waiting on a person, and what they need is which thing, with
-                  the way to go and deal with it.
-
-                  The analysis run is how a Stage verifies and the phase is
-                  what reports the verifying, so its logs belong here too,
-                  rather than off with the other links. */}
-              {/* the gaps are the stylesheet's: a numeric `gap` here would be
-                  written inline and take the rows with it */}
-              <Flex align='center' wrap className={classNames(styles.statusLine, 'min-w-0')}>
-                {waiting && !isControllerDead ? (
-                  <StageNodeWaiting waiting={waiting} />
-                ) : (
-                  <>
-                    <StageNodePhase stage={props.stage} />
-
-                    {dictionaryContext?.hasAnalysisRunLogsUrlTemplate && (
-                      <AnalysisRunLogsLink stage={props.stage} />
-                    )}
-                  </>
-                )}
-              </Flex>
+              <StageNodeStatus stage={props.stage} />
             </div>
 
             <div className={styles.statusCell}>
@@ -279,26 +281,48 @@ export const StageNode = (props: { stage: Stage }) => {
           </div>
         )}
 
-        {actionContext?.action?.type === IAction.MANUALLY_APPROVE ? (
-          <Button
-            className={styles.success}
-            size='small'
-            loading={manualApproveActionMutation.isPending}
-            onClick={() => {
-              manualApproveActionMutation.mutate({
-                params: {
-                  stage: stageName
-                },
-                project: projectName,
-                freightNameOrAlias: actionContext?.action?.freight?.metadata?.name || ''
-              });
-            }}
-          >
-            Approve
-          </Button>
-        ) : (
-          !controlFlow && <StageFreight stage={props.stage} />
-        )}
+        {/* the drop slot covers only what's in here, so the header and
+            status stay readable through a drag. Hovering eases this box --
+            not the whole card -- back a touch, in step with the glow. */}
+        <div
+          className='relative'
+          style={{
+            transform: dropTarget ? 'scale(0.98)' : undefined,
+            transition: 'transform 0.2s ease'
+          }}
+        >
+          {/* a control flow Stage has no steps of its own, so the label is
+              all the card has to say below its header */}
+          {controlFlow && (
+            <div className={styles.controlFlowLabel}>
+              <FontAwesomeIcon icon={faShareNodes} className={styles.controlFlowIcon} />
+              Control flow
+            </div>
+          )}
+
+          {actionContext?.action?.type === IAction.MANUALLY_APPROVE ? (
+            <Button
+              className={styles.success}
+              size='small'
+              loading={manualApproveActionMutation.isPending}
+              onClick={() => {
+                manualApproveActionMutation.mutate({
+                  params: {
+                    stage: stageName
+                  },
+                  project: projectName,
+                  freightNameOrAlias: actionContext?.action?.freight?.metadata?.name || ''
+                });
+              }}
+            >
+              Approve
+            </Button>
+          ) : (
+            !controlFlow && <StageFreight stage={props.stage} />
+          )}
+
+          <DropOverlay isOver={isOver} eligible={dropEligible} stage={props.stage} />
+        </div>
 
         {!controlFlow && showFooter && (
           <div className={classNames(styles.footer, 'mt-2 min-w-0')}>
@@ -320,7 +344,11 @@ export const StageNode = (props: { stage: Stage }) => {
 
       {resumeAutoPromotionDrawer}
 
-      {!graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+      {/* nothing to stack once all after the Stage is stacked already, such
+          as a sibling of a stacked Stage promoting only to its stack */}
+      {!props.onBack &&
+        !graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+        !graphContext?.onlyIntoStacks?.has(stageNodeIndex) &&
         totalSubscribersToThisStage > 0 && (
           <Button
             style={{ width: 16, height: 16 }}

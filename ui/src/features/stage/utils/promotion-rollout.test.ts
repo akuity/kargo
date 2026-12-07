@@ -1,25 +1,24 @@
 import { describe, expect, test } from 'vitest';
 
-import { PromotionRequest, PromotionRollout, Stage } from '@ui/gen/api/v2/models';
+import { PromotionRollout, Stage } from '@ui/gen/api/v2/models';
 
 import {
+  canAbortRollout,
   currentRollout,
+  isRolloutAbortRequested,
+  isRolloutAborting,
+  isNumberedRound,
   isRolloutFinished,
-  isRolloutRound,
   isStagePromoting,
   latestRolloutsByStage,
   promotedRoundPath,
   recordedRollouts,
   rolloutCompareFn,
   rolloutPath,
-  rolloutRound,
-  rolloutRounds,
-  rolloutToRound,
   roundIdentity,
   roundMessage,
   roundPath,
-  shouldPollRollouts,
-  stageUsesRollouts
+  shouldPollRollouts
 } from './promotion-rollout';
 
 const rollout = (
@@ -44,126 +43,29 @@ const stage = (name: string, status: Stage['status'] = {}): Stage =>
 
 const promoting = { conditions: [{ type: 'Promoting', status: 'True' }] } as Stage['status'];
 
-describe('rolloutToRound()', () => {
-  test('carries what a round is read by, marked as a rollout', () => {
-    const round = rolloutToRound({
-      metadata: {
-        name: 'prod.01abc.deadbeef',
-        creationTimestamp: '2026-11-16T10:00:00Z',
-        annotations: { 'kargo.akuity.io/create-actor': 'admin' }
-      },
-      number: 7,
-      spec: {
-        stage: 'prod',
-        freight: 'abc',
-        targets: [{ name: 'east' }, { name: 'west' }],
-        updateStrategy: { maxConcurrent: 2, maxFailures: 1 }
-      },
-      status: {
-        phase: 'Running',
-        message: '1 of 2 Promotions finished',
-        startedAt: '2026-11-16T10:00:01Z',
-        conditions: [{ type: 'Ready', status: 'Unknown', reason: 'Promoting' }],
-        summary: { succeeded: 1, running: 1 },
-        targets: [
-          { name: 'east', promotion: 'prod.east.01abc', phase: 'Succeeded' },
-          { name: 'west', promotion: 'prod.west.01abc', phase: 'Running' }
-        ]
-      }
-    } as PromotionRollout);
-
-    expect(round).toEqual({
-      kind: 'PromotionRollout',
-      metadata: {
-        name: 'prod.01abc.deadbeef',
-        creationTimestamp: '2026-11-16T10:00:00Z',
-        annotations: { 'kargo.akuity.io/create-actor': 'admin' }
-      },
-      number: 7,
-      spec: {
-        stage: 'prod',
-        freight: 'abc',
-        targets: [{ name: 'east' }, { name: 'west' }],
-        updateStrategy: { maxConcurrent: 2, maxFailures: 1 }
-      },
-      status: {
-        phase: 'Running',
-        message: '1 of 2 Promotions finished',
-        startedAt: '2026-11-16T10:00:01Z',
-        finishedAt: undefined,
-        conditions: [{ type: 'Ready', status: 'Unknown', reason: 'Promoting' }],
-        summary: { succeeded: 1, running: 1 },
-        targets: [
-          { name: 'east', promotion: 'prod.east.01abc', phase: 'Succeeded' },
-          { name: 'west', promotion: 'prod.west.01abc', phase: 'Running' }
-        ]
-      }
-    });
+describe('isNumberedRound()', () => {
+  test('a rollout with its number', () => {
+    expect(isNumberedRound(rollout(3))).toBe(true);
   });
 
-  test('a rollout with nothing recorded yet is still a round', () => {
-    expect(rolloutToRound({ number: 1 })).toEqual({
-      kind: 'PromotionRollout',
-      metadata: undefined,
-      number: 1,
-      spec: { stage: '', freight: '', targets: [], updateStrategy: undefined },
-      status: undefined
-    });
-  });
-
-  test('drops Targets that carry no name, which nothing could be said about', () => {
-    const round = rolloutToRound({
-      number: 1,
-      spec: { targets: [{ name: 'east' }, {}] },
-      status: { targets: [{ phase: 'Running' }, { name: 'east', phase: 'Succeeded' }] }
-    });
-    expect(round.spec.targets).toEqual([{ name: 'east' }]);
-    expect(round.status?.targets).toEqual([{ name: 'east', phase: 'Succeeded' }]);
-  });
-
-  // A rollout may gain fields; a round shows only the ones a view reads.
-  test('leaves out fields a round is not read by', () => {
-    const round = rolloutToRound({
-      number: 1,
-      status: { phase: 'Running', somethingNew: 'later' }
-    } as PromotionRollout);
-    expect(round.status).not.toHaveProperty('somethingNew');
-  });
-});
-
-describe('isRolloutRound()', () => {
-  test('a rollout presented as a round', () => {
-    expect(isRolloutRound(rolloutToRound(rollout(3)))).toBe(true);
-  });
-
-  test('a PromotionRequest is not one', () => {
-    const request = {
-      kind: 'PromotionRequest',
-      spec: { stage: 'prod', freight: 'abc', targets: [] }
-    } as PromotionRequest;
-    expect(isRolloutRound(request)).toBe(false);
-    expect(isRolloutRound(undefined)).toBe(false);
-  });
-
-  test('nor is a rollout with no number to read it back by', () => {
-    expect(isRolloutRound(rolloutToRound({ spec: { stage: 'prod' } }))).toBe(false);
+  test('not a rollout with no number to read it back by', () => {
+    expect(isNumberedRound({ spec: { stage: 'prod' } })).toBe(false);
+    expect(isNumberedRound(undefined)).toBe(false);
   });
 });
 
 describe('roundIdentity()', () => {
   test('a rollout is known by its number, with its name as a hint', () => {
-    expect(roundIdentity(rolloutToRound(rollout(12)))).toEqual({
+    expect(roundIdentity(rollout(12))).toEqual({
       label: '#12',
       hint: 'prod.rollout-12'
     });
   });
 
-  test('a PromotionRequest is known by its name', () => {
-    const request = {
-      metadata: { name: 'prod.01abc.deadbeef' },
-      spec: { stage: 'prod', freight: 'abc', targets: [] }
-    } as PromotionRequest;
-    expect(roundIdentity(request)).toEqual({ label: 'prod.01abc.deadbeef' });
+  test('a rollout with no number is known by its name', () => {
+    expect(roundIdentity({ metadata: { name: 'prod.01abc.deadbeef' } })).toEqual({
+      label: 'prod.01abc.deadbeef'
+    });
   });
 
   test('no round, nothing to call it', () => {
@@ -173,7 +75,7 @@ describe('roundIdentity()', () => {
 
 describe('roundMessage()', () => {
   const withMessage = (phase: string, message?: string) =>
-    rolloutToRound(rollout(1, phase, { status: { phase, message } } as Partial<PromotionRollout>));
+    rollout(1, phase, { status: { phase, message } } as Partial<PromotionRollout>);
 
   test('a rollout that succeeded has nothing to add to its tally', () => {
     expect(roundMessage(withMessage('Succeeded', 'All 3 Promotions succeeded'))).toBeUndefined();
@@ -185,15 +87,6 @@ describe('roundMessage()', () => {
       expect(roundMessage(withMessage(phase, 'something to say'))).toBe('something to say');
     }
   );
-
-  test('a PromotionRequest keeps its message whatever its phase', () => {
-    const request = {
-      metadata: { name: 'prod.01abc.deadbeef' },
-      spec: { stage: 'prod', freight: 'abc', targets: [] },
-      status: { phase: 'Succeeded', message: 'All 3 Promotions succeeded' }
-    } as PromotionRequest;
-    expect(roundMessage(request)).toBe('All 3 Promotions succeeded');
-  });
 
   test('no message, nothing to show', () => {
     expect(roundMessage(withMessage('Failed'))).toBeUndefined();
@@ -207,25 +100,16 @@ describe('roundPath()', () => {
     expect(rolloutPath('my-project', 'prod', 12)).toBe(
       '/project/my-project/stage/prod/promotion-rollout/12'
     );
-    expect(roundPath('my-project', 'prod', rolloutToRound(rollout(12)))).toBe(
+    expect(roundPath('my-project', 'prod', rollout(12))).toBe(
       '/project/my-project/stage/prod/promotion-rollout/12'
     );
   });
 
-  test('a PromotionRequest is read by its name', () => {
-    const request = {
-      metadata: { name: 'prod.01abc.deadbeef' },
-      spec: { stage: 'prod', freight: 'abc', targets: [] }
-    } as PromotionRequest;
-    expect(roundPath('my-project', 'prod', request)).toBe(
-      '/project/my-project/stage/prod/promotion-request/prod.01abc.deadbeef'
-    );
-  });
-
-  test('a round with neither has nowhere to lead', () => {
+  test('a round with no number has nowhere to lead', () => {
     expect(roundPath('my-project', 'prod', undefined)).toBeUndefined();
     expect(
       roundPath('my-project', 'prod', {
+        metadata: { name: 'prod.01abc.deadbeef' },
         spec: { stage: 'prod', freight: 'abc', targets: [] }
       })
     ).toBeUndefined();
@@ -242,15 +126,55 @@ describe('promotedRoundPath()', () => {
     ).toBe('/project/my-project/stage/prod/promotion-rollout/5');
   });
 
-  test('the server created a PromotionRequest', () => {
-    expect(
-      promotedRoundPath('my-project', 'prod', { metadata: { name: 'prod.01abc.deadbeef' } })
-    ).toBe('/project/my-project/stage/prod/promotion-request/prod.01abc.deadbeef');
-  });
-
   test('nothing to land on', () => {
     expect(promotedRoundPath('my-project', 'prod', undefined)).toBeUndefined();
     expect(promotedRoundPath('my-project', 'prod', {})).toBeUndefined();
+    expect(
+      promotedRoundPath('my-project', 'prod', { metadata: { name: 'prod.01abc.deadbeef' } })
+    ).toBeUndefined();
+  });
+});
+
+describe('aborting a rollout', () => {
+  const abortRequested = {
+    metadata: {
+      name: 'prod.rollout-1',
+      annotations: { 'kargo.akuity.io/abort': '{"action":"terminate","actor":"alice"}' }
+    }
+  };
+
+  test.each([
+    ['Pending', true],
+    ['Running', true],
+    [undefined, true],
+    ['Succeeded', false],
+    ['Failed', false],
+    ['Errored', false],
+    ['Aborted', false]
+  ])('a %s rollout can be aborted: %s', (phase, abortable) => {
+    expect(canAbortRollout(rollout(1, phase))).toBe(abortable);
+  });
+
+  test('a rollout asked to abort cannot be asked again, and is aborting until it ends', () => {
+    const running = rollout(1, 'Running', abortRequested);
+    expect(canAbortRollout(running)).toBe(false);
+    expect(isRolloutAbortRequested(running)).toBe(true);
+    expect(isRolloutAborting(running)).toBe(true);
+
+    const aborted = rollout(1, 'Aborted', abortRequested);
+    expect(isRolloutAbortRequested(aborted)).toBe(true);
+    expect(isRolloutAborting(aborted)).toBe(false);
+  });
+
+  test('a rollout no one asked to abort is not aborting', () => {
+    const running = rollout(1, 'Running');
+    expect(isRolloutAbortRequested(running)).toBe(false);
+    expect(isRolloutAborting(running)).toBe(false);
+  });
+
+  test('a rollout with no number cannot be addressed to abort', () => {
+    const unnumbered: PromotionRollout = { metadata: { name: 'x' }, status: { phase: 'Running' } };
+    expect(canAbortRollout(unnumbered)).toBe(false);
   });
 });
 
@@ -330,39 +254,6 @@ describe('latestRolloutsByStage()', () => {
   });
 });
 
-describe('stageUsesRollouts()', () => {
-  test('a Stage that has recorded a rollout', () => {
-    expect(
-      stageUsesRollouts(stage('prod', { lastPromotionRollout: { name: 'prod.rollout-1' } }))
-    ).toBe(true);
-  });
-
-  test("a Stage with a rollout it has nothing to record of yet: it's first", () => {
-    expect(stageUsesRollouts(stage('prod'), { unfinished: rollout(1, 'Running') })).toBe(true);
-    expect(stageUsesRollouts(stage('prod'), { finished: rollout(1, 'Succeeded') })).toBe(true);
-  });
-
-  test('a Stage with neither keeps its PromotionRequests', () => {
-    expect(stageUsesRollouts(stage('prod'))).toBe(false);
-    expect(stageUsesRollouts(stage('prod'), {})).toBe(false);
-    expect(
-      stageUsesRollouts(stage('prod', { lastPromotionRequest: { name: 'prod.01abc.deadbeef' } }))
-    ).toBe(false);
-    expect(stageUsesRollouts(undefined)).toBe(false);
-  });
-
-  test('a rollout wins over the reference of an older PromotionRequest', () => {
-    expect(
-      stageUsesRollouts(
-        stage('prod', {
-          lastPromotionRequest: { name: 'prod.01abc.deadbeef' },
-          lastPromotionRollout: { name: 'prod.rollout-1' }
-        })
-      )
-    ).toBe(true);
-  });
-});
-
 describe('currentRollout()', () => {
   test('the rollout in flight comes first', () => {
     const running = rollout(4, 'Running');
@@ -379,60 +270,6 @@ describe('currentRollout()', () => {
   test('else nothing', () => {
     expect(currentRollout({})).toBeUndefined();
     expect(currentRollout(undefined)).toBeUndefined();
-  });
-});
-
-describe('rolloutRound()', () => {
-  test('the current rollout, as a round', () => {
-    expect(rolloutRound({ unfinished: rollout(4, 'Running') })).toMatchObject({
-      kind: 'PromotionRollout',
-      number: 4,
-      status: { phase: 'Running' }
-    });
-  });
-
-  test('nothing for a Stage with no rollout to show', () => {
-    expect(rolloutRound(undefined)).toBeUndefined();
-  });
-});
-
-describe('rolloutRounds()', () => {
-  test('resolves a round for each Stage on rollouts and leaves the others out', () => {
-    const rounds = rolloutRounds(
-      [
-        stage('prod', { lastPromotionRollout: { name: 'prod.rollout-3' } }),
-        stage('staging'),
-        stage('requests', { lastPromotionRequest: { name: 'requests.01abc.deadbeef' } })
-      ],
-      {
-        prod: { finished: rollout(3, 'Succeeded') },
-        staging: {
-          unfinished: rollout(1, 'Running', {
-            spec: { stage: 'staging', freight: 'abc', targets: [] }
-          })
-        }
-      }
-    );
-    expect(Object.keys(rounds).sort()).toEqual(['prod', 'staging']);
-    expect(rounds.prod).toMatchObject({ number: 3, status: { phase: 'Succeeded' } });
-    expect(rounds.staging).toMatchObject({ number: 1, status: { phase: 'Running' } });
-  });
-
-  // The entry is there, and empty, so that the Stage's PromotionRequests are
-  // not shown in the round's place while the list catches up.
-  test('a Stage whose rollout the list does not hold yet has no round for now', () => {
-    const rounds = rolloutRounds(
-      [stage('prod', { lastPromotionRollout: { name: 'prod.rollout-3' } })],
-      {}
-    );
-    expect(rounds).toEqual({ prod: undefined });
-    expect('prod' in rounds).toBe(true);
-  });
-
-  test('skips a Stage with no name', () => {
-    expect(
-      rolloutRounds([{ status: { lastPromotionRollout: { name: 'x' } } } as Stage], {})
-    ).toEqual({});
   });
 });
 
@@ -461,20 +298,6 @@ describe('shouldPollRollouts()', () => {
   test('a Stage says it is promoting, though the list shows nothing in flight', () => {
     expect(shouldPollRollouts([stage('prod', promoting)], [rollout(1, 'Succeeded')])).toBe(true);
     expect(shouldPollRollouts([stage('prod', promoting)], [])).toBe(true);
-  });
-
-  test('a Stage promoting through a PromotionRequest is no reason to read rollouts', () => {
-    expect(
-      shouldPollRollouts(
-        [
-          stage('prod', {
-            ...promoting,
-            currentPromotionRequest: { name: 'prod.01abc.deadbeef' }
-          })
-        ],
-        []
-      )
-    ).toBe(false);
   });
 });
 

@@ -8,6 +8,17 @@ import (
 	"strings"
 )
 
+const (
+	// WorkDirName is the name of a Promotion's working directory, in which
+	// promotion steps operate.
+	WorkDirName = "work"
+
+	// GitStorageDirName is the name of the directory, beside a Promotion's
+	// working directory, in which Git repositories and their configuration are
+	// stored.
+	GitStorageDirName = "git"
+)
+
 // WorkspacePath converts a path from a step's configuration into a path
 // relative to the step's working directory, suitable for use with the methods
 // of an os.Root. A leading "/" denotes the working directory itself, as does an

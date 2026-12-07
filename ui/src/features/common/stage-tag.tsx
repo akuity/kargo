@@ -16,7 +16,6 @@ import { PromotionStatusIcon } from './promotion-status/promotion-status-icon';
 // What the last promotion's icon calls the thing it reports on.
 const subjects: Record<StagePromotionRef['kind'], string> = {
   Promotion: 'Promotion',
-  PromotionRequest: 'Promotion Request',
   PromotionRollout: 'Promotion Rollout'
 };
 

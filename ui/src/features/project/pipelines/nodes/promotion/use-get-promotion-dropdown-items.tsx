@@ -111,15 +111,7 @@ export const useGetPromotionDropdownItems = (stage: Stage) => {
 
   const promoteMutation = useMutation({
     mutationFn: (payload: { project: string; stage: string; freight: string }) =>
-      promoteToStage(payload.project, payload.stage, { freight: payload.freight }),
-    onSuccess: (response) => {
-      navigate(
-        generatePath(paths.promotion, {
-          name: projectName,
-          promotionId: response.data?.metadata?.name
-        })
-      );
-    }
+      promoteToStage(payload.project, payload.stage, { freight: payload.freight })
   });
 
   const handleInstantPromoteFromUpstream = (freight?: string) => {
@@ -188,7 +180,7 @@ export const useGetPromotionDropdownItems = (stage: Stage) => {
 
     dropdownItems.push({
       key: 'quick-promote-upstream-freight-promo',
-      disabled: windowClosed,
+      disabled: windowClosed || promoteMutation.isPending,
       label: withWindowTooltip(
         <>
           {promoteMutation.isPending ? (

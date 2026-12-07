@@ -49,6 +49,8 @@ var (
 type serverFixtures struct {
 	targets  map[string][]kargoapi.Target
 	rollouts map[string][]kargoapi.PromotionRollout
+	// collections are rollouts' FreightCollections by Project, then id.
+	collections map[string]map[string]*kargoapi.FreightCollection
 }
 
 // lastRequest is what newServer records of the request it last answered.
@@ -131,6 +133,24 @@ func newServer(
 		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "targets.kargo.akuity.io not found"})
 	})
+	mux.HandleFunc(
+		"GET /v1beta1/projects/{project}/promotion-rollouts/{id}/freight-collection",
+		func(w http.ResponseWriter, r *http.Request) {
+			if !accept(w, r) {
+				return
+			}
+			if r.PathValue("project") == "broken" {
+				broken(w)
+				return
+			}
+			collection, ok := fixtures.collections[r.PathValue("project")][r.PathValue("id")]
+			if !ok {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "promotionrollouts.kargo.akuity.io not found"})
+				return
+			}
+			writeJSON(w, http.StatusOK, collection)
+		},
+	)
 	mux.HandleFunc(
 		"GET /v1beta1/projects/{project}/promotion-rollouts",
 		func(w http.ResponseWriter, r *http.Request) {
@@ -311,44 +331,44 @@ func validConfig(address string) ClientConfig {
 	return ClientConfig{Address: address, TokenLifetime: time.Hour}
 }
 
-func TestNew(t *testing.T) {
+func TestNewClient(t *testing.T) {
 	t.Parallel()
 	cp := newControlPlane(t, http.StatusOK)
-	_, err := New(t.Context(), ClientConfig{}, cp.config())
+	_, err := NewClient(t.Context(), ClientConfig{}, cp.config())
 	require.ErrorContains(t, err, "invalid API server address")
-	_, err = New(t.Context(), ClientConfig{Address: "kargo-api"}, cp.config())
+	_, err = NewClient(t.Context(), ClientConfig{Address: "kargo-api"}, cp.config())
 	require.ErrorContains(t, err, "invalid API server address")
 	short := validConfig("http://kargo-api")
 	short.TokenLifetime = time.Minute
-	_, err = New(t.Context(), short, cp.config())
+	_, err = NewClient(t.Context(), short, cp.config())
 	require.ErrorContains(t, err, "invalid API server token lifetime")
 	missingCA := validConfig("https://kargo-api")
 	missingCA.CACertPath = "/nonexistent/ca.crt"
-	_, err = New(t.Context(), missingCA, cp.config())
+	_, err = NewClient(t.Context(), missingCA, cp.config())
 	require.ErrorContains(t, err, "error reading API server CA certificate")
 	notPEM := filepath.Join(t.TempDir(), "ca.crt")
 	require.NoError(t, os.WriteFile(notPEM, []byte("not a certificate"), 0o600))
 	badCA := validConfig("https://kargo-api")
 	badCA.CACertPath = notPEM
-	_, err = New(t.Context(), badCA, cp.config())
+	_, err = NewClient(t.Context(), badCA, cp.config())
 	require.ErrorContains(t, err, "no certificates found")
 	impatient := validConfig("http://kargo-api")
 	impatient.Timeout = -time.Second
-	_, err = New(t.Context(), impatient, cp.config())
+	_, err = NewClient(t.Context(), impatient, cp.config())
 	require.ErrorContains(t, err, "invalid API server timeout")
 
 	// The control plane must answer who the component is before anything
 	// else happens.
-	_, err = New(t.Context(), validConfig("http://kargo-api"), &rest.Config{Host: "http://127.0.0.1:1"})
+	_, err = NewClient(t.Context(), validConfig("http://kargo-api"), &rest.Config{Host: "http://127.0.0.1:1"})
 	require.ErrorContains(t, err, "error asking the control plane which identity this component has")
 
 	// A credential that is not a ServiceAccount's cannot be acted as.
 	user := newControlPlane(t, http.StatusOK)
 	user.username = "kubernetes-admin"
-	_, err = New(t.Context(), validConfig("http://kargo-api"), user.config())
+	_, err = NewClient(t.Context(), validConfig("http://kargo-api"), user.config())
 	require.ErrorContains(t, err, `identifies this component as "kubernetes-admin", which is not a ServiceAccount`)
 
-	c, err := New(t.Context(), validConfig("http://kargo-api/"), cp.config())
+	c, err := NewClient(t.Context(), validConfig("http://kargo-api/"), cp.config())
 	require.NoError(t, err)
 	require.Equal(t, "http://kargo-api", c.api.GetConfig().Servers[0].URL)
 	// Learning the identity is the only call made so far; no token yet.
@@ -467,9 +487,39 @@ func TestNewAPIClient(t *testing.T) {
 	require.Equal(t, "us-east", metadata.GetName())
 	require.Equal(t, "Bearer minted-1", last.auth)
 
-	// The configuration is validated as New validates it.
+	// The configuration is validated as NewClient validates it.
 	_, err = NewAPIClient(t.Context(), ClientConfig{}, cp.config())
 	require.ErrorContains(t, err, "invalid API server address")
+}
+
+func TestNewClientFromAPIClient(t *testing.T) {
+	t.Parallel()
+	var last lastRequest
+	server := newServer(t, serverFixtures{targets: map[string][]kargoapi.Target{
+		"demo": {{ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "us-east"}}},
+	}}, &last)
+	cp := newControlPlane(t, http.StatusOK)
+
+	api, err := NewAPIClient(t.Context(), validConfig(server.URL), cp.config())
+	require.NoError(t, err)
+	c := NewClientFromAPIClient(api)
+
+	// A request the Client wraps and one it does not share one identity
+	// check and one token.
+	listed, err := c.ListTargets(t.Context(), "demo")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "Bearer minted-1", last.auth)
+
+	_, resp, err := api.CoreAPI.GetTarget(t.Context(), "demo", "us-east").Execute()
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, "Bearer minted-1", last.auth)
+
+	require.Equal(t, []string{
+		"/apis/authentication.k8s.io/v1/selfsubjectreviews",
+		"/api/v1/namespaces/kargo/serviceaccounts/shard-eu/token",
+	}, cp.requests())
 }
 
 func TestResponseError(t *testing.T) {
@@ -500,6 +550,23 @@ func TestClient(t *testing.T) {
 		Namespace: "demo", Name: "us-east", Labels: map[string]string{"region": "us"},
 	}}
 	euWest := kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "eu-west"}}
+	const (
+		recordedID = "0193a6b0-0000-7000-8000-000000000001"
+		emptyID    = "0193a6b0-0000-7000-8000-000000000002"
+	)
+	recorded := &kargoapi.FreightCollection{}
+	recorded.UpdateOrPush(
+		kargoapi.FreightReference{
+			Name:   "images-1",
+			Origin: kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse, Name: "images"},
+			Images: []kargoapi.Image{{RepoURL: "example.com/app", Tag: "v1", Digest: "sha256:abc"}},
+		},
+		kargoapi.FreightReference{
+			Name:    "config-1",
+			Origin:  kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse, Name: "config"},
+			Commits: []kargoapi.GitCommit{{RepoURL: "https://example.com/config.git", ID: "0123abc"}},
+		},
+	)
 	testRollout := kargoapi.PromotionRollout{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "test.01A.abc"},
 		Number:     1,
@@ -529,6 +596,12 @@ func TestClient(t *testing.T) {
 			"demo":  {testRollout, prodRollout},
 			"empty": {},
 		},
+		collections: map[string]map[string]*kargoapi.FreightCollection{
+			"demo": {
+				recordedID: recorded,
+				emptyID:    {},
+			},
+		},
 	}
 	var last lastRequest
 	server := newServer(t, fixtures, &last)
@@ -536,7 +609,7 @@ func TestClient(t *testing.T) {
 
 	t.Run("acts as the ServiceAccount its credential resolves to", func(t *testing.T) {
 		own := newControlPlane(t, http.StatusOK)
-		c, err := New(t.Context(), validConfig(server.URL), own.config())
+		c, err := NewClient(t.Context(), validConfig(server.URL), own.config())
 		require.NoError(t, err)
 		listed, err := c.ListTargets(t.Context(), "demo")
 		require.NoError(t, err)
@@ -564,7 +637,7 @@ func TestClient(t *testing.T) {
 		// The plugin stands in for aws eks get-token and the like: client-go
 		// runs it and uses what it prints on every call to the control plane.
 		execCP := newControlPlane(t, http.StatusOK)
-		c, err := New(t.Context(), validConfig(server.URL), &rest.Config{
+		c, err := NewClient(t.Context(), validConfig(server.URL), &rest.Config{
 			Host: execCP.server.URL,
 			ExecProvider: &clientcmdapi.ExecConfig{
 				APIVersion:      "client.authentication.k8s.io/v1",
@@ -584,7 +657,7 @@ func TestClient(t *testing.T) {
 		var strictLast lastRequest
 		strict := newServer(t, fixtures, &strictLast, "Bearer minted-1")
 		strictCP := newControlPlane(t, http.StatusOK)
-		c, err := New(t.Context(), validConfig(strict.URL), strictCP.config())
+		c, err := NewClient(t.Context(), validConfig(strict.URL), strictCP.config())
 		require.NoError(t, err)
 		_, err = c.ListTargets(t.Context(), "demo")
 		var apiErr *APIError
@@ -598,7 +671,7 @@ func TestClient(t *testing.T) {
 
 	t.Run("a control plane that will not mint a token", func(t *testing.T) {
 		forbidding := newControlPlane(t, http.StatusForbidden)
-		c, err := New(t.Context(), validConfig(server.URL), forbidding.config())
+		c, err := NewClient(t.Context(), validConfig(server.URL), forbidding.config())
 		require.NoError(t, err)
 		_, err = c.ListTargets(t.Context(), "demo")
 		require.ErrorContains(t, err, `error requesting a token for ServiceAccount "shard-eu"`)
@@ -614,19 +687,19 @@ func TestClient(t *testing.T) {
 			Type:  "CERTIFICATE",
 			Bytes: tlsServer.Certificate().Raw,
 		}), 0o600))
-		untrusting, err := New(t.Context(), validConfig(tlsServer.URL), cp.config())
+		untrusting, err := NewClient(t.Context(), validConfig(tlsServer.URL), cp.config())
 		require.NoError(t, err)
 		_, err = untrusting.ListTargets(t.Context(), "demo")
 		require.Error(t, err)
 		trustingCfg := validConfig(tlsServer.URL)
 		trustingCfg.CACertPath = caFile
-		trusting, err := New(t.Context(), trustingCfg, cp.config())
+		trusting, err := NewClient(t.Context(), trustingCfg, cp.config())
 		require.NoError(t, err)
 		_, err = trusting.ListTargets(t.Context(), "demo")
 		require.NoError(t, err)
 	})
 
-	c, err := New(t.Context(), validConfig(server.URL), cp.config())
+	c, err := NewClient(t.Context(), validConfig(server.URL), cp.config())
 	require.NoError(t, err)
 
 	t.Run("a Project with no Targets", func(t *testing.T) {
@@ -668,6 +741,34 @@ func TestClient(t *testing.T) {
 	t.Run("other get failures are errors", func(t *testing.T) {
 		_, err := c.GetTarget(t.Context(), "broken", "x")
 		require.ErrorContains(t, err, `error getting Target "x" in Project "broken"`)
+	})
+
+	t.Run("gets the FreightCollection a rollout recorded, contents included", func(t *testing.T) {
+		collection, err := c.GetPromotionRolloutFreightCollection(t.Context(), "demo", recordedID)
+		require.NoError(t, err)
+		require.Equal(t, recorded, collection)
+	})
+
+	t.Run("a rollout that recorded none has an empty collection", func(t *testing.T) {
+		collection, err := c.GetPromotionRolloutFreightCollection(t.Context(), "demo", emptyID)
+		require.NoError(t, err)
+		require.Equal(t, &kargoapi.FreightCollection{}, collection)
+	})
+
+	t.Run("a missing rollout is an error that is not retried", func(t *testing.T) {
+		_, err := c.GetPromotionRolloutFreightCollection(t.Context(), "demo", "absent")
+		require.ErrorContains(
+			t, err, `error getting the FreightCollection of PromotionRollout "absent" in Project "demo"`,
+		)
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
+		require.False(t, IsRetryable(err))
+	})
+
+	t.Run("a server error getting a collection is retried", func(t *testing.T) {
+		_, err := c.GetPromotionRolloutFreightCollection(t.Context(), "broken", recordedID)
+		require.True(t, IsRetryable(err))
 	})
 
 	t.Run("lists every PromotionRollout in a Project", func(t *testing.T) {
@@ -801,7 +902,7 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("an unreachable server is an error", func(t *testing.T) {
-		down, err := New(t.Context(), validConfig("http://127.0.0.1:1"), cp.config())
+		down, err := NewClient(t.Context(), validConfig("http://127.0.0.1:1"), cp.config())
 		require.NoError(t, err)
 		_, err = down.ListTargets(t.Context(), "demo")
 		require.Error(t, err)
@@ -818,7 +919,7 @@ func TestClient(t *testing.T) {
 	t.Run("a server that never answers is cut off by the timeout", func(t *testing.T) {
 		impatientCfg := validConfig(server.URL)
 		impatientCfg.Timeout = 50 * time.Millisecond
-		impatient, err := New(t.Context(), impatientCfg, cp.config())
+		impatient, err := NewClient(t.Context(), impatientCfg, cp.config())
 		require.NoError(t, err)
 		start := time.Now()
 		_, err = impatient.ListTargets(t.Context(), "slow")

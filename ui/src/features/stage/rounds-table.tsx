@@ -8,7 +8,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { PhaseFilterChips } from '@ui/features/common/promotion-status/phase-filter-chips';
 import {
   PromotionPhase,
-  getPromotionPhasePresentation
+  RoundTargetPhase,
+  getPromotionPhasePresentation,
+  roundTargetPhaseLabel
 } from '@ui/features/common/promotion-status/promotion-phase';
 import { RoundProgressBar } from '@ui/features/common/promotion-status/round-progress-bar';
 import { getAlias } from '@ui/features/common/utils';
@@ -16,18 +18,18 @@ import { getPromotionActor } from '@ui/features/project/pipelines/promotion/get-
 import { parseDate } from '@ui/utils/dates';
 
 import { RoundIdentityLabel } from './round-identity-label';
-import { RoundKind, roundWords } from './round-words';
+import { roundWords } from './round-words';
 import { useGetFreightMap } from './tabs/freight-history/use-get-freight-map';
+import { Round, roundIdentity, roundMessage } from './utils/promotion-rollout';
 import {
   describeTargets,
   freightVersion,
   phaseFilters,
-  requestDurationMs,
-  requestPhase,
+  roundDurationMs,
+  roundPhase,
   roundSummary,
   targetsTally
-} from './utils/promotion-request-list';
-import { Round, isRolloutRound, roundIdentity, roundMessage } from './utils/promotion-rollout';
+} from './utils/round-list';
 import { formatStepDuration } from './utils/step-duration';
 
 const roundsPagination = { hideOnSinglePage: true, pageSize: 10, showSizeChanger: false };
@@ -35,14 +37,14 @@ const roundsPagination = { hideOnSinglePage: true, pageSize: 10, showSizeChanger
 // TargetsCell draws how a round fared: the same bar every other surface draws a
 // round with, and beneath it the figure per phase. Only what needs to stand out
 // is painted -- a failure in red, movement in blue. Succeeded is the expected
-// case and reads as ordinary text, and Pending and Aborted are painted with
-// fills too faint to read as text at all.
-const TargetsCell = ({ round, kind }: { round: Round; kind: RoundKind }) => {
+// case and reads as ordinary text, and Pending, Aborted and not attempted are
+// painted with fills too faint to read as text at all.
+const TargetsCell = ({ round }: { round: Round }) => {
   const { token } = theme.useToken();
   const summary = roundSummary(round);
   const tally = targetsTally(summary);
 
-  const partColor = (phase: PromotionPhase) => {
+  const partColor = (phase: RoundTargetPhase) => {
     if (phase === 'Failed' || phase === 'Errored') {
       return token.colorError;
     }
@@ -51,9 +53,7 @@ const TargetsCell = ({ round, kind }: { round: Round; kind: RoundKind }) => {
 
   if (!tally.total) {
     return (
-      <Tooltip
-        title={`The Stage governed no Targets when this ${roundWords[kind].short} was created`}
-      >
+      <Tooltip title={`The Stage governed no Targets when this ${roundWords.short} was created`}>
         <Typography.Text type='secondary' className='text-xs'>
           no Targets
         </Typography.Text>
@@ -68,7 +68,7 @@ const TargetsCell = ({ round, kind }: { round: Round; kind: RoundKind }) => {
         {tally.parts.map(({ phase, count }, index) => (
           <span key={phase} style={{ color: partColor(phase) }}>
             {index > 0 && <span style={{ color: token.colorTextQuaternary }}> · </span>}
-            {count} {phase.toLowerCase()}
+            {count} {roundTargetPhaseLabel(phase).toLowerCase()}
           </span>
         ))}
         <Typography.Text type='secondary'> / {tally.total}</Typography.Text>
@@ -79,8 +79,6 @@ const TargetsCell = ({ round, kind }: { round: Round; kind: RoundKind }) => {
 
 type Props = {
   project: string;
-  // Which of the two these rounds are, for what the table calls them.
-  kind: RoundKind;
   // The rounds to list, newest first.
   rounds: Round[];
   loading: boolean;
@@ -95,23 +93,20 @@ type Props = {
  * newest first.
  *
  * Such a Stage promotes Freight to the Targets it governs by way of a round --
- * a PromotionRollout, or a PromotionRequest where rollouts are not in use --
- * which fans out into one child Promotion per Target. A fleet of any size
+ * a PromotionRollout -- which fans out into one child Promotion per Target. A fleet of any size
  * therefore produces hundreds of Promotions that say nothing individually, so
  * this level shows only the rounds -- how far each one got and what it was
  * promoting -- and the children are read inside a round.
  */
-export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: Props) => {
+export const RoundsTable = ({ project, rounds, loading, pathOf, footer }: Props) => {
   const navigate = useNavigate();
-  const words = roundWords[kind];
 
   const freightMap = useGetFreightMap(project);
 
   const [selectedPhase, setSelectedPhase] = useState<PromotionPhase | undefined>();
 
   const rows = useMemo(
-    () =>
-      selectedPhase ? rounds.filter((round) => requestPhase(round) === selectedPhase) : rounds,
+    () => (selectedPhase ? rounds.filter((round) => roundPhase(round) === selectedPhase) : rounds),
     [rounds, selectedPhase]
   );
 
@@ -120,7 +115,7 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
       title: 'Phase',
       width: 120,
       render: (_, round) => {
-        const phase = requestPhase(round);
+        const phase = roundPhase(round);
         const { icon, tagColor, spin } = getPromotionPhasePresentation(phase);
         return (
           <Tag className='m-0' color={tagColor} icon={<FontAwesomeIcon icon={icon} spin={spin} />}>
@@ -140,18 +135,14 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
         // that did succeed has anything to add is roundMessage's call.
         const message = roundMessage(round);
         // A rollout's number leads the line, set back like the version that
-        // ends it: "#4 vigilant-numbat 1.27.2". A request's name is too long
-        // for that and keeps a line of its own.
-        const numbered = isRolloutRound(round);
-        const failed = ['Failed', 'Errored'].includes(requestPhase(round));
+        // ends it: "#4 vigilant-numbat 1.27.2".
+        const failed = ['Failed', 'Errored'].includes(roundPhase(round));
         const path = pathOf(round);
         const label = getAlias(freight) || freightName.slice(0, 7);
         return (
           <Flex vertical gap={2} className='min-w-0'>
             <span>
-              {numbered && (
-                <RoundIdentityLabel {...roundIdentity(round)} className='text-xs mr-2' />
-              )}
+              <RoundIdentityLabel {...roundIdentity(round)} className='text-xs mr-2' />
               <Tooltip title={freightName}>
                 <span>
                   {path ? (
@@ -169,9 +160,6 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
                 </span>
               </Tooltip>
             </span>
-            {!numbered && (
-              <RoundIdentityLabel {...roundIdentity(round)} className='text-xs self-start' />
-            )}
             {message && (
               <Typography.Text type={failed ? 'danger' : 'secondary'} className='text-xs'>
                 {message}
@@ -184,7 +172,7 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
     {
       title: 'Targets',
       width: 230,
-      render: (_, round) => <TargetsCell round={round} kind={kind} />
+      render: (_, round) => <TargetsCell round={round} />
     },
     {
       title: 'Started',
@@ -213,7 +201,7 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
       title: 'Duration',
       width: 110,
       render: (_, round) => {
-        const duration = requestDurationMs(round);
+        const duration = roundDurationMs(round);
         return (
           <Typography.Text
             className='text-xs tabular-nums'
@@ -237,7 +225,7 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
     <Flex vertical gap={12}>
       <Flex justify='space-between' align='center' gap={16} wrap>
         <Typography.Title level={5} className='m-0'>
-          {words.many}
+          {roundWords.many}
         </Typography.Title>
         {rounds.length > 0 && (
           <PhaseFilterChips
@@ -282,8 +270,8 @@ export const RoundsTable = ({ project, kind, rounds, loading, pathOf, footer }: 
 
       {rounds.length > 0 && (
         <Typography.Text type='secondary' className='text-xs'>
-          Each {words.short} fans out to one Promotion per Target. Open a {words.short} to see its
-          Promotions.
+          Each {roundWords.short} fans out to one Promotion per Target. Open a {roundWords.short} to
+          see its Promotions.
         </Typography.Text>
       )}
     </Flex>

@@ -4,8 +4,8 @@ import { Tooltip, Typography } from 'antd';
 // tooltip is let grow to fit it rather than wrap it.
 const hintStyles = { root: { maxWidth: 'none' } };
 
-// RoundIdentityLabel says which round this is: a PromotionRequest's name, or a
-// PromotionRollout's number with its name one hover away. A number leads the
+// RoundIdentityLabel says which round this is: a PromotionRollout's number
+// with its name one hover away. A number leads the
 // line it is on, so its hint opens above it rather than over the words that
 // follow. className sets the size, which is the line's own.
 export const RoundIdentityLabel = ({

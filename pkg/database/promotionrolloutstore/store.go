@@ -4,6 +4,7 @@ package promotionrolloutstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,7 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/reconciler/nats"
 )
 
 // nameConstraint is the unique constraint on a PromotionRollout's name
@@ -96,18 +100,38 @@ type Store interface {
 	ListTargetStatuses(
 		context.Context, []Rollout,
 	) (map[uuid.UUID][]database.ListPromotionRolloutTargetStatusesRow, error)
+	Start(
+		context.Context,
+		string,
+		database.PromotionRolloutRow,
+		kargoapi.FreightReference,
+		[]kargoapi.FreightOrigin,
+	) (database.PromotionRolloutRow, error)
+	GetFreightCollection(context.Context, string, uuid.UUID) (*kargoapi.FreightCollection, error)
 	UpdateStatus(context.Context, string, database.PromotionRolloutRow) (database.PromotionRolloutRow, error)
+	Abort(context.Context, string, string, int64, string) (database.PromotionRolloutRow, error)
 }
+
+// ReasonAborted is the reason recorded on a PromotionRollout that ended
+// because a user aborted it, whether it had started or not.
+const ReasonAborted = "Aborted"
 
 type store struct {
 	queries *database.Queries
+	// events is where the store publishes an event after each committed
+	// write; see Events. It is nil when the store publishes nothing.
+	events *nats.Publisher
 }
 
 // New returns a Store that runs its statements through queries. No call opens
 // a transaction of its own, so a caller may bind queries to one, through
-// Queries.WithTx, to make several calls atomic.
-func New(queries *database.Queries) Store {
-	return &store{queries: queries}
+// Queries.WithTx, to make several calls atomic; but an event is published
+// as soon as a call's statement returns, so a caller that binds the store
+// to a transaction it then rolls back announces a write that never
+// happened. The events may be nil, in which case the store publishes
+// nothing.
+func New(queries *database.Queries, events *nats.Publisher) Store {
+	return &store{queries: queries, events: events}
 }
 
 // Create stores a new PromotionRollout in the named Project and returns it
@@ -156,6 +180,7 @@ func (s *store) Create(
 	if err != nil {
 		return Rollout{}, rolloutError(err, project, rollout.Name)
 	}
+	s.publishCreated(ctx, rollouts[0].PromotionRolloutRow)
 	return rollouts[0], nil
 }
 
@@ -352,16 +377,167 @@ func (s *store) ListTargetStatuses(
 	return byID, nil
 }
 
+// Start moves the Pending PromotionRollout named by the argument to Running
+// and records its FreightCollection, in one statement. It returns the row as
+// stored.
+//
+// The collection holds freight, the Freight the rollout promotes, and, for
+// each other origin in requested, a copy of what the Stage's previous
+// rollout recorded. requested is the origins the Stage requests Freight
+// from now. See the StartPromotionRollout query for how the previous
+// rollout is chosen.
+//
+// The argument's reason, message and timestamps are written. Its phase is
+// ignored. A non-zero ID or UpdatedAt on it is a precondition, as in
+// UpdateStatus.
+//
+// Errors, none of which write anything:
+//   - database.ErrInvalid: freight has no name or origin, or is not the
+//     Freight the rollout promotes.
+//   - database.ErrConflict: the rollout is not Pending, fails a
+//     precondition, or another rollout of its Stage is Running.
+//
+// TODO: freight is an argument only because the database does not hold
+// Freight yet, so its contents have to come from the caller. Once it does,
+// resolve the Freight from the rollout's freight_name in the
+// StartPromotionRollout query, and remove the argument and the check that
+// its name matches the rollout's.
+func (s *store) Start(
+	ctx context.Context,
+	project string,
+	rollout database.PromotionRolloutRow,
+	freight kargoapi.FreightReference,
+	requested []kargoapi.FreightOrigin,
+) (database.PromotionRolloutRow, error) {
+	args, err := startArgs(project, rollout, freight, requested)
+	if err != nil {
+		return database.PromotionRolloutRow{}, rolloutError(err, project, rollout.Name)
+	}
+	return s.writeStatus(
+		ctx,
+		project,
+		rollout,
+		func(ctx context.Context) (database.PromotionRolloutRow, error) {
+			started, startErr := s.queries.StartPromotionRollout(ctx, args)
+			return database.PromotionRolloutRow(started), startErr
+		},
+		&freight,
+	)
+}
+
+// GetFreightCollection returns the FreightCollection recorded for the named
+// Project's PromotionRollout with the given id when it started: the Freight
+// it promotes and the Freight carried forward for the Stage's other origins,
+// contents included. Read twice, it is the same collection with the same ID.
+// A rollout that has none -- one that has not started, or that started
+// before collections were recorded -- has an empty collection.
+// database.ErrNotFound says the Project has no rollout with that id, which
+// is also the answer for another Project's rollout.
+func (s *store) GetFreightCollection(
+	ctx context.Context,
+	project string,
+	id uuid.UUID,
+) (*kargoapi.FreightCollection, error) {
+	rows, err := s.queries.ListPromotionRolloutFreight(ctx, database.ListPromotionRolloutFreightParams{
+		ProjectName:        project,
+		PromotionRolloutID: id,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("error listing Freight of PromotionRollout %q: %w", id, err)
+	}
+	if len(rows) == 0 {
+		// No rows may be a rollout that recorded none, or no rollout at all.
+		exists, existsErr := s.queries.PromotionRolloutIDExists(ctx, database.PromotionRolloutIDExistsParams{
+			ProjectName: project,
+			ID:          id,
+		})
+		if existsErr != nil {
+			return nil, fmt.Errorf("error getting PromotionRollout %q: %w", id, existsErr)
+		}
+		if !exists {
+			return nil, fmt.Errorf("PromotionRollout %q: %w", id, database.ErrNotFound)
+		}
+	}
+	collection, err := freightCollection(rows)
+	if err != nil {
+		return nil, fmt.Errorf("error reading Freight of PromotionRollout %q: %w", id, err)
+	}
+	return collection, nil
+}
+
 // UpdateStatus replaces the status of the PromotionRollout named by the
 // argument -- its phase, reason, message and timestamps -- and returns the
 // row as stored. A non-zero ID or UpdatedAt on the argument is a
 // precondition: database.ErrConflict says the row no longer matches it.
-// Without either, the update is unconditional.
+// Without either, the update is unconditional. It records no Freight: a
+// rollout is started with Start, which does.
 func (s *store) UpdateStatus(
 	ctx context.Context,
 	project string,
 	rollout database.PromotionRolloutRow,
 ) (database.PromotionRolloutRow, error) {
+	return s.writeStatus(
+		ctx,
+		project,
+		rollout,
+		func(ctx context.Context) (database.PromotionRolloutRow, error) {
+			return s.queries.UpdatePromotionRolloutStatus(ctx, statusArgs(project, rollout))
+		},
+		nil,
+	)
+}
+
+// writeStatus runs write, which writes a status to the PromotionRollout
+// named by the argument. It explains a write that matched no row and
+// announces one that succeeded. freight is the Freight a start is given,
+// nil for any other write.
+func (s *store) writeStatus(
+	ctx context.Context,
+	project string,
+	rollout database.PromotionRolloutRow,
+	write func(context.Context) (database.PromotionRolloutRow, error),
+	freight *kargoapi.FreightReference,
+) (database.PromotionRolloutRow, error) {
+	// The event about the update carries the row as it was, which the
+	// argument does not say: it carries the status to write, not the status
+	// written over. So the row is read first, only when there is somewhere
+	// to publish to. With a version precondition, an update that then
+	// succeeds proves the row read is the one it replaced, since any write
+	// in between would have advanced the version and failed the update.
+	// Without one, a write in between is announced as this update's.
+	var old *database.PromotionRolloutRow
+	if s.events != nil {
+		current, err := s.queries.GetPromotionRollout(ctx, database.GetPromotionRolloutParams{
+			ProjectName: project,
+			Name:        rollout.Name,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return database.PromotionRolloutRow{}, rolloutError(database.ErrNotFound, project, rollout.Name)
+		}
+		if err != nil {
+			return database.PromotionRolloutRow{}, rolloutError(err, project, rollout.Name)
+		}
+		old = &current
+	}
+	row, err := write(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.updateMissed(ctx, project, rollout, freight)
+	}
+	if err != nil {
+		return database.PromotionRolloutRow{}, rolloutError(err, project, rollout.Name)
+	}
+	if old != nil {
+		s.publishUpdated(ctx, *old, row)
+	}
+	return row, nil
+}
+
+// statusArgs are the arguments that write the argument's status to the
+// PromotionRollout it names, under the preconditions it carries.
+func statusArgs(
+	project string,
+	rollout database.PromotionRolloutRow,
+) database.UpdatePromotionRolloutStatusParams {
 	args := database.UpdatePromotionRolloutStatusParams{
 		ProjectName:      project,
 		Name:             rollout.Name,
@@ -371,28 +547,195 @@ func (s *store) UpdateStatus(
 		StatusStartedAt:  rollout.StatusStartedAt,
 		StatusFinishedAt: rollout.StatusFinishedAt,
 	}
+	args.ID, args.UpdatedAt = preconditionArgs(rollout)
+	return args
+}
+
+// startArgs are the arguments that start the PromotionRollout named by the
+// argument with the Freight, under the preconditions the argument carries.
+// Freight without a name or an origin is database.ErrInvalid. The check is
+// made here because the database only makes it when it inserts the row,
+// which it skips for a rollout that already has a collection.
+func startArgs(
+	project string,
+	rollout database.PromotionRolloutRow,
+	freight kargoapi.FreightReference,
+	requested []kargoapi.FreightOrigin,
+) (database.StartPromotionRolloutParams, error) {
+	switch {
+	case freight.Name == "":
+		return database.StartPromotionRolloutParams{}, fmt.Errorf(
+			"%w: the Freight has no name", database.ErrInvalid,
+		)
+	case freight.Origin.Kind == "" || freight.Origin.Name == "":
+		return database.StartPromotionRolloutParams{}, fmt.Errorf(
+			"%w: Freight %q has no origin", database.ErrInvalid, freight.Name,
+		)
+	}
+	reference, err := json.Marshal(freight)
+	if err != nil {
+		return database.StartPromotionRolloutParams{}, fmt.Errorf(
+			"error encoding Freight %q: %w", freight.Name, err,
+		)
+	}
+	args := database.StartPromotionRolloutParams{
+		ProjectName:      project,
+		Name:             rollout.Name,
+		StatusReason:     rollout.StatusReason,
+		StatusMessage:    rollout.StatusMessage,
+		StatusStartedAt:  rollout.StatusStartedAt,
+		StatusFinishedAt: rollout.StatusFinishedAt,
+		FreightName:      freight.Name,
+		OriginKind:       string(freight.Origin.Kind),
+		OriginName:       freight.Origin.Name,
+		Reference:        reference,
+	}
+	args.ID, args.UpdatedAt = preconditionArgs(rollout)
+	args.RequestedOriginKinds, args.RequestedOriginNames = zipOrigins(requested)
+	return args, nil
+}
+
+// preconditionArgs are the identity and version the argument asserts, each
+// nil when it asserts none.
+func preconditionArgs(rollout database.PromotionRolloutRow) (*uuid.UUID, *time.Time) {
+	var id *uuid.UUID
 	if rollout.ID != uuid.Nil {
-		args.ID = &rollout.ID
+		id = &rollout.ID
 	}
+	var updatedAt *time.Time
 	if !rollout.UpdatedAt.IsZero() {
-		args.UpdatedAt = &rollout.UpdatedAt
+		updatedAt = &rollout.UpdatedAt
 	}
-	row, err := s.queries.UpdatePromotionRolloutStatus(ctx, args)
+	return id, updatedAt
+}
+
+// zipOrigins splits origins into their kinds and their names, two lists of
+// equal length, which is how a query takes a list of pairs.
+func zipOrigins(origins []kargoapi.FreightOrigin) ([]string, []string) {
+	kinds := make([]string, len(origins))
+	names := make([]string, len(origins))
+	for i, origin := range origins {
+		kinds[i] = string(origin.Kind)
+		names[i] = origin.Name
+	}
+	return kinds, names
+}
+
+// publishCreated announces the rollout's creation on Events. A failure to
+// publish is logged, not returned: the write has committed, and a
+// subscriber's resync picks up what its events missed.
+func (s *store) publishCreated(ctx context.Context, created database.PromotionRolloutRow) {
+	key := Key{Project: created.ProjectName, Name: created.Name}
+	if err := Events.PublishCreated(ctx, s.events, key, created); err != nil {
+		logging.LoggerFromContext(ctx).Error(
+			err, "error publishing PromotionRollout created event",
+			"project", key.Project, "promotionRollout", key.Name,
+		)
+	}
+}
+
+// publishUpdated announces the rollout's change from old to updated on
+// Events. A failure to publish is logged, not returned, as for
+// publishCreated.
+func (s *store) publishUpdated(ctx context.Context, old, updated database.PromotionRolloutRow) {
+	key := Key{Project: updated.ProjectName, Name: updated.Name}
+	if err := Events.PublishUpdated(ctx, s.events, key, old, updated); err != nil {
+		logging.LoggerFromContext(ctx).Error(
+			err, "error publishing PromotionRollout updated event",
+			"project", key.Project, "promotionRollout", key.Name,
+		)
+	}
+}
+
+// Abort records a request, by the named user, to abort the Stage's
+// PromotionRollout of the given number, and returns the row as stored. A
+// Pending rollout has created no Promotions, so it ends at once, as Aborted
+// with ReasonAborted. A Running one only records the request, which the
+// reconciler acts on; see the migration that added the request. A rollout
+// asked to abort before keeps the first request, and is not an error.
+// database.ErrNotFound says there is no such rollout, and
+// database.ErrConflict that it has already finished.
+func (s *store) Abort(
+	ctx context.Context,
+	project string,
+	stage string,
+	number int64,
+	requestedBy string,
+) (database.PromotionRolloutRow, error) {
+	message := "Aborted before it started"
+	if requestedBy != "" {
+		message = fmt.Sprintf("Aborted by %s before it started", requestedBy)
+	}
+	// The event about the abort carries the row as it was, so the row is
+	// read first, only when there is somewhere to publish to. The abort has
+	// no version precondition, so a write in between is announced as the
+	// abort's, as for an unconditional UpdateStatus.
+	var old *database.PromotionRolloutRow
+	if s.events != nil {
+		current, err := s.queries.GetPromotionRolloutByNumber(ctx, database.GetPromotionRolloutByNumberParams{
+			ProjectName: project,
+			StageName:   stage,
+			Number:      number,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = database.ErrNotFound
+		}
+		if err != nil {
+			return database.PromotionRolloutRow{}, rolloutError(err, project, fmt.Sprintf("%s #%d", stage, number))
+		}
+		old = &current
+	}
+	row, err := s.queries.AbortPromotionRollout(ctx, database.AbortPromotionRolloutParams{
+		RequestedBy:   requestedBy,
+		StatusReason:  ReasonAborted,
+		StatusMessage: message,
+		ProjectName:   project,
+		StageName:     stage,
+		Number:        number,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = s.updateMissed(ctx, project, rollout)
+		err = s.abortMissed(ctx, project, stage, number)
 	}
 	if err != nil {
-		return database.PromotionRolloutRow{}, rolloutError(err, project, rollout.Name)
+		return database.PromotionRolloutRow{}, rolloutError(err, project, fmt.Sprintf("%s #%d", stage, number))
+	}
+	// Only the first request changes the rollout. A repeated one keeps it,
+	// so it is not announced.
+	if old != nil && old.AbortRequestedAt == nil {
+		s.publishUpdated(ctx, *old, row)
 	}
 	return row, nil
 }
 
+// abortMissed explains an abort that matched no row: either the rollout does
+// not exist, or it has already finished.
+func (s *store) abortMissed(ctx context.Context, project, stage string, number int64) error {
+	current, err := s.queries.GetPromotionRolloutByNumber(ctx, database.GetPromotionRolloutByNumberParams{
+		ProjectName: project,
+		StageName:   stage,
+		Number:      number,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return database.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(
+		"%w: the PromotionRollout has already finished as %s",
+		database.ErrConflict, current.StatusPhase,
+	)
+}
+
 // updateMissed explains an update that matched no row: either the rollout
-// does not exist, or it no longer satisfies the update's preconditions.
+// does not exist, or it no longer satisfies the update's preconditions,
+// which for a start, one given the Freight to start with, include those of
+// checkStartable.
 func (s *store) updateMissed(
 	ctx context.Context,
 	project string,
 	rollout database.PromotionRolloutRow,
+	freight *kargoapi.FreightReference,
 ) error {
 	current, err := s.queries.GetPromotionRollout(ctx, database.GetPromotionRolloutParams{
 		ProjectName: project,
@@ -406,6 +749,11 @@ func (s *store) updateMissed(
 	}
 	if err = checkPreconditions(rollout, current); err != nil {
 		return err
+	}
+	if freight != nil {
+		if err = checkStartable(current, *freight); err != nil {
+			return err
+		}
 	}
 	// The row changed again between the update and this read.
 	return fmt.Errorf("%w: the PromotionRollout has been modified", database.ErrConflict)
@@ -464,6 +812,27 @@ func checkPreconditions(rollout, current database.PromotionRolloutRow) error {
 	}
 	if !rollout.UpdatedAt.IsZero() && !rollout.UpdatedAt.Equal(current.UpdatedAt) {
 		return fmt.Errorf("%w: the PromotionRollout has been modified", database.ErrConflict)
+	}
+	return nil
+}
+
+// checkStartable compares what starting a rollout requires against the row
+// about to be started: that it is Pending, and that the Freight it is being
+// started with is the Freight it promotes.
+func checkStartable(
+	current database.PromotionRolloutRow,
+	freight kargoapi.FreightReference,
+) error {
+	if current.StatusPhase != string(kargoapi.PromotionRolloutPhasePending) {
+		return fmt.Errorf(
+			"%w: the PromotionRollout is %s, not Pending", database.ErrConflict, current.StatusPhase,
+		)
+	}
+	if current.FreightName != freight.Name {
+		return fmt.Errorf(
+			"%w: the PromotionRollout promotes Freight %q, not %q",
+			database.ErrInvalid, current.FreightName, freight.Name,
+		)
 	}
 	return nil
 }

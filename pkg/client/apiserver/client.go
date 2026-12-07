@@ -76,28 +76,38 @@ func ClientConfigFromEnv() ClientConfig {
 	return cfg
 }
 
-// Client reads Targets and reads and creates PromotionRollouts through the
-// Kargo API server, using the generated client that the CLI uses too.
+// Client wraps the generated API client: it makes requests of the Kargo API
+// server and returns what the server answers as Kargo's own API types. Its
+// errors carry what the server said; see ResponseError and IsRetryable.
 type Client struct {
 	api *kargogen.APIClient
 }
 
-// New returns a Client for the API server the config locates, acting as the
-// ServiceAccount that restCfg, the component's Kubernetes configuration for
-// the control plane, authenticates as. See NewAPIClient for how it
+// NewClient returns a Client for the API server the config locates, acting as
+// the ServiceAccount that restCfg, the component's Kubernetes configuration
+// for the control plane, authenticates as. See NewAPIClient for how it
 // authenticates.
-func New(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, error) {
+func NewClient(ctx context.Context, cfg ClientConfig, restCfg *rest.Config) (*Client, error) {
 	api, err := NewAPIClient(ctx, cfg, restCfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api}, nil
+	return NewClientFromAPIClient(api), nil
+}
+
+// NewClientFromAPIClient returns a Client that makes its requests through
+// api, a generated client NewAPIClient returned. A component that makes
+// requests Client does not offer as well as those it does uses one generated
+// client for both, and so checks its identity and mints its tokens once.
+func NewClientFromAPIClient(api *kargogen.APIClient) *Client {
+	return &Client{api: api}
 }
 
 // NewAPIClient returns the generated API client, configured for the API
 // server the config locates and authenticated the way Client is, for a
 // component that makes requests Client does not offer. Wrap a request's
-// error with ResponseError to read what the API server said.
+// error with ResponseError to read what the API server said, and pass the
+// client to NewClientFromAPIClient for the requests Client does offer.
 //
 // The client acts as the ServiceAccount that restCfg, the component's
 // Kubernetes configuration for the control plane, authenticates as. It asks
@@ -381,6 +391,35 @@ func (c *Client) GetTarget(ctx context.Context, project, name string) (*kargoapi
 		return nil, fmt.Errorf("error decoding Target %q in Project %q: %w", name, project, err)
 	}
 	return target, nil
+}
+
+// GetPromotionRolloutFreightCollection returns the FreightCollection the
+// Project's PromotionRollout with the given id recorded when it started, or
+// an empty one if it recorded none. A rollout that does not exist is an
+// error: what its Promotions render cannot be known without it.
+func (c *Client) GetPromotionRolloutFreightCollection(
+	ctx context.Context,
+	project string,
+	id string,
+) (*kargoapi.FreightCollection, error) {
+	model, resp, err := c.api.CoreAPI.GetPromotionRolloutFreightCollection(ctx, project, id).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error getting the FreightCollection of PromotionRollout %q in Project %q: %w",
+			id, project, ResponseError(err, resp),
+		)
+	}
+	collection := &kargoapi.FreightCollection{}
+	if err = convert(model, collection); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding the FreightCollection of PromotionRollout %q in Project %q: %w",
+			id, project, err,
+		)
+	}
+	return collection, nil
 }
 
 // PromotionRolloutListOptions narrows and bounds a list of

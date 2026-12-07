@@ -52,6 +52,8 @@ type fakeStore struct {
 	targets []database.TargetRow
 	// promotions are the mirrored Promotions that ListTargetStatuses reads.
 	promotions []mirroredPromotion
+	// collections are the FreightCollections rollouts recorded, by id.
+	collections map[uuid.UUID]*kargoapi.FreightCollection
 }
 
 // mirroredPromotion is a Promotion as the mirror records it: linked to the
@@ -396,35 +398,83 @@ func (s *fakeStore) ListOpen(context.Context) ([]promotionrolloutstore.Key, erro
 	return keys, nil
 }
 
-// Start admits the rollout as the store would: only the oldest of its
-// Stage's open rollouts, and only while none is Running.
+// Start admits the rollout as the store would: only if it is Pending and
+// promotes the Freight given, and only while no other rollout of its Stage
+// is Running. It records no FreightCollection.
 func (s *fakeStore) Start(
 	_ context.Context,
-	rollout promotionrolloutstore.Rollout,
-) (promotionrolloutstore.Rollout, error) {
+	project string,
+	row database.PromotionRolloutRow,
+	freight kargoapi.FreightReference,
+	_ []kargoapi.FreightOrigin,
+) (database.PromotionRolloutRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.err != nil {
-		return promotionrolloutstore.Rollout{}, s.err
+		return database.PromotionRolloutRow{}, s.err
 	}
-	current, ok := s.project(rollout.ProjectName)[rollout.Name]
-	if !ok || current.StatusPhase != string(kargoapi.PromotionRolloutPhasePending) {
-		return promotionrolloutstore.Rollout{}, database.ErrConflict
+	current, ok := s.project(project)[row.Name]
+	if !ok {
+		return database.PromotionRolloutRow{}, fmt.Errorf("PromotionRollout %q: %w", row.Name, database.ErrNotFound)
 	}
-	for _, other := range s.project(rollout.ProjectName) {
-		if other.StageName != current.StageName {
-			continue
-		}
-		phase := kargoapi.PromotionRolloutPhase(other.StatusPhase)
-		if phase == kargoapi.PromotionRolloutPhaseRunning || (!phase.IsTerminal() && other.Number < current.Number) {
-			return promotionrolloutstore.Rollout{}, database.ErrConflict
+	if current.StatusPhase != string(kargoapi.PromotionRolloutPhasePending) {
+		return database.PromotionRolloutRow{}, database.ErrConflict
+	}
+	if current.FreightName != freight.Name {
+		return database.PromotionRolloutRow{}, database.ErrInvalid
+	}
+	for _, other := range s.project(project) {
+		if other.StageName == current.StageName &&
+			other.StatusPhase == string(kargoapi.PromotionRolloutPhaseRunning) {
+			return database.PromotionRolloutRow{}, database.ErrConflict
 		}
 	}
 	current.StatusPhase = string(kargoapi.PromotionRolloutPhaseRunning)
+	current.StatusReason = row.StatusReason
+	current.StatusMessage = row.StatusMessage
 	current.UpdatedAt = s.tick()
-	s.project(rollout.ProjectName)[rollout.Name] = current
-	return current, nil
+	s.project(project)[row.Name] = current
+	return current.PromotionRolloutRow, nil
+}
+
+// GetFreightCollection returns the collection recorded for the Project's
+// rollout with the id, or an empty one if it recorded none. As in the store,
+// an id that is not one of the Project's rollouts is not found.
+func (s *fakeStore) GetFreightCollection(
+	_ context.Context,
+	project string,
+	id uuid.UUID,
+) (*kargoapi.FreightCollection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	if s.err != nil {
+		return nil, s.err
+	}
+	for _, rollout := range s.project(project) {
+		if rollout.ID != id {
+			continue
+		}
+		if collection, ok := s.collections[id]; ok {
+			return collection, nil
+		}
+		return &kargoapi.FreightCollection{}, nil
+	}
+	return nil, fmt.Errorf("PromotionRollout %q: %w", id, database.ErrNotFound)
+}
+
+// withCollection records the collection for the named rollout and returns
+// the store.
+func (s *fakeStore) withCollection(
+	project, name string,
+	collection *kargoapi.FreightCollection,
+) *fakeStore {
+	if s.collections == nil {
+		s.collections = map[uuid.UUID]*kargoapi.FreightCollection{}
+	}
+	s.collections[rolloutID(project, name)] = collection
+	return s
 }
 
 func (s *fakeStore) UpdateStatus(
@@ -448,6 +498,49 @@ func (s *fakeStore) UpdateStatus(
 	current.UpdatedAt = s.tick()
 	s.project(project)[row.Name] = current
 	return current.PromotionRolloutRow, nil
+}
+
+// Abort answers as the store does: a Pending rollout ends as Aborted, a
+// Running one records the first request only, and a finished one is a
+// conflict.
+func (s *fakeStore) Abort(
+	_ context.Context,
+	project string,
+	stage string,
+	number int64,
+	requestedBy string,
+) (database.PromotionRolloutRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	if s.err != nil {
+		return database.PromotionRolloutRow{}, s.err
+	}
+	for name, rollout := range s.project(project) {
+		if rollout.StageName != stage || rollout.Number != number {
+			continue
+		}
+		phase := kargoapi.PromotionRolloutPhase(rollout.StatusPhase)
+		if phase.IsTerminal() {
+			return database.PromotionRolloutRow{}, fmt.Errorf(
+				"PromotionRollout %q: %w: already finished", name, database.ErrConflict,
+			)
+		}
+		if rollout.AbortRequestedAt == nil {
+			now := s.tick()
+			rollout.AbortRequestedAt = &now
+			rollout.AbortRequestedBy = requestedBy
+		}
+		if phase == kargoapi.PromotionRolloutPhasePending {
+			rollout.StatusPhase = string(kargoapi.PromotionRolloutPhaseAborted)
+			rollout.StatusReason = promotionrolloutstore.ReasonAborted
+			rollout.StatusFinishedAt = rollout.AbortRequestedAt
+		}
+		rollout.UpdatedAt = s.tick()
+		s.project(project)[name] = rollout
+		return rollout.PromotionRolloutRow, nil
+	}
+	return database.PromotionRolloutRow{}, fmt.Errorf("PromotionRollout %s #%d: %w", stage, number, database.ErrNotFound)
 }
 
 // recordAuthorizations returns an authorize function that records every

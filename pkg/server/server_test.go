@@ -51,12 +51,14 @@ func TestNewServer(t *testing.T) {
 		),
 		testSender,
 		nil,
+		nil,
 	).(*server)
 
 	require.True(t, ok)
 	require.NotNil(t, s)
 	require.Same(t, testClient, s.client)
 	require.Nil(t, s.db)
+	require.Nil(t, s.events)
 	require.NotNil(t, testClient, s.rolesDB)
 	require.Same(t, testSender, s.sender)
 	require.Equal(t, testServerConfig, s.cfg)
@@ -103,22 +105,15 @@ func TestNewServer_rolloutCreator(t *testing.T) {
 	}{
 		{
 			name: "without a database",
-			cfg:  config.ServerConfig{PromotionRolloutsEnabled: true},
 		},
 		{
-			name: "a server that does not create rollouts",
-			db:   database.New(nil),
-		},
-		{
-			name:  "a server that creates rollouts",
-			cfg:   config.ServerConfig{PromotionRolloutsEnabled: true},
+			name:  "with a database",
 			db:    database.New(nil),
 			wired: true,
 		},
 		{
 			name: "a server that checks before it creates rollouts",
 			cfg: config.ServerConfig{
-				PromotionRolloutsEnabled: true,
 				PromotionRolloutCheck: func(context.Context, *kargoapi.Stage) error {
 					return errHeldBack
 				},
@@ -129,9 +124,15 @@ func TestNewServer_rolloutCreator(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			s, ok := NewServer(testCase.cfg, testClient, nil, nil, testCase.db).(*server)
+			s, ok := NewServer(
+				testCase.cfg,
+				testClient,
+				nil,
+				nil,
+				testCase.db,
+				nil,
+			).(*server)
 			require.True(t, ok)
-			require.Equal(t, testCase.db != nil, s.listTargetsFn != nil)
 			require.Equal(t, testCase.wired, s.rolloutCreator != nil)
 			if testCase.cfg.PromotionRolloutCheck != nil {
 				// The Creator asks the configured check before it reads or

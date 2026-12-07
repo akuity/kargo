@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -18,10 +19,31 @@ var (
 		IP:   net.ParseIP("fe80::"),
 		Mask: net.CIDRMask(10, 128),
 	}
-	// awsMetadataV6 is the AWS EC2 instance metadata service's IPv6 address.
-	// Unlike the IPv4 metadata endpoint, it lives in the unique-local (not
-	// link-local) range, so it must be denied explicitly.
-	awsMetadataV6 = net.ParseIP("fd00:ec2::254")
+	// metadataAddresses are cloud instance metadata and credential endpoints
+	// that lie outside the link-local ranges. Each sits in a range that is
+	// otherwise reachable (shared, unique-local, special-purpose, or public),
+	// so each must be denied individually.
+	metadataAddresses = []net.IP{
+		// Alibaba Cloud ECS instance metadata, including RAM role credentials
+		net.ParseIP("100.100.100.200"),
+		// Azure WireServer, which serves VM provisioning data and bootstraps
+		// VM credentials
+		net.ParseIP("168.63.129.16"),
+		// Oracle Cloud Infrastructure Classic instance metadata
+		net.ParseIP("192.0.0.192"),
+		// AWS EC2 instance metadata over IPv6
+		net.ParseIP("fd00:ec2::254"),
+		// AWS EKS Pod Identity Agent over IPv6
+		net.ParseIP("fd00:ec2::23"),
+		// Google Cloud instance metadata over IPv6
+		net.ParseIP("fd20:ce::254"),
+		// Oracle Cloud Infrastructure instance metadata over IPv6
+		net.ParseIP("fd00:c1::a9fe:a9fe"),
+		// Akamai (Linode) instance metadata over IPv6
+		net.ParseIP("fd00:a9fe:a9fe::1"),
+		// Scaleway instance metadata over IPv6
+		net.ParseIP("fd00:42::42"),
+	}
 )
 
 // isLinkLocal returns true if the given IP is in the IPv4 link-local range
@@ -31,14 +53,14 @@ func isLinkLocal(ip net.IP) bool {
 }
 
 // isBlockedMetadataAddress returns true if the given IP is a link-local
-// address or the AWS EC2 IPv6 instance metadata address. Other private and
-// internal addresses are permitted by design.
+// address or a cloud instance metadata address outside the link-local ranges.
+// Other private and internal addresses are permitted by design.
 func isBlockedMetadataAddress(ip net.IP) bool {
-	return isLinkLocal(ip) || ip.Equal(awsMetadataV6)
+	return isLinkLocal(ip) || slices.ContainsFunc(metadataAddresses, ip.Equal)
 }
 
 // safeDialContext returns a DialContext function that blocks connections to
-// link-local IP addresses and the AWS EC2 IPv6 instance metadata address.
+// link-local IP addresses and cloud instance metadata addresses.
 //
 // If dialer is nil, a new dialer is used. Any supplied dialer is never
 // modified.
@@ -111,12 +133,12 @@ func safeDialContext(dialer *net.Dialer) func(
 }
 
 // HardenTransport configures the given transport to block connections to
-// link-local IP addresses (169.254.0.0/16 and fe80::/10) and the AWS EC2 IPv6
-// instance metadata address (fd00:ec2::254). This prevents SSRF attacks
-// targeting cloud instance metadata endpoints. It modifies the transport in
-// place. All four of the transport's dial functions are replaced or cleared.
-// All other properties of the transport are left alone, including proxy and TLS
-// configuration.
+// link-local IP addresses (169.254.0.0/16 and fe80::/10) and to the cloud
+// instance metadata addresses that lie outside those ranges. This prevents
+// SSRF attacks targeting cloud instance metadata endpoints. It modifies the
+// transport in place. All four of the transport's dial functions are replaced
+// or cleared. All other properties of the transport are left alone, including
+// proxy and TLS configuration.
 //
 // If dialer is nil, a new dialer with 30 second connect and keep-alive timeouts
 // is used. Any supplied dialer is never modified.

@@ -3,8 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FreightTimelineControllerContextType } from '@ui/features/project/pipelines/context/freight-timeline-controller-context';
 
 const PAGE_SIZE = 20;
-const MIN_CARD_WIDTH = 140;
-const CARD_GAP = 4;
+export const MIN_CARD_WIDTH = 150;
+export const CARD_GAP = 4;
+// Width of the scroll arrows on either side of the strip.
+export const ARROW_BUTTON_WIDTH = 28;
 
 type PreferredFilter = FreightTimelineControllerContextType['preferredFilter'];
 
@@ -25,11 +27,13 @@ export type FreightCarousel = {
  * Drives the freight strip's horizontal pagination: computes per-card width
  * from the viewport, tracks scroll offset, and lazily reveals more items as
  * the user pages right. Resets visible count and offset whenever the filter
- * inputs that affect the displayed set change.
+ * inputs that affect the displayed set change, or promoting starts or ends.
  */
 export const useFreightCarousel = (
   itemCount: number,
-  preferredFilter: PreferredFilter
+  preferredFilter: PreferredFilter,
+  // promoting changes which freight is listed, as a filter does
+  isPromotionMode: boolean
 ): FreightCarousel => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -77,7 +81,9 @@ export const useFreightCarousel = (
     preferredFilter.sources,
     preferredFilter.timerange,
     preferredFilter.warehouses,
-    preferredFilter.hideUnusedFreights
+    preferredFilter.hideUnusedFreights,
+    preferredFilter.freightTimelineWarehouse,
+    isPromotionMode
   ]);
 
   const loadMore = useCallback(() => {

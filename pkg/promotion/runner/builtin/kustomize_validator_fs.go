@@ -79,7 +79,8 @@ func newKustomizeValidatorFS(fileSystem filesys.FileSystem, root *os.Root) (*kus
 const helmInflationGeneratorKind = "HelmChartInflationGenerator"
 
 // helmInflationGeneratorConfig is the subset of a HelmChartInflationGenerator
-// configuration that names directories or files.
+// configuration that names directories or files, or that is passed to helm as
+// a bare argument.
 type helmInflationGeneratorConfig struct {
 	Kind string `json:"kind"`
 	kustypes.HelmGlobals
@@ -137,7 +138,49 @@ func (r *kustomizeValidatorFS) ReadFile(path string) ([]byte, error) {
 			return nil, r.record(err)
 		}
 	}
+	if err = r.validateGenerators(path, k.Generators); err != nil {
+		return nil, r.record(err)
+	}
 	return content, nil
+}
+
+// validateGenerators validates each entry of the generators field of the
+// kustomization file at path. Kustomize takes a generator configuration either
+// from an inline entry or from the file or directory an entry names, and
+// resolves a Helm chart home in it against the kustomization's directory, not
+// the directory of the file it came from. A directory or remote entry is built
+// as a kustomization of its own, whose patches can change a configuration after
+// it has been read, so such entries are refused. Inline entries and local files
+// are validated as Helm chart inflation settings of the kustomization at path.
+func (r *kustomizeValidatorFS) validateGenerators(path string, entries []string) error {
+	for _, entry := range entries {
+		// Kustomize treats an entry that parses as YAML resources as inline.
+		var inline map[string]any
+		if err := yaml.Unmarshal([]byte(entry), &inline); err == nil && inline != nil {
+			if err = r.validateHelmInflationGenerators(path, []byte(entry)); err != nil {
+				return err
+			}
+			continue
+		}
+		entryPath := entry
+		if !filepath.IsAbs(entryPath) {
+			entryPath = filepath.Join(filepath.Dir(path), entry)
+		}
+		if !r.Exists(entryPath) || r.IsDir(entryPath) {
+			return fmt.Errorf(
+				"error validating %s: generators entry %q must be inline or name a local file",
+				path, entry,
+			)
+		}
+		content, err := r.FileSystem.ReadFile(entryPath)
+		if err != nil {
+			return fmt.Errorf("error validating %s: error reading %q: %w", path, entry, err)
+		}
+		if err = r.validateHelmInflationGenerators(path, content); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // record records err as the first validation error, if none has been
@@ -177,6 +220,9 @@ func (r *kustomizeValidatorFS) validateHelmInflationGenerators(path string, cont
 // working directory: a chart home or config home that is absolute or resolves
 // outside, a symlink beneath either that leads outside, or a chart name or
 // version with a path separator, which Kustomize joins onto the chart home.
+// It also returns an error for a chart name or release name starting with '-',
+// which helm would parse as a flag. Kustomize rejects these itself from
+// sigs.k8s.io/kustomize/api v0.21.2, but Kargo pins an earlier version.
 func (r *kustomizeValidatorFS) validateHelmInflation(
 	path string,
 	globals *kustypes.HelmGlobals,
@@ -199,6 +245,23 @@ func (r *kustomizeValidatorFS) validateHelmInflation(
 		}
 	}
 	for _, chart := range charts {
+		// Kustomize runs helm via exec, not a shell, passing the chart name and
+		// release name each as a single bare argument. Helm's flag parser
+		// treats an argument as a flag only if it starts with '-', so a value
+		// starting with '-' (e.g. --post-renderer=sh) can make helm run
+		// arbitrary commands. A value with '-' anywhere else (e.g.
+		// "foo --post-renderer=sh") stays a single positional argument and
+		// cannot inject a flag. Leading whitespace is trimmed before the check
+		// so that its safety does not depend on how helm treats such values.
+		if strings.HasPrefix(strings.TrimSpace(chart.Name), "-") {
+			return fmt.Errorf("error validating %s: chart name %q must not start with '-'", path, chart.Name)
+		}
+		if strings.HasPrefix(strings.TrimSpace(chart.ReleaseName), "-") {
+			return fmt.Errorf(
+				"error validating %s: release name %q must not start with '-'",
+				path, chart.ReleaseName,
+			)
+		}
 		if !isPlainName(chart.Name) {
 			return fmt.Errorf("error validating %s: chart name %q must be a plain name", path, chart.Name)
 		}

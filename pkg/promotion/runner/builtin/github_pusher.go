@@ -172,12 +172,22 @@ func (g *githubPusher) run(
 	// This is kind of hacky, but we needed to load the working tree to get the
 	// URL of the repository. With that in hand, we can look for applicable
 	// credentials and, if found, reload the work tree with the credentials.
-	path, err := promotion.ExternalPath(stepCtx, cfg.Path)
-	if err != nil {
+	//
+	// cfg.Path is checked as every other Git step checks its path, so a path
+	// leading outside the working directory is reported the same way, even
+	// though the working tree is loaded at its root rather than at cfg.Path.
+	if _, err := promotion.ExternalPath(stepCtx, cfg.Path); err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
+	workTreeRoot, err := checkWorkTreeGitDirs(stepCtx, cfg.Path)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
+			&promotion.TerminalError{Err: err}
+	}
+	// At the root, Git always finds the working tree's own repository first,
+	// whatever integrating remote changes checks out beneath it.
 	loadOpts := &git.LoadWorkTreeOptions{}
-	workTree, err := git.LoadWorkTree(ctx, path, loadOpts)
+	workTree, err := git.LoadWorkTree(ctx, workTreeRoot, loadOpts)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("error loading working tree from %s: %w", cfg.Path, err)
@@ -213,7 +223,7 @@ func (g *githubPusher) run(
 				"credentials for %s are missing a password/token", workTree.URL(),
 			)}
 	}
-	if workTree, err = git.LoadWorkTree(ctx, path, loadOpts); err != nil {
+	if workTree, err = git.LoadWorkTree(ctx, workTreeRoot, loadOpts); err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("error loading working tree from %s: %w", cfg.Path, err)
 	}
@@ -324,20 +334,7 @@ func (g *githubPusher) run(
 			return g.push(ctx, workTree, pushClient, pushCfg)
 		},
 	); err != nil {
-		if git.IsMergeConflict(err) {
-			// A merge conflict requires manual resolution and no amount of retries
-			// will fix that.
-			return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
-				&promotion.TerminalError{Err: err}
-		}
-		if errors.Is(err, git.ErrRebaseUnsafe) {
-			// The integration policy prohibits merge fallback and rebase is unsafe.
-			// No amount of retries will fix this.
-			return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
-				&promotion.TerminalError{Err: err}
-		}
-		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
-			fmt.Errorf("error pushing commits to remote: %w", err)
+		return pushFailureResult(err)
 	}
 
 	// Sync the local branch with the remote after API replay, since the
@@ -536,6 +533,16 @@ func (g *githubPusher) push(
 				mergeBase, sourceHead, len(commits), g.cfg.MaxRevisions,
 			),
 		}
+	}
+
+	// Replay reads each commit's signature from the local repository. A shallow
+	// clone may lack some of them, so fetch any that are missing.
+	commitIDs := make([]string, len(commits))
+	for i, commit := range commits {
+		commitIDs[i] = commit.GetSHA()
+	}
+	if err = workTree.FetchCommits(ctx, commitIDs); err != nil {
+		return fmt.Errorf("error fetching commits to replay: %w", err)
 	}
 
 	// Replay commits via GitHub API. The merge base is used as the initial

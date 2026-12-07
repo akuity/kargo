@@ -591,9 +591,14 @@ func TestGitHubPush_Integration(t *testing.T) {
 			t.Parallel()
 			// Use a short temp dir path to avoid exceeding the Unix
 			// socket path length limit (~104 chars) for GPG's keyboxd.
-			workDir, err := os.MkdirTemp("/tmp", "ghp")
+			parentDir, err := os.MkdirTemp("/tmp", "ghp")
 			require.NoError(t, err)
-			defer os.RemoveAll(workDir)
+			defer os.RemoveAll(parentDir)
+			workDir := filepath.Join(parentDir, promotion.WorkDirName)
+			require.NoError(t, os.Mkdir(workDir, 0o700))
+			require.NoError(t, os.Mkdir(filepath.Join(parentDir, promotion.GitStorageDirName), 0o700))
+			storageDir, err := gitStorageDir(workDir)
+			require.NoError(t, err)
 			targetBranch := fmt.Sprintf("integration-test-%d", time.Now().UnixNano())
 
 			// Clone bare + add work tree (same as git-clone step).
@@ -615,7 +620,7 @@ func TestGitHubPush_Integration(t *testing.T) {
 				t.Context(),
 				repoURL,
 				clientOpts,
-				&git.BareCloneOptions{BaseDir: workDir},
+				&git.BareCloneOptions{BaseDir: storageDir},
 			)
 			require.NoError(t, err)
 			defer bareRepo.Close(t.Context())
@@ -812,7 +817,7 @@ func ensureMainBranch(
 	// If main already exists, nothing to do.
 	if repo, err := git.Clone(
 		t.Context(), repoURL, clientOpts,
-		&git.CloneOptions{Branch: "main", SingleBranch: true},
+		&git.CloneOptions{Refs: []string{"refs/heads/main"}, Checkout: "refs/heads/main"},
 	); err == nil {
 		repo.Close(t.Context())
 		return
@@ -857,7 +862,10 @@ func setupLocalBehindTarget(
 			},
 			User: &git.User{Name: "Remote Author", Email: "remote@author.com"},
 		},
-		&git.CloneOptions{Branch: targetBranch, SingleBranch: true},
+		&git.CloneOptions{
+			Refs:     []string{"refs/heads/" + targetBranch},
+			Checkout: "refs/heads/" + targetBranch,
+		},
 	)
 	require.NoError(t, err)
 	defer repo.Close(t.Context())
@@ -890,7 +898,7 @@ func setupLocalAheadOfTarget(
 			},
 			User: &git.User{Name: "Test", Email: "test@test.com"},
 		},
-		&git.CloneOptions{Branch: "main", SingleBranch: true},
+		&git.CloneOptions{Refs: []string{"refs/heads/main"}, Checkout: "refs/heads/main"},
 	)
 	require.NoError(t, err)
 	defer repo.Close(t.Context())
@@ -922,7 +930,10 @@ func setupLocalDivergedFromTarget(
 			},
 			User: &git.User{Name: "Remote Author", Email: "remote@author.com"},
 		},
-		&git.CloneOptions{Branch: targetBranch, SingleBranch: true},
+		&git.CloneOptions{
+			Refs:     []string{"refs/heads/" + targetBranch},
+			Checkout: "refs/heads/" + targetBranch,
+		},
 	)
 	require.NoError(t, err)
 	defer repo.Close(t.Context())

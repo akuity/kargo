@@ -71,6 +71,11 @@ type reconciler struct {
 	// which is usual for a shard installed without one; a Promotion that
 	// names a Target then fails, saying so.
 	targets promotion.TargetGetter
+	// rollouts reads the FreightCollection a PromotionRollout recorded when
+	// it started, through the API server, for the rollout's children. It is
+	// nil when targets is: a rollout's child names a Target, so it fails for
+	// want of one before its collection matters.
+	rollouts api.RolloutFreightGetter
 
 	cfg ReconcilerConfig
 
@@ -112,6 +117,7 @@ func SetupReconcilerWithManager(
 	promoEngine promotion.Engine,
 	cfg ReconcilerConfig,
 	targets promotion.TargetGetter,
+	rollouts api.RolloutFreightGetter,
 	sender event.Sender,
 ) error {
 	// Index running Promotions by Argo CD Applications
@@ -163,6 +169,7 @@ func SetupReconcilerWithManager(
 		promoEngine,
 		cfg,
 		targets,
+		rollouts,
 	)
 
 	c, err := ctrl.NewControllerManagedBy(kargoMgr).
@@ -198,7 +205,6 @@ func SetupReconcilerWithManager(
 			kargoMgr.GetCache(),
 			&kargoapi.Stage{},
 			&PromotionAcknowledgedByStageHandler[*kargoapi.Stage]{
-				kargoClient: kargoMgr.GetClient(),
 				shardPredicate: controller.ResponsibleFor[kargoapi.Stage]{
 					IsDefaultController: cfg.IsDefaultController,
 					ShardName:           cfg.ShardName,
@@ -218,6 +224,10 @@ func SetupReconcilerWithManager(
 				&argocd.Application{},
 				&UpdatedArgoCDAppHandler[*argocd.Application]{
 					kargoClient: kargoMgr.GetClient(),
+					shardPredicate: controller.ResponsibleFor[kargoapi.Promotion]{
+						IsDefaultController: cfg.IsDefaultController,
+						ShardName:           cfg.ShardName,
+					},
 				},
 				predicate.Or(
 					ArgoCDAppOperationCompleted[*argocd.Application]{
@@ -258,6 +268,7 @@ func newReconciler(
 	promoEngine promotion.Engine,
 	cfg ReconcilerConfig,
 	targets promotion.TargetGetter,
+	rollouts api.RolloutFreightGetter,
 ) *reconciler {
 	r := &reconciler{
 		kargoClient:  kargoClient,
@@ -267,6 +278,7 @@ func newReconciler(
 		promoMetrics: metrics.NewPromotionMetrics(kargoClient),
 		cfg:          cfg,
 		targets:      targets,
+		rollouts:     rollouts,
 		shardPredicate: controller.ResponsibleFor[kargoapi.Promotion]{
 			IsDefaultController: cfg.IsDefaultController,
 			ShardName:           cfg.ShardName,
@@ -425,12 +437,9 @@ func (r *reconciler) Reconcile(
 
 	// Confirm that the Stage is awaiting this Promotion.
 	// This effectively prevents the Promotion from running until the Stage
-	// decides it is the next Promotion to run. A Promotion to one of the
-	// Stage's Targets is admitted by the Stage's current PromotionRequest
-	// instead, so all of one request's children -- at most one per Target --
-	// run in parallel while consecutive requests remain serialized. A
-	// PromotionRollout's child is admitted outright: rollouts are serialized
-	// by the database and the reconciler that progresses them.
+	// decides it is the next Promotion to run. A PromotionRollout's child is
+	// admitted outright: rollouts are serialized by the database and the
+	// reconciler that progresses them.
 	if !api.StageAwaitsPromotion(stage, promo) {
 		// The watch on the Stage will requeue the Promotion if the Stage
 		// acknowledges it.
@@ -626,13 +635,21 @@ func (r *reconciler) promote(
 	// ResolveFreight returns error if freight doesn't exist or not requested by the stage.
 	targetFreightRef, freightCollection, freightErr := api.ResolveFreightRefs(
 		ctx,
-		r.kargoClient,
+		r.rollouts,
 		promo,
 		stage,
 		targetFreight)
 
 	if freightErr != nil {
-		return nil, nil, freightErr
+		// A rollout's child reads the collection its rollout recorded through
+		// the API server. As for a Target below, only a failure to reach it
+		// leaves the Promotion Running to back off; anything else ends it.
+		if !apiserver.IsRetryable(freightErr) {
+			return nil, nil, freightErr
+		}
+		running := promo.Status.DeepCopy()
+		running.Phase = kargoapi.PromotionPhaseRunning
+		return running, nil, freightErr
 	}
 
 	// Make a deep copy of the Promotion to pass to the promotion steps execution
@@ -673,6 +690,9 @@ func (r *reconciler) promote(
 		promotion.WithUIBaseURL(r.cfg.APIServerBaseURL),
 		promotion.WithWorkDir(promotionWorkDir(workingPromo.UID)),
 	)
+	if err := os.MkdirAll(promotionGitDir(workingPromo.UID), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("error creating promotion directory: %w", err)
+	}
 	if err := os.Mkdir(promoCtx.WorkDir, 0o700); err == nil {
 		// If we're working with a fresh directory, we should start the promotion
 		// process again from the beginning, but we DON'T clear shared state. This
@@ -706,7 +726,8 @@ func (r *reconciler) promote(
 	logger.Debug("promotion", "phase", workingPromo.Status.Phase)
 
 	if workingPromo.Status.Phase == kargoapi.PromotionPhaseSucceeded {
-		// If the stage runs a PromotionRequest, do not trigger reverification for each promotion
+		// A target-aware Stage's Promotions are a rollout's children; do not
+		// trigger reverification for each of them.
 		if !stage.IsTargetAware() {
 			// Trigger re-verification of the Stage if the promotion succeeded and
 			// this is a re-promotion of the same Freight.
@@ -902,20 +923,34 @@ func extractDeletedObject(obj any) (client.Object, error) {
 	return o, nil
 }
 
-// promotionWorkDir returns the path to the temporary working directory for a
-// Promotion, based on its UID.
-func promotionWorkDir(promoUID types.UID) string {
+// promotionDir returns the path to the temporary directory that holds all of a
+// Promotion's on-disk state, based on its UID. It contains the working
+// directory that promotion steps operate in and a sibling directory for
+// storage that is managed by Kargo itself.
+func promotionDir(promoUID types.UID) string {
 	return filepath.Join(os.TempDir(), "promotion-"+string(promoUID))
 }
 
-// cleanupWorkDir removes the temporary working directory for a Promotion.
-// This is safe to call even if the directory does not exist.
+// promotionGitDir returns the path to the directory, beside a Promotion's
+// working directory, in which Kargo stores Git repositories.
+func promotionGitDir(promoUID types.UID) string {
+	return filepath.Join(promotionDir(promoUID), promotion.GitStorageDirName)
+}
+
+// promotionWorkDir returns the path to the temporary working directory for a
+// Promotion, based on its UID.
+func promotionWorkDir(promoUID types.UID) string {
+	return filepath.Join(promotionDir(promoUID), promotion.WorkDirName)
+}
+
+// cleanupWorkDir removes the temporary directory for a Promotion, including its
+// working directory. This is safe to call even if the directory does not exist.
 func (r *reconciler) cleanupWorkDir(ctx context.Context, promoUID types.UID) {
-	workDir := promotionWorkDir(promoUID)
+	dir := promotionDir(promoUID)
 	logger := logging.LoggerFromContext(ctx)
-	logger.Debug("removing promotion working directory", "path", workDir)
-	if err := os.RemoveAll(workDir); err != nil {
-		logger.Error(err, "could not remove working directory", "path", workDir)
+	logger.Debug("removing promotion directory", "path", dir)
+	if err := os.RemoveAll(dir); err != nil {
+		logger.Error(err, "could not remove promotion directory", "path", dir)
 	}
 }
 

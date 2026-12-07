@@ -3,13 +3,14 @@ export const warehouseSizer = {
 };
 
 export const repoSubscriptionSizer = {
-  size: () => ({ width: 250, height: 100 })
+  size: () => ({ width: 250, height: 60 })
 };
 
 export const stageSizer = {
   size: () => ({ width: 300, height: 215 })
 };
 
+// a Stage's size: a stack can show one of its Stages in its place
 export const stackSizer = {
-  size: () => ({ width: 250, height: 100 })
+  size: () => stageSizer.size()
 };
