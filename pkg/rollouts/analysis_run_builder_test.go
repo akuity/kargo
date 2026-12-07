@@ -1,6 +1,7 @@
 package rollouts
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 
 	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient/testutil"
 )
 
 func TestAnalysisRunBuilder_Build(t *testing.T) {
@@ -296,6 +298,12 @@ func TestAnalysisRunBuilder_Build(t *testing.T) {
 		},
 	}
 
+	noFreightClient := &testutil.MockFreightClient{
+		GetFreightFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
+			return nil, nil
+		},
+	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := fake.NewClientBuilder().
@@ -303,7 +311,7 @@ func TestAnalysisRunBuilder_Build(t *testing.T) {
 				WithObjects(tt.objects...).
 				Build()
 
-			builder := NewAnalysisRunBuilder(c, tt.cfg)
+			builder := NewAnalysisRunBuilder(c, noFreightClient, tt.cfg)
 			ar, err := builder.Build(t.Context(), tt.namespace, tt.verification, tt.options...)
 			tt.assertions(t, ar, err)
 		})

@@ -41,39 +41,6 @@ func GetStage(
 	return &stage, nil
 }
 
-// ListStagesOptions defines the options for listing Stages.
-type ListStagesOptions struct {
-	// Warehouses is an optional list of Warehouse names to filter the Stages by.
-	Warehouses []string
-}
-
-// ListStagesByWarehouses lists Stages in the given Project, optionally
-// filtered by the provided options.
-func ListStagesByWarehouses(
-	ctx context.Context,
-	c client.Client,
-	project string,
-	opts *ListStagesOptions,
-) ([]kargoapi.Stage, error) {
-	if opts == nil {
-		opts = &ListStagesOptions{}
-	}
-	var list kargoapi.StageList
-	if err := c.List(ctx, &list, client.InNamespace(project)); err != nil {
-		return nil, err
-	}
-	if len(opts.Warehouses) == 0 {
-		return list.Items, nil
-	}
-	var stages []kargoapi.Stage
-	for _, stage := range list.Items {
-		if StageMatchesAnyWarehouse(&stage, opts.Warehouses) {
-			stages = append(stages, stage)
-		}
-	}
-	return stages, nil
-}
-
 // StageMatchesAnyWarehouse returns true if the Stage requests Freight that
 // originated from at least one of the specified warehouses, either directly
 // or through upstream stages.
@@ -129,6 +96,16 @@ func AuthorizedStages(value string) ([]types.NamespacedName, error) {
 	return stages, nil
 }
 
+// TODO: this function needs to be removed when switching controlplane comoponents to DB freightstore
+func ListFreightAvailableToStageWithClient(
+	ctx context.Context,
+	c client.Client,
+	s *kargoapi.Stage,
+) ([]kargoapi.Freight, error) {
+	store := freightstore.NewFreightStore(c, nil)
+	return ListFreightAvailableToStage(ctx, store, s)
+}
+
 // ListFreightAvailableToStage lists all Freight available to the Stage for any
 // reason. This includes:
 //
@@ -136,20 +113,7 @@ func AuthorizedStages(value string) ([]types.NamespacedName, error) {
 //  2. Any Freight that is verified in upstream Stages matching configured
 //     AvailabilityStrategy (with any applicable soak time elapsed)
 //  3. Any Freight that is approved for the Stage
-
-// This is a wrapper for existing direct usage of k8s api for freights.
-// TODO: remove that after switching to api client.
 func ListFreightAvailableToStage(
-	ctx context.Context,
-	c client.Client,
-	s *kargoapi.Stage,
-) ([]kargoapi.Freight, error) {
-	store := freightstore.NewFreightStore(c, nil)
-	return ListFreightAvailableToStageWithStore(ctx, store, s)
-}
-
-// TODO: make that ListFreightAvailableToStage after switching to api client.
-func ListFreightAvailableToStageWithStore(
 	ctx context.Context,
 	lister freightclient.FreightLister,
 	s *kargoapi.Stage,
@@ -157,7 +121,7 @@ func ListFreightAvailableToStageWithStore(
 	var availableFreight []kargoapi.Freight
 
 	for _, req := range s.Spec.RequestedFreight {
-		// Get applicable Freight from the Warehouse
+		// Get applicable Freight from the Warehouse of origin, by name.
 		var listOpts *freightclient.ListFreightFromOriginOptions
 		if !req.Sources.Direct {
 			listOpts = &freightclient.ListFreightFromOriginOptions{
@@ -173,7 +137,9 @@ func ListFreightAvailableToStageWithStore(
 				listOpts.CurrentlyIn = req.Sources.Stages[0]
 			}
 		}
-		freightFromWarehouse, err := lister.ListFreightFromOrigin(ctx, s.Namespace, req.Origin, listOpts)
+		freightFromWarehouse, err := lister.ListFreightFromOrigin(
+			ctx, s.Namespace, req.Origin, listOpts,
+		)
 		if err != nil {
 			return nil, err
 		}

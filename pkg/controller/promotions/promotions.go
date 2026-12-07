@@ -25,6 +25,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/client/apiserver"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/controller"
 	argocd "github.com/akuity/kargo/pkg/controller/argocd/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/controller/metrics"
@@ -65,6 +66,7 @@ type reconciler struct {
 	kargoClient    client.Client
 	promoEngine    promotion.Engine
 	apiReader      client.Reader
+	freightClient  freightclient.FreightClient
 	shardPredicate controller.ResponsibleFor[kargoapi.Promotion]
 	// targets resolves the Target a Promotion promotes to, through the API
 	// server. It is nil when the controller has no API server to read from,
@@ -119,6 +121,7 @@ func SetupReconcilerWithManager(
 	targets promotion.TargetGetter,
 	rollouts api.RolloutFreightGetter,
 	sender event.Sender,
+	freightClient freightclient.FreightClient,
 ) error {
 	// Index running Promotions by Argo CD Applications
 	if err := kargoMgr.GetFieldIndexer().IndexField(
@@ -128,6 +131,7 @@ func SetupReconcilerWithManager(
 		indexer.RunningPromotionsByArgoCDApplications(
 			ctx,
 			kargoMgr.GetClient(),
+			freightClient,
 			cfg.ShardName,
 			cfg.IsDefaultController,
 		),
@@ -170,6 +174,7 @@ func SetupReconcilerWithManager(
 		cfg,
 		targets,
 		rollouts,
+		freightClient,
 	)
 
 	c, err := ctrl.NewControllerManagedBy(kargoMgr).
@@ -228,6 +233,7 @@ func SetupReconcilerWithManager(
 						IsDefaultController: cfg.IsDefaultController,
 						ShardName:           cfg.ShardName,
 					},
+					freightClient: freightClient,
 				},
 				predicate.Or(
 					ArgoCDAppOperationCompleted[*argocd.Application]{
@@ -269,16 +275,18 @@ func newReconciler(
 	cfg ReconcilerConfig,
 	targets promotion.TargetGetter,
 	rollouts api.RolloutFreightGetter,
+	freightClient freightclient.FreightClient,
 ) *reconciler {
 	r := &reconciler{
-		kargoClient:  kargoClient,
-		apiReader:    apiReader,
-		promoEngine:  promoEngine,
-		sender:       sender,
-		promoMetrics: metrics.NewPromotionMetrics(kargoClient),
-		cfg:          cfg,
-		targets:      targets,
-		rollouts:     rollouts,
+		kargoClient:   kargoClient,
+		apiReader:     apiReader,
+		freightClient: freightClient,
+		promoEngine:   promoEngine,
+		sender:        sender,
+		promoMetrics:  metrics.NewPromotionMetrics(kargoClient),
+		cfg:           cfg,
+		targets:       targets,
+		rollouts:      rollouts,
 		shardPredicate: controller.ResponsibleFor[kargoapi.Promotion]{
 			IsDefaultController: cfg.IsDefaultController,
 			ShardName:           cfg.ShardName,
@@ -367,10 +375,8 @@ func (r *reconciler) Reconcile(
 	}
 
 	// Find the Freight
-	freight, err := api.GetFreight(ctx, r.kargoClient, types.NamespacedName{
-		Namespace: promo.Namespace,
-		Name:      promo.Spec.Freight,
-	})
+	freight, err := r.freightClient.GetFreight(ctx, promo.Namespace, promo.Spec.Freight)
+
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf(
 			"error finding Freight %q in namespace %q: %w",

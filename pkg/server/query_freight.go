@@ -220,7 +220,7 @@ func (s *server) queryFreight(c *gin.Context) {
 			_ = c.Error(err)
 			return
 		}
-		freight, err = api.ListFreightAvailableToStageWithStore(ctx, s.storageClient, stage)
+		freight, err = api.ListFreightAvailableToStage(ctx, s.storageClient, stage)
 		if err != nil {
 			_ = c.Error(fmt.Errorf("get available freight for stage: %w", err))
 			return

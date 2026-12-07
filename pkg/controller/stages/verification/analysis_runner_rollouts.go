@@ -16,6 +16,7 @@ import (
 
 	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/credentials"
 	"github.com/akuity/kargo/pkg/kubernetes"
 	"github.com/akuity/kargo/pkg/rollouts"
@@ -25,6 +26,7 @@ type analysisRunnerRollouts struct {
 	rolloutsControllerInstanceID string
 	backoffCfg                   wait.Backoff
 	client                       client.Client
+	freightClient                freightclient.FreightClient
 	credentialsDB                credentials.Database
 	// If rollouts integration is disabled, this runner is invalid and would return error in Validate()
 	// We still create an instance in order to encapsulate the error in the runner.
@@ -53,6 +55,7 @@ func NewAnalysisRunnerRollouts(
 	rolloutsControllerInstanceID string,
 	backoffCfg wait.Backoff,
 	cl client.Client,
+	freightClient freightclient.FreightClient,
 	credentialsDB credentials.Database,
 	rolloutsIntegrationEnabled bool,
 ) AnalysisRunner {
@@ -60,6 +63,7 @@ func NewAnalysisRunnerRollouts(
 		rolloutsControllerInstanceID: rolloutsControllerInstanceID,
 		backoffCfg:                   backoffCfg,
 		client:                       cl,
+		freightClient:                freightClient,
 		credentialsDB:                credentialsDB,
 		rolloutsIntegrationEnabled:   rolloutsIntegrationEnabled,
 	}
@@ -186,9 +190,12 @@ func (runner *analysisRunnerRollouts) CreateAnalysisRun(
 	freightCollection kargoapi.FreightCollection,
 	lastPromoName string,
 ) (*AnalysisRun, string, error) {
-	builder := rollouts.NewAnalysisRunBuilder(runner.client, rollouts.Config{
-		ControllerInstanceID: runner.rolloutsControllerInstanceID,
-	})
+	builder := rollouts.NewAnalysisRunBuilder(
+		runner.client,
+		runner.freightClient,
+		rollouts.Config{
+			ControllerInstanceID: runner.rolloutsControllerInstanceID,
+		})
 	ar, err := builder.BuildForStage(
 		ctx,
 		runner.credentialsDB,
