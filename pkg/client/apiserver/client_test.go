@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/http/tlstest"
 	"github.com/akuity/kargo/pkg/promotion"
 )
 
@@ -351,7 +353,7 @@ func TestNewClient(t *testing.T) {
 	badCA := validConfig("https://kargo-api")
 	badCA.CACertPath = notPEM
 	_, err = NewClient(t.Context(), badCA, cp.config())
-	require.ErrorContains(t, err, "no certificates found")
+	require.ErrorContains(t, err, "invalid CA cert data")
 	impatient := validConfig("http://kargo-api")
 	impatient.Timeout = -time.Second
 	_, err = NewClient(t.Context(), impatient, cp.config())
@@ -382,6 +384,7 @@ func TestClientConfigFromEnv(t *testing.T) {
 	require.Equal(t, "https://kargo-api.kargo.svc", cfg.Address)
 	require.Equal(t, 5*time.Second, cfg.Timeout)
 	require.Equal(t, time.Hour, cfg.TokenLifetime)
+	require.Equal(t, 30*time.Second, cfg.CACertReloadInterval)
 }
 
 // fakeMinter issues the tokens it is given in turn, each valid for lifetime
@@ -490,6 +493,45 @@ func TestNewAPIClient(t *testing.T) {
 	// The configuration is validated as NewClient validates it.
 	_, err = NewAPIClient(t.Context(), ClientConfig{}, cp.config())
 	require.ErrorContains(t, err, "invalid API server address")
+}
+
+func TestNewAPIClientCACertReload(t *testing.T) {
+	t.Parallel()
+	var last lastRequest
+	plain := newServer(t, serverFixtures{targets: map[string][]kargoapi.Target{
+		"demo": {{ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "us-east"}}},
+	}}, &last)
+	srv, certPEM := tlstest.NewRotatingTLSServer(t, plain.Config.Handler)
+	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
+
+	cfg := validConfig(srv.URL)
+	cfg.CACertPath = caCertPath
+	api, err := NewAPIClient(t.Context(), cfg, newControlPlane(t, http.StatusOK).config())
+	require.NoError(t, err)
+	client := NewClientFromAPIClient(api)
+
+	target, err := client.GetTarget(t.Context(), "demo", "us-east")
+	require.NoError(t, err)
+	require.NotNil(t, target)
+
+	// The server's certificate changes and the client's CA no longer matches.
+	newCertPEM := srv.Rotate(t)
+	_, err = client.GetTarget(t.Context(), "demo", "us-east")
+	var unknownAuthority x509.UnknownAuthorityError
+	require.ErrorAs(t, err, &unknownAuthority)
+
+	// The CA file is replaced and the same client trusts the new certificate.
+	tlstest.ReplaceFile(t, caCertPath, newCertPEM)
+	target, err = client.GetTarget(t.Context(), "demo", "us-east")
+	require.NoError(t, err)
+	require.NotNil(t, target)
+
+	// A bad CA file does not break a client that has a good pool.
+	tlstest.ReplaceFile(t, caCertPath, []byte("invalid"))
+	target, err = client.GetTarget(t.Context(), "demo", "us-east")
+	require.NoError(t, err)
+	require.NotNil(t, target)
 }
 
 func TestNewClientFromAPIClient(t *testing.T) {
