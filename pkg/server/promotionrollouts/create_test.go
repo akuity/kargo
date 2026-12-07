@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	freightclienttestutil "github.com/akuity/kargo/pkg/client/dataplane/freightclient/testutil"
 	"github.com/akuity/kargo/pkg/database"
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/server/auth/can"
@@ -85,7 +86,7 @@ func TestCreate(t *testing.T) {
 		MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "region", Operator: "Bogus"}},
 	}}
 
-	objects := []client.Object{targetAware, classic, unrelated, broken, freight}
+	objects := []client.Object{targetAware, classic, unrelated, broken}
 	usEast := targetRow("us-east", map[string]string{"region": "us"})
 	usWest := targetRow("us-west", map[string]string{"region": "us"})
 	fleet := fakeTargets{rows: []database.TargetRow{
@@ -123,6 +124,10 @@ func TestCreate(t *testing.T) {
 	noneGovernedStore := &fakeStore{targets: euOnly.rows}
 	happyStore := &fakeStore{targets: fleet.rows}
 
+	// missingFreightLookups records the Freight looked up by the case where
+	// the Freight does not exist.
+	var missingFreightLookups []string
+
 	runTestCases(t, []testCase{
 		{
 			name:   "database is not configured",
@@ -140,6 +145,7 @@ func TestCreate(t *testing.T) {
 			authorize:      recordAuthorizations(&disabledAuthorizations),
 			createDisabled: true,
 			objects:        objects,
+			freight:        freight,
 			method:         http.MethodPost,
 			url:            stageURL("prod"),
 			body:           body("fake-freight"),
@@ -176,6 +182,7 @@ func TestCreate(t *testing.T) {
 			name:    "Stage not found",
 			store:   &fakeStore{},
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("missing"),
 			body:    body("fake-freight"),
@@ -188,6 +195,7 @@ func TestCreate(t *testing.T) {
 			store:     forbiddenStore,
 			authorize: forbidEverything,
 			objects:   objects,
+			freight:   freight,
 			method:    http.MethodPost,
 			url:       stageURL("prod"),
 			body:      body("fake-freight"),
@@ -206,6 +214,7 @@ func TestCreate(t *testing.T) {
 				return errors.New("the check must not be asked")
 			},
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -223,6 +232,7 @@ func TestCreate(t *testing.T) {
 				http.StatusForbidden,
 			)),
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -248,6 +258,7 @@ func TestCreate(t *testing.T) {
 				errors.New("not permitted at this time"),
 			)),
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -262,6 +273,7 @@ func TestCreate(t *testing.T) {
 			targets: fleet,
 			check:   refuse(errors.New("could not read the schedule")),
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -277,6 +289,7 @@ func TestCreate(t *testing.T) {
 			targets: fleet,
 			check:   refuse(nil),
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -290,6 +303,7 @@ func TestCreate(t *testing.T) {
 			targets:   fleet,
 			authorize: recordAuthorizations(&authorizations),
 			objects:   objects,
+			freight:   freight,
 			method:    http.MethodPost,
 			url:       stageURL("prod"),
 			body:      body("fake-freight"),
@@ -302,6 +316,7 @@ func TestCreate(t *testing.T) {
 			name:    "Stage does not select Targets",
 			store:   &fakeStore{},
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("classic"),
 			body:    body("fake-freight"),
@@ -314,17 +329,29 @@ func TestCreate(t *testing.T) {
 			name:    "Freight not found by name",
 			store:   &fakeStore{},
 			objects: objects,
-			method:  http.MethodPost,
-			url:     stageURL("prod"),
-			body:    body("missing"),
+			freightClient: &freightclienttestutil.MockFreightClient{
+				GetFreightFun: func(
+					_ context.Context,
+					project string,
+					name string,
+				) (*kargoapi.Freight, error) {
+					missingFreightLookups = append(missingFreightLookups, project+"/"+name)
+					return nil, nil
+				},
+			},
+			method: http.MethodPost,
+			url:    stageURL("prod"),
+			body:   body("missing"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusNotFound, w.Code)
+				require.Equal(t, []string{testProject + "/missing"}, missingFreightLookups)
 			},
 		},
 		{
 			name:    "Freight not available to the Stage",
 			store:   &fakeStore{},
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("unrelated"),
 			body:    body("fake-freight"),
@@ -338,6 +365,7 @@ func TestCreate(t *testing.T) {
 			store:   happyStore,
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -383,6 +411,7 @@ func TestCreate(t *testing.T) {
 			targets:  fleet,
 			identity: user.KubernetesUser{UserInfo: authnv1.UserInfo{Username: "alice"}},
 			objects:  objects,
+			freight:  freight,
 			method:   http.MethodPost,
 			url:      stageURL("prod"),
 			body:     body("fake-freight"),
@@ -402,6 +431,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: wideFleet.rows},
 			targets: wideFleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight", "us-west"),
@@ -424,6 +454,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: fleet.rows},
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body: bodyOf(createPromotionRolloutRequest{
@@ -452,6 +483,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: wideFleet.rows},
 			targets: wideFleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body: bodyOf(createPromotionRolloutRequest{
@@ -478,6 +510,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: fleet.rows},
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body: bodyOf(createPromotionRolloutRequest{
@@ -494,6 +527,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: fleet.rows},
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight", "us-east", "eu-west", "nowhere"),
@@ -506,6 +540,7 @@ func TestCreate(t *testing.T) {
 			name:    "a Stage governing no Targets is refused",
 			store:   noTargetsStore,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -524,6 +559,7 @@ func TestCreate(t *testing.T) {
 			store:   noneGovernedStore,
 			targets: euOnly,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -539,6 +575,7 @@ func TestCreate(t *testing.T) {
 			name:    "a Target named for a Stage governing none is a bad request",
 			store:   &fakeStore{},
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight", "us-east"),
@@ -552,6 +589,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: fleet.rows},
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("broken"),
 			body:    body("fake-freight"),
@@ -564,6 +602,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{},
 			targets: fakeTargets{err: errors.New("database is down")},
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -578,6 +617,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{targets: []database.TargetRow{usEast}},
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),
@@ -590,6 +630,7 @@ func TestCreate(t *testing.T) {
 			store:   &fakeStore{err: errors.New("database is down")},
 			targets: fleet,
 			objects: objects,
+			freight: freight,
 			method:  http.MethodPost,
 			url:     stageURL("prod"),
 			body:    body("fake-freight"),

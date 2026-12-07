@@ -22,7 +22,6 @@ import (
 	"github.com/akuity/kargo/pkg/server/rbac"
 )
 
-
 // restWatchTestCase represents a test case for a REST watch endpoint that uses
 // SSE.
 type restWatchTestCase struct {
