@@ -39,7 +39,13 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
           content:
-            mountPath: /etc/kargo/api-ca.crt
+            mountPath: /etc/kargo/api-ca
+            name: api-ca
+            readOnly: true
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/kargo/api-ca
             name: api-ca
             subPath: ca.crt
             readOnly: true
@@ -173,7 +179,7 @@ tests:
           value: https://kargo-api.NAMESPACE.svc
       - equal:
           path: data.API_SERVER_CA_CERT_PATH
-          value: /etc/kargo/api-ca.crt
+          value: /etc/kargo/api-ca/ca.crt
 
   - it: reaches the API server over plain HTTP when it serves none
     set:

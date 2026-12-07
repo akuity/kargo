@@ -20,7 +20,7 @@ data:
   API_SERVER_ADDRESS: {{ quote . }}
   {{- end }}
   {{- if (include "kargo.controller.mountsAPIServerCA" .) }}
-  API_SERVER_CA_CERT_PATH: /etc/kargo/api-ca.crt
+  API_SERVER_CA_CERT_PATH: /etc/kargo/api-ca/ca.crt
   {{- end }}
   LOG_LEVEL: {{ quote .Values.controller.logLevel }}
   LOG_FORMAT: {{ quote .Values.controller.logFormat }}

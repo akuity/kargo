@@ -103,9 +103,8 @@ spec:
           readOnly: true
         {{- end }}
         {{- if (include "kargo.controller.mountsAPIServerCA" .) }}
-        - mountPath: /etc/kargo/api-ca.crt
+        - mountPath: /etc/kargo/api-ca
           name: api-ca
-          subPath: ca.crt
           readOnly: true
         {{- end }}
         {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName }}
