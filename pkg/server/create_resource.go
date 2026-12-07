@@ -178,6 +178,7 @@ func (s *server) createResource(
 		}, err
 	}
 
+	// TODO: cleanup this after switching to DB. Freight will not be created here.
 	if obj.GroupVersionKind() == freightGVK && s.sender != nil {
 		var freight kargoapi.Freight
 		if convertErr := runtime.DefaultUnstructuredConverter.FromUnstructured(

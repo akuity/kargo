@@ -292,7 +292,6 @@ func (s *server) setupRESTRouter(
 			project.DELETE("/warehouses/:warehouse", s.deleteWarehouse)
 
 			// Freight
-			// FIXME: createFreight is internal
 			project.POST("/freight", s.createFreight)
 			project.GET("/freight", s.queryFreight)
 			project.GET("/freight/:freight-name-or-alias", s.getFreight)
