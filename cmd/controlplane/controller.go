@@ -309,7 +309,10 @@ func (o *controllerOptions) setupKargoManager(
 	// client's internal cache watch all Stages and Promotions and the respective
 	// reconcilers for those types will, instead, need to apply a predicate to
 	// filter out resources for which they are not responsible.
-	cacheOpts := cache.Options{}
+	cacheOpts := cache.Options{
+		// Kargo never reads managedFields, so drop them from cached objects.
+		DefaultTransform: cache.TransformStripManagedFields(),
+	}
 	shardReq, err := controller.GetShardRequirement(
 		stagesReconcilerCfg.ShardName,
 		stagesReconcilerCfg.IsDefaultController,
@@ -382,6 +385,10 @@ func (o *controllerOptions) setupKargoManager(
 		restCfg,
 		func(clusterOptions *libCluster.Options) {
 			clusterOptions.Scheme = scheme
+			clusterOptions.Cache = cache.Options{
+				// Kargo never reads managedFields, so drop them from cached objects.
+				DefaultTransform: cache.TransformStripManagedFields(),
+			}
 			clusterOptions.Client = client.Options{
 				Cache: &client.CacheOptions{
 					DisableFor: []client.Object{
@@ -474,7 +481,10 @@ func (o *controllerOptions) setupArgoCDManager(ctx context.Context) (manager.Man
 			err,
 		)
 	}
-	cacheOpts := cache.Options{} // Watches all namespaces by default
+	cacheOpts := cache.Options{ // Watches all namespaces by default
+		// Kargo never reads managedFields, so drop them from cached objects.
+		DefaultTransform: cache.TransformStripManagedFields(),
+	}
 	if o.ArgoCDNamespaceOnly {
 		cacheOpts.DefaultNamespaces = map[string]cache.Config{
 			argocdNamespace: {},

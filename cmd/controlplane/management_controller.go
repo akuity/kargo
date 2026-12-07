@@ -251,6 +251,8 @@ func (o *managementControllerOptions) setupManager(
 			},
 			PprofBindAddress: o.PprofBindAddress,
 			Cache: cache.Options{
+				// Kargo never reads managedFields, so drop them from cached objects.
+				DefaultTransform: cache.TransformStripManagedFields(),
 				ByObject: map[client.Object]cache.ByObject{
 					&corev1.ServiceAccount{}: {},
 					&corev1.Secret{}: {

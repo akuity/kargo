@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	libCluster "sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -104,6 +105,10 @@ func (o *externalWebhooksServerOptions) run(ctx context.Context) error {
 	cluster, err := libCluster.New(
 		restCfg,
 		func(clusterOptions *libCluster.Options) {
+			clusterOptions.Cache = cache.Options{
+				// Kargo never reads managedFields, so drop them from cached objects.
+				DefaultTransform: cache.TransformStripManagedFields(),
+			}
 			clusterOptions.Client = client.Options{
 				Cache: &client.CacheOptions{
 					DisableFor: []client.Object{
