@@ -41,7 +41,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.24
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.6
-	github.com/aws/aws-sdk-go-v2/service/ecr v1.69.0
+	github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.3
 	github.com/aws/smithy-go v1.28.11
 	github.com/awslabs/aws-lambda-go-api-proxy v0.16.2
@@ -51,13 +51,13 @@ require (
 	github.com/evanphx/json-patch/v5 v5.9.11
 	github.com/expr-lang/expr v1.18.1
 	github.com/fatih/structtag v1.2.0
-	github.com/fluxcd/pkg/kustomize v1.45.0
+	github.com/fluxcd/pkg/kustomize v1.46.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-git/go-git/v5 v5.19.3
 	github.com/go-logr/logr v1.4.4
 	github.com/go-logr/zapr v1.3.0
 	github.com/goccy/go-yaml v1.19.2
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-containerregistry v0.22.1
 	github.com/google/go-github/v76 v76.0.0
 	github.com/google/uuid v1.6.0
