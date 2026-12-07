@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,8 +16,10 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -44,6 +47,9 @@ type restTestCase struct {
 	headers       map[string]string
 	clientBuilder *fake.ClientBuilder
 	serverConfig  *config.ServerConfig
+	// freightStorage optionally replaces the server's Freight storage. When
+	// nil, an empty mockFreightStorage is used.
+	freightStorage freightStorage
 	// serverSetup is an optional function that can be used to perform additional
 	// case-specific server initialization.
 	serverSetup func(*testing.T, *server)
@@ -51,6 +57,20 @@ type restTestCase struct {
 	// is served. Use this to inject context-bound values like a user.Identity.
 	ctxSetup   func(context.Context) context.Context
 	assertions func(*testing.T, *httptest.ResponseRecorder, client.Client)
+}
+
+// denyAllAuthorization is an authorizeFn that rejects every request, the way
+// the real authorizer rejects a caller lacking the needed permission. Use it
+// from serverSetup to exercise an endpoint's authorization checks, which the
+// harness otherwise bypasses.
+func denyAllAuthorization(
+	_ context.Context,
+	_ string,
+	gvr schema.GroupVersionResource,
+	_ string,
+	key client.ObjectKey,
+) error {
+	return apierrors.NewForbidden(gvr.GroupResource(), key.Name, errors.New("not authorized"))
 }
 
 // clusterScopedTestKinds mirrors the +kubebuilder:resource:scope=Cluster
@@ -163,7 +183,11 @@ func testRESTEndpoint(
 			// Mirror the Fn wiring NewServer performs; serverSetup may override.
 			s.createPromotionFn = s.client.Create
 			s.getStageFn = api.GetStage
-			s.patchFreightStatusFn = s.patchFreightStatus
+
+			s.storageClient = testCase.freightStorage
+			if s.storageClient == nil {
+				s.storageClient = &mockFreightStorage{}
+			}
 
 			if testCase.serverSetup != nil {
 				testCase.serverSetup(t, s)
@@ -189,7 +213,6 @@ func testRESTEndpoint(
 	}
 }
 
-
 func setupRESTTestRouter(t *testing.T, s *server, req *http.Request) *gin.Engine {
 	t.Helper()
 	if _, exempt := exemptPaths[req.URL.Path]; !exempt && req.Header.Get(authHeaderKey) == "" {
@@ -203,7 +226,6 @@ func setupRESTTestRouter(t *testing.T, s *server, req *http.Request) *gin.Engine
 	require.NoError(t, err)
 	return router
 }
-
 
 // mustJSONBody marshals the given value to JSON and returns it as an io.Reader.
 // It panics if marshaling fails.
