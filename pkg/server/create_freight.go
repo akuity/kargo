@@ -47,17 +47,13 @@ func (s *server) createFreight(c *gin.Context) {
 		_ = c.Error(libhttp.ErrorStr("freight is required", http.StatusBadRequest))
 		return
 	}
-	if req.Freight.Name == "" {
-		_ = c.Error(libhttp.ErrorStr("freight name is required", http.StatusBadRequest))
-		return
-	}
 
 	freight := req.Freight.DeepCopy()
 	// The Project from the path is authoritative; a Freight can only be created in
 	// the Project the request is scoped to.
 	freight.Namespace = project
 
-	if err := s.authorize(ctx, can.Create().Freight(project, freight.Name)); err != nil {
+	if err := s.authorize(ctx, can.Create().Freight(project, "")); err != nil {
 		_ = c.Error(err)
 		return
 	}

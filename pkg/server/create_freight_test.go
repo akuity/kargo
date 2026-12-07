@@ -68,7 +68,6 @@ func Test_server_createFreight(t *testing.T) {
 	}
 
 	missingFreightStorage := &mockFreightStorage{}
-	missingNameStorage := &mockFreightStorage{}
 	forbiddenStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
 	createStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
 	createWithMetadataStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
@@ -94,18 +93,6 @@ func Test_server_createFreight(t *testing.T) {
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Empty(t, missingFreightStorage.Calls())
-				},
-			},
-			{
-				name: "freight name is required",
-				body: mustJSONBody(createFreightRequest{
-					Freight: &kargoapi.Freight{Origin: newFreight.Origin},
-				}),
-				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: missingNameStorage,
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusBadRequest, w.Code)
-					require.Empty(t, missingNameStorage.Calls())
 				},
 			},
 			{
