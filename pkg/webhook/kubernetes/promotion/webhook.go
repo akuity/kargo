@@ -150,7 +150,7 @@ func newWebhook(
 		sender:  sender,
 	}
 	w.getFreightFn = api.GetFreight
-	w.listFreightAvailableToStageFn = api.ListFreightAvailableToStage
+	w.listFreightAvailableToStageFn = api.ListFreightAvailableToStageWithClient
 	w.getStageFn = api.GetStage
 	w.isAutoPromotionEnabledFn = api.IsAutoPromotionEnabled
 	w.validateProjectFn = libWebhook.ValidateProject

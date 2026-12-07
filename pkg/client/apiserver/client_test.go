@@ -28,12 +28,13 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/promotion"
 )
 
 // The client is what the controllers consume it as.
 var (
-	_ promotion.TargetGetter = (*Client)(nil)
+	_ interface {
+		ListTargets(context.Context, string) ([]kargoapi.Target, error)
+	} = (*Client)(nil)
 	_ interface {
 		ListTargets(context.Context, string) ([]kargoapi.Target, error)
 	} = (*Client)(nil)
