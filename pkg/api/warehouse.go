@@ -73,7 +73,6 @@ type ListWarehouseFreightOptions struct {
 	ApprovedFor string
 	// VerifiedIn names zero or more Stages for which all Freight resources that
 	// have been verified for those Stages should be included in the list results
-	// AS long as they were verified before the VerifiedBefore time (if set).
 	//
 	// IMPORTANT: This is OR'ed with the ApprovedFor field.
 	VerifiedIn []string
@@ -84,8 +83,6 @@ type ListWarehouseFreightOptions struct {
 	// AvailabilityStrategy specifies the semantics for how Freight is determined
 	// to be available. If not set, the default is to consider Freight available
 	// if it has been verified in any of the provided VerifiedIn stages.
-	// IMPORTANT: This is also applied to Freight matched using the VerifiedBefore
-	// condition.
 	AvailabilityStrategy kargoapi.FreightAvailabilityStrategy
 
 	// CurrentlyIn optionally specifies a Stage in which the Freight must

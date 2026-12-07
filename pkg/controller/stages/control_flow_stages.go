@@ -3,6 +3,8 @@ package stages
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -333,6 +335,29 @@ func (r *ControlFlowStageReconciler) reconcile(
 		}
 	}
 
+	// Record the newest available Freight for each origin as currently in the
+	// Stage and unmark any Freight that is no longer current. This keeps the
+	// currentlyIn status limited to a single Freight per origin, matching a
+	// regular Stage.
+	if err := r.syncCurrentFreight(ctx, stage, freight, time.Now()); err != nil {
+		conditions.Set(
+			&newStatus,
+			&metav1.Condition{
+				Type:    kargoapi.ConditionTypeReconciling,
+				Status:  metav1.ConditionTrue,
+				Reason:  "RetryAfterCurrentFreightSyncFailed",
+				Message: err.Error(),
+			},
+			&metav1.Condition{
+				Type:    kargoapi.ConditionTypeReady,
+				Status:  metav1.ConditionFalse,
+				Reason:  "CurrentFreightSyncFailed",
+				Message: err.Error(),
+			},
+		)
+		return newStatus, err
+	}
+
 	// Mark the Stage as Ready and remove any reconciling condition.
 	conditions.Set(&newStatus, &metav1.Condition{
 		Type:   kargoapi.ConditionTypeReady,
@@ -461,6 +486,85 @@ func (r *ControlFlowStageReconciler) markFreightVerifiedForStage(
 		return newlyVerified, fmt.Errorf("failed to verify %d Freight", failures)
 	}
 	return newlyVerified, nil
+}
+
+// syncCurrentFreight records that the newest available Freight for each origin
+// is currently in the given Stage and removes the Stage from the currentlyIn
+// status of any other Freight that still reports being in it.
+//
+// Restricting the currentlyIn status to a single Freight per origin mirrors a
+// regular Stage, whose current FreightCollection holds one Freight per origin,
+// and is what lets a control flow Stage serve as the upstream of a downstream
+// Stage that auto-promotes by matching its upstream Stage: that matching selects
+// the single Freight currently in the upstream Stage, so a control flow Stage
+// must not report many at once.
+func (r *ControlFlowStageReconciler) syncCurrentFreight(
+	ctx context.Context,
+	stage *kargoapi.Stage,
+	available []kargoapi.Freight,
+	now time.Time,
+) error {
+	// Select the newest available Freight for each origin. This uses the same
+	// ordering as the upstream matching in SelectAutoPromotionCandidates, so both
+	// agree on which Freight is "current" for an origin.
+	availableByOrigin := make(map[string][]kargoapi.Freight)
+	for _, f := range available {
+		origin := f.Origin.String()
+		availableByOrigin[origin] = append(availableByOrigin[origin], f)
+	}
+
+	currentNames := make(map[string]struct{}, len(availableByOrigin))
+	var errs []error
+	for _, freight := range availableByOrigin {
+		slices.SortFunc(freight, func(lhs, rhs kargoapi.Freight) int {
+			if cmp := rhs.EffectiveDiscoveredAt().Compare(lhs.EffectiveDiscoveredAt()); cmp != 0 {
+				return cmp
+			}
+			return strings.Compare(rhs.Name, lhs.Name)
+		})
+		current := freight[0]
+		currentNames[current.Name] = struct{}{}
+
+		// AddCurrentStage leaves an existing entry alone, and PatchStatus sends
+		// nothing when the entry is not new, so re-processing already-current
+		// Freight is a no-op.
+		newStatus := current.Status.DeepCopy()
+		newStatus.AddCurrentStage(stage.Name, now)
+		if err := kubeclient.PatchStatus(ctx, r.client, &current, func(status *kargoapi.FreightStatus) {
+			*status = *newStatus
+		}); client.IgnoreNotFound(err) != nil {
+			errs = append(errs, fmt.Errorf(
+				"error adding Stage %q to currentlyIn status of Freight %q in namespace %q: %w",
+				stage.Name, current.Name, current.Namespace, err,
+			))
+		}
+	}
+
+	// Find all Freight that think they're currently in use by this Stage and
+	// remove the Stage from any that is no longer the current Freight for its
+	// origin. This mirrors the regular Stage reconciler, which unmarks Freight it
+	// is no longer using.
+	inStage, err := api.ListFreightByCurrentStage(ctx, r.client, stage)
+	if err != nil {
+		return kerrors.NewAggregate(append(errs, err))
+	}
+	for _, f := range inStage {
+		if _, ok := currentNames[f.Name]; ok {
+			continue
+		}
+
+		newStatus := f.Status.DeepCopy()
+		newStatus.RemoveCurrentStage(stage.Name)
+		if err := kubeclient.PatchStatus(ctx, r.client, &f, func(status *kargoapi.FreightStatus) {
+			*status = *newStatus
+		}); client.IgnoreNotFound(err) != nil {
+			errs = append(errs, fmt.Errorf(
+				"error removing Stage %q from currentlyIn status of Freight %q in namespace %q: %w",
+				stage.Name, f.Name, f.Namespace, err,
+			))
+		}
+	}
+	return kerrors.NewAggregate(errs)
 }
 
 // handleDelete handles the deletion of the given control flow Stage. It clears

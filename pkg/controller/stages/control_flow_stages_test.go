@@ -336,6 +336,11 @@ func TestControlFlowStageReconciler_Reconcile(t *testing.T) {
 					indexer.FreightApprovedForStagesField,
 					indexer.FreightApprovedForStages,
 				).
+				WithIndex(
+					&kargoapi.Freight{},
+					indexer.FreightByCurrentStagesField,
+					indexer.FreightByCurrentStages,
+				).
 				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
 				WithInterceptorFuncs(tt.interceptor).
 				Build()
@@ -439,6 +444,7 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 				)
 				require.NoError(t, err)
 				assert.Contains(t, updatedFreight.Status.VerifiedIn, testStage)
+				assert.Contains(t, updatedFreight.Status.CurrentlyIn, testStage)
 
 				require.Len(t, status.Conditions, 1)
 				readyCond := conditions.Get(&status, kargoapi.ConditionTypeReady)
@@ -553,6 +559,9 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 					},
 					Origin: testWarehouseOrigin,
 					Status: kargoapi.FreightStatus{
+						CurrentlyIn: map[string]kargoapi.CurrentStage{
+							testStage: {},
+						},
 						VerifiedIn: map[string]kargoapi.VerifiedStage{
 							testStage: {},
 						},
@@ -562,7 +571,7 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 			interceptor: interceptor.Funcs{
 				// This is intended to force an error if there is an unexpected attempt
 				// to patch the Freight status, which should not happen if the Freight
-				// is already marked as verified.
+				// is already marked as verified and current.
 				SubResourcePatch: func(
 					context.Context,
 					client.Client,
@@ -661,6 +670,11 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 					&kargoapi.Freight{},
 					indexer.FreightByVerifiedStagesField,
 					indexer.FreightByVerifiedStages,
+				).
+				WithIndex(
+					&kargoapi.Freight{},
+					indexer.FreightByCurrentStagesField,
+					indexer.FreightByCurrentStages,
 				).
 				WithStatusSubresource(&kargoapi.Freight{}).
 				WithInterceptorFuncs(tt.interceptor).
@@ -1041,6 +1055,322 @@ func TestControlFlowStageReconciler_markFreightVerifiedForStage(t *testing.T) {
 
 			_, err := r.markFreightVerifiedForStage(t.Context(), tt.stage, tt.freight, tt.startTime, tt.finishTime)
 			tt.assertions(t, c, recorder, err)
+		})
+	}
+}
+
+func TestControlFlowStageReconciler_syncCurrentFreight(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+
+	stage := &kargoapi.Stage{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "default",
+			Name:      "test-stage",
+		},
+	}
+
+	origin1 := kargoapi.FreightOrigin{
+		Kind: kargoapi.FreightOriginKindWarehouse,
+		Name: "warehouse-1",
+	}
+	origin2 := kargoapi.FreightOrigin{
+		Kind: kargoapi.FreightOriginKindWarehouse,
+		Name: "warehouse-2",
+	}
+
+	now := time.Now()
+	oneHourAgo := metav1.NewTime(now.Add(-time.Hour))
+	twoHoursAgo := metav1.NewTime(now.Add(-2 * time.Hour))
+
+	currentlyInTestStage := map[string]kargoapi.CurrentStage{"test-stage": {}}
+
+	tests := []struct {
+		name        string
+		available   []kargoapi.Freight
+		objects     []client.Object
+		interceptor interceptor.Funcs
+		assertions  func(*testing.T, client.Client, error)
+	}{
+		{
+			name: "no available freight and none currently in stage",
+			assertions: func(t *testing.T, _ client.Client, err error) {
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "marks newest freight per origin as current and unmarks the rest",
+			available: []kargoapi.Freight{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-old",
+					},
+					Origin:       origin1,
+					DiscoveredAt: &oneHourAgo,
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-new",
+					},
+					Origin:       origin1,
+					DiscoveredAt: &metav1.Time{Time: now},
+				},
+			},
+			objects: []client.Object{
+				// Available, but superseded by freight-new; previously current.
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-old",
+					},
+					Origin:       origin1,
+					DiscoveredAt: &oneHourAgo,
+					Status: kargoapi.FreightStatus{
+						CurrentlyIn: currentlyInTestStage,
+						VerifiedIn: map[string]kargoapi.VerifiedStage{
+							"test-stage": {},
+						},
+					},
+				},
+				// The newest available Freight for the origin.
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-new",
+					},
+					Origin:       origin1,
+					DiscoveredAt: &metav1.Time{Time: now},
+				},
+				// No longer available to the Stage, but still reports being in it.
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-stale",
+					},
+					Origin: origin1,
+					Status: kargoapi.FreightStatus{
+						CurrentlyIn: currentlyInTestStage,
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, err error) {
+				require.NoError(t, err)
+
+				freightNew := &kargoapi.Freight{}
+				require.NoError(t, c.Get(t.Context(), types.NamespacedName{
+					Namespace: "default",
+					Name:      "freight-new",
+				}, freightNew))
+				assert.Contains(t, freightNew.Status.CurrentlyIn, "test-stage")
+
+				freightOld := &kargoapi.Freight{}
+				require.NoError(t, c.Get(t.Context(), types.NamespacedName{
+					Namespace: "default",
+					Name:      "freight-old",
+				}, freightOld))
+				assert.NotContains(t, freightOld.Status.CurrentlyIn, "test-stage")
+				// Clearing currentlyIn must not clear verifiedIn.
+				assert.Contains(t, freightOld.Status.VerifiedIn, "test-stage")
+
+				freightStale := &kargoapi.Freight{}
+				require.NoError(t, c.Get(t.Context(), types.NamespacedName{
+					Namespace: "default",
+					Name:      "freight-stale",
+				}, freightStale))
+				assert.NotContains(t, freightStale.Status.CurrentlyIn, "test-stage")
+			},
+		},
+		{
+			name: "selects the newest freight for each origin independently",
+			available: []kargoapi.Freight{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "origin1-new",
+					},
+					Origin:       origin1,
+					DiscoveredAt: &metav1.Time{Time: now},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "origin1-old",
+					},
+					Origin:       origin1,
+					DiscoveredAt: &twoHoursAgo,
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "origin2-new",
+					},
+					Origin:       origin2,
+					DiscoveredAt: &metav1.Time{Time: now},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "origin1-new"},
+					Origin:     origin1, DiscoveredAt: &metav1.Time{Time: now},
+				},
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "origin1-old"},
+					Origin:     origin1, DiscoveredAt: &twoHoursAgo,
+				},
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "origin2-new"},
+					Origin:     origin2, DiscoveredAt: &metav1.Time{Time: now},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, err error) {
+				require.NoError(t, err)
+
+				get := func(name string) *kargoapi.Freight {
+					f := &kargoapi.Freight{}
+					require.NoError(t, c.Get(t.Context(), types.NamespacedName{
+						Namespace: "default",
+						Name:      name,
+					}, f))
+					return f
+				}
+				assert.Contains(t, get("origin1-new").Status.CurrentlyIn, "test-stage")
+				assert.NotContains(t, get("origin1-old").Status.CurrentlyIn, "test-stage")
+				assert.Contains(t, get("origin2-new").Status.CurrentlyIn, "test-stage")
+			},
+		},
+		{
+			name: "handles listing error",
+			interceptor: interceptor.Funcs{
+				List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+					return fmt.Errorf("listing error")
+				},
+			},
+			assertions: func(t *testing.T, _ client.Client, err error) {
+				require.ErrorContains(t, err, "listing error")
+			},
+		},
+		{
+			name: "aggregates patch error when adding current freight",
+			available: []kargoapi.Freight{{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "default",
+					Name:      "freight-1",
+				},
+				Origin: origin1,
+			}},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-1",
+					},
+					Origin: origin1,
+				},
+			},
+			interceptor: interceptor.Funcs{
+				SubResourcePatch: func(
+					context.Context,
+					client.Client,
+					string,
+					client.Object,
+					client.Patch,
+					...client.SubResourcePatchOption,
+				) error {
+					return fmt.Errorf("something went wrong")
+				},
+			},
+			assertions: func(t *testing.T, _ client.Client, err error) {
+				require.ErrorContains(t, err, "error adding Stage")
+				require.ErrorContains(t, err, "something went wrong")
+			},
+		},
+		{
+			name: "aggregates patch error when removing stale freight",
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-1",
+					},
+					Origin: origin1,
+					Status: kargoapi.FreightStatus{
+						CurrentlyIn: currentlyInTestStage,
+					},
+				},
+			},
+			interceptor: interceptor.Funcs{
+				SubResourcePatch: func(
+					context.Context,
+					client.Client,
+					string,
+					client.Object,
+					client.Patch,
+					...client.SubResourcePatchOption,
+				) error {
+					return fmt.Errorf("something went wrong")
+				},
+			},
+			assertions: func(t *testing.T, _ client.Client, err error) {
+				require.ErrorContains(t, err, "error removing Stage")
+				require.ErrorContains(t, err, "something went wrong")
+			},
+		},
+		{
+			name: "ignores not found errors on patch",
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "default",
+						Name:      "freight-1",
+					},
+					Origin: origin1,
+					Status: kargoapi.FreightStatus{
+						CurrentlyIn: currentlyInTestStage,
+					},
+				},
+			},
+			interceptor: interceptor.Funcs{
+				SubResourcePatch: func(
+					context.Context,
+					client.Client,
+					string,
+					client.Object,
+					client.Patch,
+					...client.SubResourcePatchOption,
+				) error {
+					return apierrors.NewNotFound(
+						kargoapi.GroupVersion.WithResource("freight").GroupResource(),
+						"freight-1",
+					)
+				},
+			},
+			assertions: func(t *testing.T, _ client.Client, err error) {
+				require.NoError(t, err)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(tt.objects...).
+				WithIndex(
+					&kargoapi.Freight{},
+					indexer.FreightByCurrentStagesField,
+					indexer.FreightByCurrentStages,
+				).
+				WithStatusSubresource(&kargoapi.Freight{}).
+				WithInterceptorFuncs(tt.interceptor).
+				Build()
+
+			r := &ControlFlowStageReconciler{
+				client: c,
+			}
+
+			tt.assertions(t, c, r.syncCurrentFreight(t.Context(), stage, tt.available, now))
 		})
 	}
 }
