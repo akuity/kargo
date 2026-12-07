@@ -367,33 +367,6 @@ func TestListFreightAvailableToStage(t *testing.T) {
 		assertions  func(*testing.T, []kargoapi.Freight, error)
 	}{
 		{
-			name: "error getting Warehouse",
-			reqs: []kargoapi.FreightRequest{{}},
-			interceptor: interceptor.Funcs{
-				Get: func(
-					context.Context,
-					client.WithWatch,
-					client.ObjectKey,
-					client.Object,
-					...client.GetOption,
-				) error {
-					return errors.New("something went wrong")
-				},
-			},
-			assertions: func(t *testing.T, _ []kargoapi.Freight, err error) {
-				require.ErrorContains(t, err, "error getting Warehouse")
-				require.ErrorContains(t, err, "something went wrong")
-			},
-		},
-		{
-			name: "Warehouse not found",
-			reqs: []kargoapi.FreightRequest{{}},
-			assertions: func(t *testing.T, _ []kargoapi.Freight, err error) {
-				require.ErrorContains(t, err, "Warehouse")
-				require.ErrorContains(t, err, "not found")
-			},
-		},
-		{
 			name: "error listing Freight",
 			reqs: []kargoapi.FreightRequest{{Origin: testWarehouse1Origin}},
 			objects: []client.Object{
@@ -415,7 +388,7 @@ func TestListFreightAvailableToStage(t *testing.T) {
 				},
 			},
 			assertions: func(t *testing.T, _ []kargoapi.Freight, err error) {
-				require.ErrorContains(t, err, "error listing Freight for Warehouse")
+				require.ErrorContains(t, err, "error listing Freight for Origin")
 				require.ErrorContains(t, err, "something went wrong")
 			},
 		},

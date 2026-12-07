@@ -457,9 +457,13 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 				},
 			},
 			interceptor: interceptor.Funcs{
-				// Listing Freight begins with a Get call to the Warehouse, so this
-				// will force an error
-				Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				// Listing freight for origin fails
+				List: func(
+					context.Context,
+					client.WithWatch,
+					client.ObjectList,
+					...client.ListOption,
+				) error {
 					return fmt.Errorf("something went wrong")
 				},
 			},
