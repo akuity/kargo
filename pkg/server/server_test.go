@@ -2,21 +2,11 @@ package server
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -165,84 +155,30 @@ func TestNewServer_rolloutCreator(t *testing.T) {
 }
 
 func TestServeHTTP(t *testing.T) {
-	publicCert := writeTestCert(t)
-	internalCert := writeTestCert(t)
-
 	testCases := []struct {
-		name   string
-		cfg    config.ServerConfig
+		name string
+		// setup prepares the listeners before the server is handed them.
+		setup  func(public, internal net.Listener)
 		assert func(t *testing.T, public, internal string, stop, wait func() error)
 	}{
 		{
-			name: "plain HTTP on both listeners",
+			name:  "serves on both listeners",
+			setup: func(net.Listener, net.Listener) {},
 			assert: func(t *testing.T, public, internal string, stop, _ func() error) {
-				requireStatusOK(t, "http://"+public, nil)
-				requireStatusOK(t, "http://"+internal, nil)
-				require.NoError(t, stop())
-			},
-		},
-		{
-			name: "TLS on the public listener only",
-			cfg:  config.ServerConfig{TLSConfig: &publicCert.cfg},
-			assert: func(t *testing.T, public, internal string, stop, _ func() error) {
-				requireStatusOK(t, "https://"+public, publicCert.pool)
-				requireStatusOK(t, "http://"+internal, nil)
-				require.NoError(t, stop())
-			},
-		},
-		{
-			name: "TLS on the internal listener only",
-			cfg:  config.ServerConfig{InternalTLSConfig: &internalCert.cfg},
-			assert: func(t *testing.T, public, internal string, stop, _ func() error) {
-				requireStatusOK(t, "http://"+public, nil)
-				requireStatusOK(t, "https://"+internal, internalCert.pool)
-				require.NoError(t, stop())
-			},
-		},
-		{
-			name: "each listener presents its own cert",
-			cfg: config.ServerConfig{
-				TLSConfig:         &publicCert.cfg,
-				InternalTLSConfig: &internalCert.cfg,
-			},
-			assert: func(t *testing.T, public, internal string, stop, _ func() error) {
-				requireStatusOK(t, "https://"+public, publicCert.pool)
-				requireStatusOK(t, "https://"+internal, internalCert.pool)
-				_, err := get("https://"+internal, publicCert.pool)
-				require.ErrorContains(t, err, "certificate")
+				requireStatusOK(t, "http://"+public)
+				requireStatusOK(t, "http://"+internal)
 				require.NoError(t, stop())
 			},
 		},
 		{
 			name: "a listener that fails stops the other",
-			cfg: config.ServerConfig{
-				InternalTLSConfig: &config.TLSConfig{
-					CertPath: "/nonexistent/tls.crt",
-					KeyPath:  "/nonexistent/tls.key",
-				},
+			setup: func(_, internal net.Listener) {
+				_ = internal.Close()
 			},
 			assert: func(t *testing.T, public, _ string, _, wait func() error) {
-				require.ErrorContains(t, wait(), "/nonexistent/tls.crt")
+				require.ErrorIs(t, wait(), net.ErrClosed)
 				_, err := net.Dial("tcp", public)
 				require.Error(t, err)
-			},
-		},
-		{
-			name: "both listeners' failures are reported",
-			cfg: config.ServerConfig{
-				TLSConfig: &config.TLSConfig{
-					CertPath: "/nonexistent/public.crt",
-					KeyPath:  "/nonexistent/public.key",
-				},
-				InternalTLSConfig: &config.TLSConfig{
-					CertPath: "/nonexistent/internal.crt",
-					KeyPath:  "/nonexistent/internal.key",
-				},
-			},
-			assert: func(t *testing.T, _, _ string, _, wait func() error) {
-				err := wait()
-				require.ErrorContains(t, err, "/nonexistent/public.crt")
-				require.ErrorContains(t, err, "/nonexistent/internal.crt")
 			},
 		},
 	}
@@ -253,11 +189,12 @@ func TestServeHTTP(t *testing.T) {
 			require.NoError(t, err)
 			internal, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
+			testCase.setup(public, internal)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				done <- (&server{cfg: testCase.cfg}).serveHTTP(
+				done <- (&server{}).serveHTTP(
 					ctx,
 					http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 						w.WriteHeader(http.StatusOK)
@@ -478,75 +415,9 @@ func TestRenderIndexHTML(t *testing.T) {
 	}
 }
 
-// testCert is a self-signed cert for 127.0.0.1, written to disk for a server
-// to load, along with a pool that trusts it.
-type testCert struct {
-	cfg  config.TLSConfig
-	pool *x509.CertPool
-}
-
-func writeTestCert(t *testing.T) testCert {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "127.0.0.1"},
-		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IsCA:                  true,
-		BasicConstraintsValid: true,
-	}
-	certDER, err := x509.CreateCertificate(
-		rand.Reader,
-		template,
-		template,
-		&key.PublicKey,
-		key,
-	)
-	require.NoError(t, err)
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(certDER)
-	require.NoError(t, err)
-
-	dir := t.TempDir()
-	c := testCert{
-		cfg: config.TLSConfig{
-			CertPath: filepath.Join(dir, "tls.crt"),
-			KeyPath:  filepath.Join(dir, "tls.key"),
-		},
-		pool: x509.NewCertPool(),
-	}
-	c.pool.AddCert(cert)
-	require.NoError(t, os.WriteFile(
-		c.cfg.CertPath,
-		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER}),
-		0o600,
-	))
-	require.NoError(t, os.WriteFile(
-		c.cfg.KeyPath,
-		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
-		0o600,
-	))
-	return c
-}
-
-// get requests url, trusting only the certs in pool for HTTPS, and returns
-// the response's status code.
-func get(url string, pool *x509.CertPool) (int, error) {
-	c := &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				RootCAs:    pool,
-				MinVersion: tls.VersionTLS12,
-			},
-		},
-	}
+// get requests url and returns the response's status code.
+func get(url string) (int, error) {
+	c := &http.Client{Timeout: 5 * time.Second}
 	res, err := c.Get(url)
 	if err != nil {
 		return 0, err
@@ -555,7 +426,7 @@ func get(url string, pool *x509.CertPool) (int, error) {
 	return res.StatusCode, nil
 }
 
-func requireStatusOK(t *testing.T, url string, pool *x509.CertPool) {
+func requireStatusOK(t *testing.T, url string) {
 	t.Helper()
 	var status int
 	var err error
@@ -563,7 +434,7 @@ func requireStatusOK(t *testing.T, url string, pool *x509.CertPool) {
 	require.Eventually(
 		t,
 		func() bool {
-			status, err = get(url, pool)
+			status, err = get(url)
 			return err == nil
 		},
 		5*time.Second,

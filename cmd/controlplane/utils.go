@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
 	stdos "os"
 
 	natsgo "github.com/nats-io/nats.go"
@@ -15,6 +17,7 @@ import (
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/nats"
 	"github.com/akuity/kargo/pkg/os"
+	tlsutils "github.com/akuity/kargo/pkg/tls"
 )
 
 func argoCDExists(
@@ -94,4 +97,26 @@ func connectNATS(ctx context.Context) (*natsgo.Conn, error) {
 		"server", conn.ConnectedUrlRedacted(),
 	)
 	return conn, nil
+}
+
+// tlsListener returns l unchanged if cfg is nil. Otherwise, it returns a
+// listener that accepts TLS connections on l, serving the certificate cfg
+// locates and picking up renewals of it until ctx is canceled.
+func tlsListener(
+	ctx context.Context,
+	l net.Listener,
+	cfg *tlsutils.Config,
+) (net.Listener, error) {
+	if cfg == nil {
+		return l, nil
+	}
+	certs, err := tlsutils.NewCertCache(ctx, cfg.CertPath, cfg.KeyPath)
+	if err != nil {
+		return nil, err
+	}
+	return tls.NewListener(l, &tls.Config{
+		MinVersion:     tls.VersionTLS12,
+		GetCertificate: certs.GetCertificate,
+		NextProtos:     []string{"h2", "http/1.1"},
+	}), nil
 }
