@@ -126,8 +126,9 @@ proper function.**
 
 This webhook server is *not internet-facing*. Its only client is the Kubernetes
 API server *within the same cluster.* It *must* use TLS. (The Kubernetes API
-server will not interact with webhook servers that do not.) Self-signed
-certificates are generally sufficient for this purpose.
+server will not interact with webhook servers that do not.) A certificate
+issued by a self-signed CA, such as the one cert-manager creates for the chart
+by default, is sufficient for this purpose.
 
 :::
 

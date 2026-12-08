@@ -30,9 +30,15 @@ type ServerConfig struct {
 	// SPA — lives under this prefix; the ingress controller
 	// in front of the server MUST preserve the prefix (i.e. must NOT strip
 	// it). Empty value means the server serves at the root.
-	BasePath                    string
-	SecretManagementEnabled     bool
-	TLSConfig                   *TLSConfig
+	BasePath                string
+	SecretManagementEnabled bool
+	// TLSConfig configures TLS for the server's public listener, which clients
+	// outside the cluster reach. When nil, that listener serves plain HTTP.
+	TLSConfig *TLSConfig
+	// InternalTLSConfig configures TLS for the server's internal listener,
+	// which components inside the cluster reach. When nil, that listener
+	// serves plain HTTP.
+	InternalTLSConfig           *TLSConfig
 	OIDCConfig                  *oidc.Config
 	AdminConfig                 *AdminConfig
 	DexProxyConfig              *dex.ProxyConfig
@@ -111,6 +117,10 @@ func ServerConfigFromEnv() ServerConfig {
 	if types.MustParseBool(os.GetEnv("TLS_ENABLED", "false")) {
 		tlsCfg := TLSConfigFromEnv()
 		cfg.TLSConfig = &tlsCfg
+	}
+	if types.MustParseBool(os.GetEnv("INTERNAL_TLS_ENABLED", "false")) {
+		tlsCfg := internalTLSConfigFromEnv()
+		cfg.InternalTLSConfig = &tlsCfg
 	}
 	if types.MustParseBool(os.GetEnv("OIDC_ENABLED", "false")) {
 		oidcCfg := oidc.ConfigFromEnv()
@@ -201,6 +211,20 @@ func TLSConfigFromEnv() TLSConfig {
 	cfg := TLSConfig{}
 	envconfig.MustProcess("", &cfg)
 	return cfg
+}
+
+// internalTLSConfigFromEnv returns the TLS configuration of the server's
+// internal listener, read from INTERNAL_TLS_CERT_PATH and
+// INTERNAL_TLS_KEY_PATH. It does not use envconfig's prefix support, which
+// would fall back to TLS_CERT_PATH and TLS_KEY_PATH, and so to the public
+// listener's cert, when the internal variables are unset.
+func internalTLSConfigFromEnv() TLSConfig {
+	cfg := struct {
+		CertPath string `envconfig:"INTERNAL_TLS_CERT_PATH" required:"true"`
+		KeyPath  string `envconfig:"INTERNAL_TLS_KEY_PATH" required:"true"`
+	}{}
+	envconfig.MustProcess("", &cfg)
+	return TLSConfig(cfg)
 }
 
 // AdminConfig represents configuration for an admin account.

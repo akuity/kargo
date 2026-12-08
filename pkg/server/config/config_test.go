@@ -93,3 +93,51 @@ func TestNormalizeBasePath(t *testing.T) {
 		})
 	}
 }
+
+func TestInternalTLSConfigFromEnv(t *testing.T) {
+	testCases := []struct {
+		name   string
+		env    map[string]string
+		assert func(*testing.T, func() TLSConfig)
+	}{
+		{
+			name: "internal variables unset",
+			env: map[string]string{
+				"TLS_CERT_PATH": "/public/tls.crt",
+				"TLS_KEY_PATH":  "/public/tls.key",
+			},
+			assert: func(t *testing.T, fn func() TLSConfig) {
+				// The public listener's cert must never stand in for the
+				// internal listener's.
+				require.Panics(t, func() { fn() })
+			},
+		},
+		{
+			name: "internal variables set",
+			env: map[string]string{
+				"TLS_CERT_PATH":          "/public/tls.crt",
+				"TLS_KEY_PATH":           "/public/tls.key",
+				"INTERNAL_TLS_CERT_PATH": "/internal/tls.crt",
+				"INTERNAL_TLS_KEY_PATH":  "/internal/tls.key",
+			},
+			assert: func(t *testing.T, fn func() TLSConfig) {
+				require.Equal(
+					t,
+					TLSConfig{
+						CertPath: "/internal/tls.crt",
+						KeyPath:  "/internal/tls.key",
+					},
+					fn(),
+				)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			for k, v := range testCase.env {
+				t.Setenv(k, v)
+			}
+			testCase.assert(t, internalTLSConfigFromEnv)
+		})
+	}
+}
