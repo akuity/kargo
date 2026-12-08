@@ -2,7 +2,7 @@ import { useDndContext } from '@dnd-kit/core';
 import { faArrowLeft, faChevronLeft, faChevronRight } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import classNames from 'classnames';
-import { CSSProperties, useContext, useMemo, useState } from 'react';
+import { CSSProperties, useCallback, useContext, useMemo, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
@@ -17,8 +17,9 @@ import {
   floatingSurfaceClassName,
   solidSurfaceClassName
 } from '@ui/features/project/pipelines/floating-surface';
-import { Freight } from '@ui/gen/api/v2/models';
+import { Freight, Stage } from '@ui/gen/api/v2/models';
 
+import { getArrival, isGroupArriving } from './freight-arrival-utils';
 import { getPreviousFreight } from './freight-artifact-changes-utils';
 import { FreightCard } from './freight-card';
 import { FreightExpandTile } from './freight-expand-tile';
@@ -32,6 +33,7 @@ import {
 import { PromotionModeHeader } from './promotion-mode-header';
 import { getShowSubscriptionNames } from './subscription-label-utils';
 import { FilteredFreight, useFilteredFreights } from './use-filtered-freights';
+import { useFreightArrivals } from './use-freight-arrivals';
 import { ARROW_BUTTON_WIDTH, useFreightCarousel } from './use-freight-carousel';
 import { usePromotionEligibleFreight } from './use-promotion-eligible-freight';
 import { useSoakTime } from './use-soak-time';
@@ -43,11 +45,18 @@ import './freight-timeline.less';
 const backButtonClassName =
   'absolute right-full top-0 mr-1.5 z-10 flex items-center justify-center w-5 h-5 p-0 border-0 bg-transparent cursor-pointer text-xs text-[color:var(--kargo-color-text-secondary)] hover:text-[color:var(--kargo-color-text)]';
 
+// One list for every card of freight no Stage holds, so that the memoized
+// cards see the same one each time.
+const noStages: Stage[] = [];
+
 export const FreightTimeline = (props: {
   freights: Freight[];
   project: string;
   warehouses: WarehouseExpanded[];
   hasWarehouseController: boolean;
+  // whether `freights` has been listed yet, so that what it holds when it
+  // first has been does not animate as arriving
+  freightsLoaded: boolean;
 }) => {
   const navigate = useNavigate();
 
@@ -105,6 +114,22 @@ export const FreightTimeline = (props: {
 
   const [viewingFreight, setViewingFreight] = useState<Freight | null>(null);
 
+  const promotingStage = actionContext?.action?.stage?.metadata?.name || '';
+
+  // The same function for every card and every render, so the memoized cards
+  // are not re-rendered for a new one.
+  const reviewAndPromote = useCallback(
+    (freightName: string) =>
+      navigate(
+        generatePath(paths.promote, {
+          name: props.project,
+          freight: freightName,
+          stage: promotingStage
+        })
+      ),
+    [navigate, props.project, promotingStage]
+  );
+
   const filteredFreights = useFilteredFreights(props.freights, preferredFilter);
 
   const {
@@ -118,6 +143,18 @@ export const FreightTimeline = (props: {
     canSlideLeft,
     canSlideRight
   } = useFreightCarousel(filteredFreights.length, preferredFilter, isPromotionMode);
+
+  // From every piece of freight the page listed, keyed by the server-side
+  // Warehouse filter it was listed with, rather than the filtered timeline:
+  // what the other filters hide, or paging reveals, has not arrived. Freight
+  // arriving while the strip is paged away lands out of sight, so it does not
+  // animate there.
+  const arrivals = useFreightArrivals(
+    props.freights,
+    (preferredFilter.warehouses || []).join(','),
+    props.freightsLoaded,
+    offset === 0
+  );
 
   const dndContext = useDndContext();
   const isDragging = !!dndContext.active;
@@ -156,7 +193,9 @@ export const FreightTimeline = (props: {
       <FreightCard
         key={`${freight?.metadata?.uid}-${freight?.count}`}
         className='h-full'
-        stagesInFreight={dictionaryContext?.freightInStages?.[freight?.metadata?.name || ''] || []}
+        stagesInFreight={
+          dictionaryContext?.freightInStages?.[freight?.metadata?.name || ''] || noStages
+        }
         freight={freight}
         preferredFilter={preferredFilter}
         setViewingFreight={setViewingFreight}
@@ -166,21 +205,12 @@ export const FreightTimeline = (props: {
         promote={isPromotionMode}
         isPromotionEligibleLoading={getPromotionEligibleFreightQuery.isFetching}
         promotionEligible={promotionEligible}
-        onReviewAndPromote={() => {
-          const stage = actionContext?.action?.stage?.metadata?.name || '';
-
-          navigate(
-            generatePath(paths.promote, {
-              name: props.project,
-              freight: freight?.metadata?.name,
-              stage: stage
-            })
-          );
-        }}
+        onReviewAndPromote={reviewAndPromote}
         soakTime={freightSoakTime}
         previousFreight={previousFreight[freight?.metadata?.name || '']}
         showSubscriptionNames={showSubscriptionNames}
         subscriptions={subscriptionsByWarehouse.get(freight?.origin?.name || '')}
+        arrival={getArrival(freight, arrivals)}
       />
     );
   };
@@ -275,7 +305,7 @@ export const FreightTimeline = (props: {
                 } as CSSProperties
               }
             >
-              {takeFreight(groups, visibleCount).map((group) => (
+              {takeFreight(groups, visibleCount).map((group, index) => (
                 <FreightWarehouseGroup
                   key={group.key}
                   warehouse={group.warehouse}
@@ -291,6 +321,8 @@ export const FreightTimeline = (props: {
                       : () => setFocusedWarehouse(group.warehouse)
                   }
                   focused={isFocused}
+                  // from the whole group, not the part of it on screen
+                  arriving={isGroupArriving(groups[index].freights, arrivals)}
                 >
                   {group.freights.map(renderFreight)}
                 </FreightWarehouseGroup>
