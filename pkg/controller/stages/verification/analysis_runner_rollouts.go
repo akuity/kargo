@@ -20,6 +20,7 @@ import (
 	"github.com/akuity/kargo/pkg/credentials"
 	exprfn "github.com/akuity/kargo/pkg/expressions/function"
 	"github.com/akuity/kargo/pkg/kubernetes"
+	"github.com/akuity/kargo/pkg/promotion"
 	"github.com/akuity/kargo/pkg/rollouts"
 )
 
@@ -188,35 +189,100 @@ func (runner *analysisRunnerRollouts) CreateAnalysisRun(
 	freightCollection kargoapi.FreightCollection,
 	lastPromoName string,
 ) (*AnalysisRun, string, error) {
-	shortStageName := kubernetes.ShortenLabelValue(stage.Name)
 	builder := rollouts.NewAnalysisRunBuilder(runner.client, rollouts.Config{
 		ControllerInstanceID: runner.rolloutsControllerInstanceID,
 	})
+	builderOpts := AnalysisRunOptions(
+		ctx,
+		runner.client,
+		runner.credentialsDB,
+		stage,
+		freightCollection,
+		lastPromoName,
+		nil,
+	)
+
+	ar, err := builder.Build(ctx, stage.Namespace, stage.Spec.Verification, builderOpts...)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error building AnalysisRun for Stage %q and Freight collection %q in namespace %q: %w",
+			stage.Name,
+			freightCollection.ID,
+			stage.Namespace,
+			err,
+		).Error(), nil
+	}
+	if err = runner.client.Create(ctx, ar); err != nil {
+		return nil, fmt.Errorf(
+			"error creating AnalysisRun %q in namespace %q: %w",
+			ar.Name,
+			ar.Namespace,
+			err,
+		).Error(), err
+	}
+	return new(rolloutsRunToVerifierRun(*ar)), "", nil
+}
+
+// AnalysisRunOptions returns the options with which to build the AnalysisRun
+// that verifies a Stage's FreightCollection, so that every AnalysisRunner
+// builds one the same way: named and labeled after the Stage and the
+// FreightCollection, owned by the Freight, and with the Stage's verification
+// arguments evaluated against the same variables and functions.
+//
+// target is optional. When the AnalysisRun verifies the FreightCollection on
+// one Target, its arguments can also refer to that Target as the `target`
+// variable, as a Promotion to the Target can, and the AnalysisRun is labeled
+// with the Target's name. FindExistingAnalysisRun of the runner returned by
+// NewAnalysisRunnerRollouts leaves AnalysisRuns with that label alone.
+//
+// Options that a caller passes to the builder after these take precedence.
+func AnalysisRunOptions(
+	ctx context.Context,
+	c client.Client,
+	credentialsDB credentials.Database,
+	stage kargoapi.Stage,
+	freightCollection kargoapi.FreightCollection,
+	lastPromoName string,
+	target *promotion.TargetContext,
+) []rollouts.AnalysisRunOption {
+	shortStageName := kubernetes.ShortenLabelValue(stage.Name)
+	env := map[string]any{
+		"ctx": map[string]any{
+			"project": stage.Namespace,
+			"stage":   stage.Name,
+		},
+	}
+	extraLabels := map[string]string{
+		kargoapi.LabelKeyStage:             shortStageName,
+		kargoapi.LabelKeyFreightCollection: freightCollection.ID,
+	}
+	if target != nil {
+		env["target"] = map[string]any{
+			"name":   target.Name,
+			"params": target.Params,
+			"labels": target.Labels,
+		}
+		extraLabels[kargoapi.LabelKeyAnalysisRunTarget] =
+			kubernetes.ShortenLabelValue(target.Name)
+	}
+
 	builderOpts := []rollouts.AnalysisRunOption{
 		rollouts.WithNamePrefix(stage.Name),
 		rollouts.WithNameSuffix(freightCollection.ID),
-		rollouts.WithExtraLabels(map[string]string{
-			kargoapi.LabelKeyStage:             shortStageName,
-			kargoapi.LabelKeyFreightCollection: freightCollection.ID,
-		}),
+		rollouts.WithExtraLabels(extraLabels),
 		rollouts.WithArgumentEvaluationConfig{
-			Env: map[string]any{
-				"ctx": map[string]any{
-					"project": stage.Namespace,
-					"stage":   stage.Name,
-				},
-			},
+			Env: env,
 			Options: slices.Concat(
 				exprfn.DataOperations(
 					ctx,
-					runner.client,
-					runner.credentialsDB,
+					c,
+					credentialsDB,
 					gocache.New(gocache.NoExpiration, gocache.NoExpiration),
 					stage.Namespace,
 				),
 				exprfn.FreightOperations(
 					ctx,
-					runner.client,
+					c,
 					stage.Namespace,
 					stage.Spec.RequestedFreight,
 					freightCollection.References(),
@@ -247,23 +313,5 @@ func (runner *analysisRunnerRollouts) CreateAnalysisRun(
 		})
 	}
 
-	ar, err := builder.Build(ctx, stage.Namespace, stage.Spec.Verification, builderOpts...)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"error building AnalysisRun for Stage %q and Freight collection %q in namespace %q: %w",
-			stage.Name,
-			freightCollection.ID,
-			stage.Namespace,
-			err,
-		).Error(), nil
-	}
-	if err = runner.client.Create(ctx, ar); err != nil {
-		return nil, fmt.Errorf(
-			"error creating AnalysisRun %q in namespace %q: %w",
-			ar.Name,
-			ar.Namespace,
-			err,
-		).Error(), err
-	}
-	return new(rolloutsRunToVerifierRun(*ar)), "", nil
+	return builderOpts
 }

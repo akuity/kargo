@@ -40,6 +40,21 @@ func TestAnalysisRunBuilder_Build(t *testing.T) {
 			},
 		},
 		{
+			name:         "caller-chosen name is used as it is",
+			namespace:    "default",
+			verification: &kargoapi.Verification{},
+			options: []AnalysisRunOption{
+				WithNamePrefix("prefix"),
+				WithNameSuffix("suffix"),
+				WithName("chosen-name"),
+			},
+			assertions: func(t *testing.T, ar *rolloutsapi.AnalysisRun, err error) {
+				require.NoError(t, err)
+				require.NotNil(t, ar)
+				assert.Equal(t, "chosen-name", ar.Name)
+			},
+		},
+		{
 			name:      "basic AnalysisRun creation",
 			namespace: "default",
 			cfg: Config{
