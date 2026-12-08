@@ -610,6 +610,27 @@ does the counting, so a count and the entries it counts cannot disagree; its
 vocabulary is `targetstatusstore.State`. Target health is not recorded, so no
 state speaks of it.
 
+VerificationRollouts exist only in the database too. One is the verification
+of the Freight a Stage holds, carried out on each Target the Stage governs:
+it records the Stage, the FreightCollection, the pace it runs at, and one row
+per Target naming that Target's AnalysisRun and where it stands. The
+AnalysisRuns themselves remain ordinary Kubernetes objects. The API server
+serves them under `/v1beta1/projects/{project}/verification-rollouts`:
+
+- `GET` lists them newest first, a page at a time, optionally narrowed by
+  `stage`, and by `freightCollection` within a Stage.
+- `GET .../{name}` serves one; `?targets=true` adds `status.targets`, which a
+  list never carries.
+- `POST` creates one for a Stage that verifies per Target
+  (`spec.targets.verification.runMode: PerTarget`) and the FreightCollection
+  it holds. The Targets are the ones the Stage governs at that moment and the
+  pace is the Stage's `spec.targets.updateStrategy`. Creating one marks the
+  Stage's older unfinished ones as abort-requested.
+
+Nothing in this repository carries a VerificationRollout out, so `POST`
+answers `501 Not Implemented` unless the server is built with
+`ServerConfig.VerificationRolloutsEnabled` set.
+
 To open a `psql` session against it:
 
 ```shell

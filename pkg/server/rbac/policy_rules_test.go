@@ -321,6 +321,14 @@ func TestNewRESTMapperGroupResolver(t *testing.T) {
 			},
 		},
 		{
+			name:     "VerificationRollouts are database-served",
+			resource: "verificationrollouts",
+			assert: func(t *testing.T, group string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.GroupVersion.Group, group)
+			},
+		},
+		{
 			name:     "an unknown resource is refused",
 			resource: "widgets",
 			assert: func(t *testing.T, _ string, err error) {

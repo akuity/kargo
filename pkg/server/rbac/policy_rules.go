@@ -225,8 +225,9 @@ type groupResolver func(resource string) (group string, err error)
 // Kubernetes RBAC rules in the Kargo API group, which is what a group-less
 // rule naming one of them must resolve to.
 var databaseResources = map[string]struct{}{
-	"targets":           {},
-	"promotionrollouts": {},
+	"targets":              {},
+	"promotionrollouts":    {},
+	"verificationrollouts": {},
 }
 
 // newRESTMapperGroupResolver returns a groupResolver backed by a RESTMapper. The

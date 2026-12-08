@@ -531,6 +531,146 @@ func (c *Client) CreatePromotionRollout(
 	return rollout, nil
 }
 
+// VerificationRolloutListOptions narrows and bounds a list of
+// VerificationRollouts, as the API's query parameters do. A list is one
+// page, newest first; the list's Continue names where the next page starts,
+// and is passed back as Continue to read it. FreightCollection narrows a
+// Stage's list to the verifications of one FreightCollection, and needs
+// Stage.
+type VerificationRolloutListOptions struct {
+	Stage             string
+	FreightCollection string
+	Continue          string
+	Limit             int32
+}
+
+// VerificationRolloutCreateOptions is what a VerificationRollout may be
+// created with besides its Stage and FreightCollection, as the API's request
+// body has it. Promotion names what last put the Freight in the Stage, and
+// is recorded as a note. RolloutsControllerInstanceID is the instance ID of
+// the Argo Rollouts controller that is to execute the AnalysisRuns, if it
+// has one.
+type VerificationRolloutCreateOptions struct {
+	Promotion                    string
+	RolloutsControllerInstanceID string
+}
+
+// ListVerificationRollouts returns one page of the Project's
+// VerificationRollouts, as the options narrow and bound it. The page's
+// metadata.continue is set when a further page may follow. No item carries
+// status.targets.
+func (c *Client) ListVerificationRollouts(
+	ctx context.Context,
+	project string,
+	opts VerificationRolloutListOptions,
+) (*kargoapi.VerificationRolloutList, error) {
+	req := c.api.CoreAPI.ListVerificationRollouts(ctx, project)
+	if opts.Stage != "" {
+		req = req.Stage(opts.Stage)
+	}
+	if opts.FreightCollection != "" {
+		req = req.FreightCollection(opts.FreightCollection)
+	}
+	if opts.Continue != "" {
+		req = req.Continue_(opts.Continue)
+	}
+	if opts.Limit > 0 {
+		req = req.Limit(opts.Limit)
+	}
+	list, resp, err := req.Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error listing VerificationRollouts in Project %q: %w", project, ResponseError(err, resp),
+		)
+	}
+	rollouts := &kargoapi.VerificationRolloutList{}
+	if err = convert(list, rollouts); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding VerificationRollouts in Project %q: %w", project, err,
+		)
+	}
+	return rollouts, nil
+}
+
+// GetVerificationRollout returns the named VerificationRollout, or nil if
+// there is no such VerificationRollout. With targets, its status.targets
+// says where each Target's AnalysisRun stands; without, it is left out.
+func (c *Client) GetVerificationRollout(
+	ctx context.Context,
+	project string,
+	name string,
+	targets bool,
+) (*kargoapi.VerificationRollout, error) {
+	req := c.api.CoreAPI.GetVerificationRollout(ctx, project, name)
+	if targets {
+		req = req.Targets(true)
+	}
+	model, resp, err := req.Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, fmt.Errorf(
+			"error getting VerificationRollout %q in Project %q: %w",
+			name, project, ResponseError(err, resp),
+		)
+	}
+	rollout := &kargoapi.VerificationRollout{}
+	if err = convert(model, rollout); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding VerificationRollout %q in Project %q: %w", name, project, err,
+		)
+	}
+	return rollout, nil
+}
+
+// CreateVerificationRollout asks the API server to verify the
+// FreightCollection the Stage holds on each Target the Stage governs now,
+// and returns the VerificationRollout it created. The API server resolves
+// the Targets and the pace, and refuses a FreightCollection other than the
+// one the Stage holds.
+func (c *Client) CreateVerificationRollout(
+	ctx context.Context,
+	project string,
+	stage string,
+	freightCollection string,
+	opts VerificationRolloutCreateOptions,
+) (*kargoapi.VerificationRollout, error) {
+	body := kargogen.CreateVerificationRolloutRequest{
+		Stage:             &stage,
+		FreightCollection: &freightCollection,
+	}
+	if opts.Promotion != "" {
+		body.Promotion = &opts.Promotion
+	}
+	if opts.RolloutsControllerInstanceID != "" {
+		body.RolloutsControllerInstanceID = &opts.RolloutsControllerInstanceID
+	}
+	model, resp, err := c.api.CoreAPI.CreateVerificationRollout(ctx, project).Body(body).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error creating VerificationRollout for Stage %q in Project %q: %w",
+			stage, project, ResponseError(err, resp),
+		)
+	}
+	rollout := &kargoapi.VerificationRollout{}
+	if err = convert(model, rollout); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding VerificationRollout for Stage %q in Project %q: %w", stage, project, err,
+		)
+	}
+	return rollout, nil
+}
+
 // convert re-encodes a model of the generated client as the API type it was
 // generated from. The two agree on their JSON, which is the only form either
 // is ever exchanged in.

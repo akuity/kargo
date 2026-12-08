@@ -10,6 +10,7 @@ import (
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/targets"
 	"github.com/akuity/kargo/pkg/server/targetstatuses"
+	"github.com/akuity/kargo/pkg/server/verificationrollouts"
 )
 
 // nolint: lll
@@ -280,6 +281,15 @@ func (s *server) setupRESTRouter(
 			promotionrollouts.New(
 				s.rolloutStore(),
 				s.rolloutCreator,
+				s.authorize,
+				s.client,
+			).Register(project)
+
+			// VerificationRollouts
+			// VerificationRollouts live in the database too; see above.
+			verificationrollouts.New(
+				s.verificationRolloutStore(),
+				s.verificationRolloutTargets(),
 				s.authorize,
 				s.client,
 			).Register(project)

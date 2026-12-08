@@ -28,6 +28,7 @@ import (
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
 	"github.com/akuity/kargo/pkg/database/targetstore"
+	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
 	"github.com/akuity/kargo/pkg/event"
 	httputil "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
@@ -37,6 +38,7 @@ import (
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/rbac"
+	"github.com/akuity/kargo/pkg/server/targets"
 )
 
 //go:embed all:ui
@@ -468,6 +470,28 @@ func (s *server) rolloutStore() promotionrolloutstore.Store {
 		return nil
 	}
 	return promotionrolloutstore.New(s.db, s.events)
+}
+
+// verificationRolloutStore returns the store for VerificationRollouts, or nil
+// when the server runs without a database.
+func (s *server) verificationRolloutStore() verificationrolloutstore.Store {
+	if s.db == nil {
+		return nil
+	}
+	return verificationrolloutstore.New(s.db, s.events)
+}
+
+// verificationRolloutTargets returns where the Targets a VerificationRollout
+// verifies are read from when one is created, or nil when the server does not
+// create them: it runs without a database, or has not been told that anything
+// carries VerificationRollouts out; see the VerificationRolloutsEnabled
+// option.
+func (s *server) verificationRolloutTargets() targets.Lister {
+	store := s.targetStore()
+	if store == nil || !s.cfg.VerificationRolloutsEnabled {
+		return nil
+	}
+	return store
 }
 
 // targetStatusStore returns the store that reads what is on record about

@@ -79,6 +79,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**CreateSharedConfigMap**](docs/CoreAPI.md#createsharedconfigmap) | **Post** /v1beta1/shared/configmaps | Create a shared ConfigMap
 *CoreAPI* | [**CreateSystemConfigMap**](docs/CoreAPI.md#createsystemconfigmap) | **Post** /v1beta1/system/configmaps | Create a system-level ConfigMap
 *CoreAPI* | [**CreateTarget**](docs/CoreAPI.md#createtarget) | **Post** /v1beta1/projects/{project}/targets | Create a Target
+*CoreAPI* | [**CreateVerificationRollout**](docs/CoreAPI.md#createverificationrollout) | **Post** /v1beta1/projects/{project}/verification-rollouts | Create a VerificationRollout
 *CoreAPI* | [**DeleteFreight**](docs/CoreAPI.md#deletefreight) | **Delete** /v1beta1/projects/{project}/freight/{freight-name-or-alias} | Delete a Freight resource
 *CoreAPI* | [**DeleteProject**](docs/CoreAPI.md#deleteproject) | **Delete** /v1beta1/projects/{project} | Delete a Project
 *CoreAPI* | [**DeleteProjectConfig**](docs/CoreAPI.md#deleteprojectconfig) | **Delete** /v1beta1/projects/{project}/config | Delete a ProjectConfig resource
@@ -104,6 +105,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**GetSystemConfigMap**](docs/CoreAPI.md#getsystemconfigmap) | **Get** /v1beta1/system/configmaps/{configmap} | Retrieve a system-level ConfigMap
 *CoreAPI* | [**GetTarget**](docs/CoreAPI.md#gettarget) | **Get** /v1beta1/projects/{project}/targets/{target-name} | Retrieve a Target
 *CoreAPI* | [**GetTargetStatusSummary**](docs/CoreAPI.md#gettargetstatussummary) | **Get** /v1beta1/projects/{project}/target-statuses/summary | Summarize Target statuses
+*CoreAPI* | [**GetVerificationRollout**](docs/CoreAPI.md#getverificationrollout) | **Get** /v1beta1/projects/{project}/verification-rollouts/{verification-rollout} | Retrieve a VerificationRollout
 *CoreAPI* | [**GetWarehouse**](docs/CoreAPI.md#getwarehouse) | **Get** /v1beta1/projects/{project}/warehouses/{warehouse} | Retrieve a Warehouse
 *CoreAPI* | [**ListClusterPromotionTasks**](docs/CoreAPI.md#listclusterpromotiontasks) | **Get** /v1beta1/shared/cluster-promotion-tasks | List ClusterPromotionTasks
 *CoreAPI* | [**ListImages**](docs/CoreAPI.md#listimages) | **Get** /v1beta1/projects/{project}/images | List container images
@@ -118,6 +120,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**ListTargetPromotions**](docs/CoreAPI.md#listtargetpromotions) | **Get** /v1beta1/projects/{project}/targets/{target-name}/promotions | List a Target&#39;s Promotions
 *CoreAPI* | [**ListTargetStatuses**](docs/CoreAPI.md#listtargetstatuses) | **Get** /v1beta1/projects/{project}/target-statuses | List Target statuses
 *CoreAPI* | [**ListTargets**](docs/CoreAPI.md#listtargets) | **Get** /v1beta1/projects/{project}/targets | List Targets
+*CoreAPI* | [**ListVerificationRollouts**](docs/CoreAPI.md#listverificationrollouts) | **Get** /v1beta1/projects/{project}/verification-rollouts | List VerificationRollouts
 *CoreAPI* | [**ListWarehouses**](docs/CoreAPI.md#listwarehouses) | **Get** /v1beta1/projects/{project}/warehouses | List Warehouses
 *CoreAPI* | [**PatchFreightAlias**](docs/CoreAPI.md#patchfreightalias) | **Patch** /v1beta1/projects/{project}/freight/{freight-name-or-alias}/alias | Patch a Freight resource&#39;s alias
 *CoreAPI* | [**PatchProjectConfigMap**](docs/CoreAPI.md#patchprojectconfigmap) | **Patch** /v1beta1/projects/{project}/configmaps/{configmap} | Patch a project-level ConfigMap
@@ -238,6 +241,7 @@ Class | Method | HTTP request | Description
  - [CreateRepoCredentialsRequest](docs/CreateRepoCredentialsRequest.md)
  - [CreateResourceResponse](docs/CreateResourceResponse.md)
  - [CreateResourceResult](docs/CreateResourceResult.md)
+ - [CreateVerificationRolloutRequest](docs/CreateVerificationRolloutRequest.md)
  - [CurrentStage](docs/CurrentStage.md)
  - [DeepLink](docs/DeepLink.md)
  - [DeleteResourceResponse](docs/DeleteResourceResponse.md)
@@ -553,6 +557,13 @@ Class | Method | HTTP request | Description
  - [V1alpha3WorkloadPodGroupSchedulingPolicy](docs/V1alpha3WorkloadPodGroupSchedulingPolicy.md)
  - [Verification](docs/Verification.md)
  - [VerificationInfo](docs/VerificationInfo.md)
+ - [VerificationRollout](docs/VerificationRollout.md)
+ - [VerificationRolloutAbortRequest](docs/VerificationRolloutAbortRequest.md)
+ - [VerificationRolloutList](docs/VerificationRolloutList.md)
+ - [VerificationRolloutSpec](docs/VerificationRolloutSpec.md)
+ - [VerificationRolloutStatus](docs/VerificationRolloutStatus.md)
+ - [VerificationRolloutTargetStatus](docs/VerificationRolloutTargetStatus.md)
+ - [VerificationRolloutUpdateStrategy](docs/VerificationRolloutUpdateStrategy.md)
  - [VerifiedStage](docs/VerifiedStage.md)
  - [VersionInfo](docs/VersionInfo.md)
  - [Warehouse](docs/Warehouse.md)

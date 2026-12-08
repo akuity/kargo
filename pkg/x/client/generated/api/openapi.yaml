@@ -2628,6 +2628,144 @@ paths:
       summary: List a Target's Promotions
       tags:
       - Core
+  /v1beta1/projects/{project}/verification-rollouts:
+    get:
+      description: |-
+        List a project's VerificationRollouts, one page at a time,
+        as a VerificationRolloutList resource. A Project or a Stage
+        may have had any number of them, so a list is never more
+        than one page, newest first: the Project's, or a Stage's, or
+        a Stage's verifications of one FreightCollection, the first
+        of which is the latest. When a page is full, the list's
+        metadata.continue names where the next page starts; pass it
+        as continue to read on. None is served with its
+        status.targets; retrieve one by name for those.
+      operationId: ListVerificationRollouts
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Only VerificationRollouts of this Stage
+        in: query
+        name: stage
+        schema:
+          type: string
+      - description: Only those of the FreightCollection with this ID; requires stage
+        in: query
+        name: freightCollection
+        schema:
+          type: string
+      - description: Previous page's metadata.continue
+        in: query
+        name: continue
+        schema:
+          type: string
+      - description: "The page size, at most 500; 50 if omitted"
+        in: query
+        name: limit
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationRolloutList"
+          description: VerificationRolloutList resource
+      security:
+      - BearerAuth: []
+      summary: List VerificationRollouts
+      tags:
+      - Core
+    post:
+      description: |-
+        Create a VerificationRollout, which verifies the Freight a
+        Stage holds on each of the Targets the Stage governs, with
+        one AnalysisRun for each. VerificationRollouts are managed
+        through this API rather than as Kubernetes resources, and
+        are created by the controller of the Stage they verify.
+        The Stage must select Targets, define a verification, and
+        verify per Target; the FreightCollection must be the one the
+        Stage holds. The Stage's selectors are resolved against the
+        project's Targets as the VerificationRollout is created, and
+        its update strategy against how many that is; both are
+        recorded for good. While the Stage governs no Targets the
+        response is a 409. Creating one asks the Stage's older
+        VerificationRollouts that have not finished to abort. A
+        server that runs nothing to carry VerificationRollouts out
+        responds 501.
+      operationId: CreateVerificationRollout
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVerificationRolloutRequest"
+        description: Create request
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationRollout"
+          description: VerificationRollout resource
+      security:
+      - BearerAuth: []
+      summary: Create a VerificationRollout
+      tags:
+      - Core
+      x-codegen-request-body-name: body
+  /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}:
+    get:
+      description: |-
+        Retrieve a VerificationRollout by name: the verification of
+        the Freight a Stage holds, rolled out across the Stage's
+        Targets as one AnalysisRun for each. Its status summarizes
+        those AnalysisRuns. With targets, status.targets also lists
+        every Target it verifies with the AnalysisRun verifying it
+        and that run's phase; there may be a great many, so they are
+        left out otherwise.
+      operationId: GetVerificationRollout
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: VerificationRollout name
+        in: path
+        name: verification-rollout
+        required: true
+        schema:
+          type: string
+      - description: Include status.targets
+        in: query
+        name: targets
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationRollout"
+          description: VerificationRollout resource
+      security:
+      - BearerAuth: []
+      summary: Retrieve a VerificationRollout
+      tags:
+      - Core
   /v1beta1/projects/{project}/warehouses:
     get:
       description: |-
@@ -4146,6 +4284,32 @@ components:
             type: object
           type: object
         error:
+          type: string
+      type: object
+    CreateVerificationRolloutRequest:
+      example:
+        freightCollection: freightCollection
+        promotion: promotion
+        rolloutsControllerInstanceID: rolloutsControllerInstanceID
+        stage: stage
+      properties:
+        freightCollection:
+          description: |-
+            FreightCollection is the ID of the FreightCollection to verify. It
+            must be the one the Stage holds.
+          type: string
+        promotion:
+          description: |-
+            Promotion optionally names the Promotion or PromotionRollout that last
+            put the Freight in the Stage. It is recorded as a note.
+          type: string
+        rolloutsControllerInstanceID:
+          description: |-
+            RolloutsControllerInstanceID is the instance ID of the Argo Rollouts
+            controller that is to execute the AnalysisRuns, if it has one.
+          type: string
+        stage:
+          description: Stage is the name of the Stage whose Freight is to be verified.
           type: string
       type: object
     DeleteResourceResponse:
@@ -16303,6 +16467,318 @@ components:
           description: StartTime is the time at which the Verification process was
             started.
           type: string
+      type: object
+    VerificationRollout:
+      example:
+        metadata:
+          annotations:
+            key: annotations
+          creationTimestamp: creationTimestamp
+          deletionGracePeriodSeconds: 0
+          deletionTimestamp: deletionTimestamp
+          finalizers:
+          - finalizers
+          - finalizers
+          generateName: generateName
+          generation: 6
+          labels:
+            key: labels
+          managedFields:
+          - apiVersion: apiVersion
+            fieldsType: fieldsType
+            fieldsV1: "{}"
+            manager: manager
+            operation: operation
+            subresource: subresource
+            time: time
+          - apiVersion: apiVersion
+            fieldsType: fieldsType
+            fieldsV1: "{}"
+            manager: manager
+            operation: operation
+            subresource: subresource
+            time: time
+          name: name
+          namespace: namespace
+          ownerReferences:
+          - apiVersion: apiVersion
+            blockOwnerDeletion: true
+            controller: true
+            kind: kind
+            name: name
+            uid: uid
+          - apiVersion: apiVersion
+            blockOwnerDeletion: true
+            controller: true
+            kind: kind
+            name: name
+            uid: uid
+          resourceVersion: resourceVersion
+          selfLink: selfLink
+          uid: uid
+        spec: "{}"
+        status: "{}"
+      properties:
+        metadata:
+          $ref: "#/components/schemas/V1ObjectMeta"
+        spec:
+          allOf:
+          - $ref: "#/components/schemas/VerificationRolloutSpec"
+          description: |-
+            Spec describes the Stage and the Freight the VerificationRollout
+            verifies.
+          type: object
+        status:
+          allOf:
+          - $ref: "#/components/schemas/VerificationRolloutStatus"
+          description: |-
+            Status describes the per-Target progress and the aggregate result of
+            the VerificationRollout's AnalysisRuns.
+          type: object
+      type: object
+    VerificationRolloutAbortRequest:
+      properties:
+        requestedAt:
+          description: RequestedAt is the time at which the abort was first requested.
+          type: string
+        requestedBy:
+          description: RequestedBy names who requested the abort.
+          type: string
+      type: object
+    VerificationRolloutList:
+      example:
+        items:
+        - metadata:
+            annotations:
+              key: annotations
+            creationTimestamp: creationTimestamp
+            deletionGracePeriodSeconds: 0
+            deletionTimestamp: deletionTimestamp
+            finalizers:
+            - finalizers
+            - finalizers
+            generateName: generateName
+            generation: 6
+            labels:
+              key: labels
+            managedFields:
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            name: name
+            namespace: namespace
+            ownerReferences:
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            resourceVersion: resourceVersion
+            selfLink: selfLink
+            uid: uid
+          spec: "{}"
+          status: "{}"
+        - metadata:
+            annotations:
+              key: annotations
+            creationTimestamp: creationTimestamp
+            deletionGracePeriodSeconds: 0
+            deletionTimestamp: deletionTimestamp
+            finalizers:
+            - finalizers
+            - finalizers
+            generateName: generateName
+            generation: 6
+            labels:
+              key: labels
+            managedFields:
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            - apiVersion: apiVersion
+              fieldsType: fieldsType
+              fieldsV1: "{}"
+              manager: manager
+              operation: operation
+              subresource: subresource
+              time: time
+            name: name
+            namespace: namespace
+            ownerReferences:
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            - apiVersion: apiVersion
+              blockOwnerDeletion: true
+              controller: true
+              kind: kind
+              name: name
+              uid: uid
+            resourceVersion: resourceVersion
+            selfLink: selfLink
+            uid: uid
+          spec: "{}"
+          status: "{}"
+        metadata:
+          continue: continue
+          remainingItemCount: 0
+          resourceVersion: resourceVersion
+          selfLink: selfLink
+          shardInfo: "{}"
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/VerificationRollout"
+          type: array
+        metadata:
+          $ref: "#/components/schemas/V1ListMeta"
+      type: object
+    VerificationRolloutSpec:
+      properties:
+        freightCollection:
+          description: |-
+            FreightCollection is the ID of the Stage's FreightCollection that is
+            verified. It is where the Stage records the result.
+          type: string
+        promotion:
+          description: |-
+            Promotion optionally names the Promotion or PromotionRollout that last
+            put the Freight in the Stage. It is a note for readers; nothing about
+            the verification depends on it.
+
+            +optional
+          type: string
+        rolloutsControllerInstanceID:
+          description: |-
+            RolloutsControllerInstanceID is the instance ID of the Argo Rollouts
+            controller that is to execute the VerificationRollout's AnalysisRuns.
+            It is recorded when the VerificationRollout is created because only
+            its creator knows it.
+
+            +optional
+          type: string
+        stage:
+          description: |-
+            Stage specifies the name of the Stage whose Freight is verified. The
+            Stage is in the same Project as the VerificationRollout.
+          type: string
+        updateStrategy:
+          allOf:
+          - $ref: "#/components/schemas/VerificationRolloutUpdateStrategy"
+          description: UpdateStrategy configures the pace of verifying the Targets.
+          type: object
+      type: object
+    VerificationRolloutStatus:
+      properties:
+        abortRequest:
+          allOf:
+          - $ref: "#/components/schemas/VerificationRolloutAbortRequest"
+          description: |-
+            AbortRequest records the request to abort the VerificationRollout, if
+            there has been one.
+          type: object
+        finishedAt:
+          description: FinishedAt is the time at which the VerificationRollout completed.
+          type: string
+        message:
+          description: |-
+            Message is a display message explaining the current Phase: what the
+            VerificationRollout is waiting on, how far its fan-out has progressed,
+            or why it did not succeed.
+          type: string
+        phase:
+          description: |-
+            Phase summarizes the VerificationRollout's AnalysisRuns in the terms a
+            Stage records a verification's result in.
+          type: string
+        startedAt:
+          description: StartedAt is the time at which the VerificationRollout started.
+          type: string
+        targets:
+          description: |-
+            Targets records the Targets the VerificationRollout verifies, in name
+            order, with what has become of each. It is a resolved list, not a
+            selector: the Stage's Target selectors are evaluated once, when the
+            VerificationRollout is created, and an entry outlives the Target it
+            names. The list may be long, so it is served only on request.
+          items:
+            $ref: "#/components/schemas/VerificationRolloutTargetStatus"
+          type: array
+      type: object
+    VerificationRolloutTargetStatus:
+      properties:
+        analysisRun:
+          description: |-
+            AnalysisRun is the name of the AnalysisRun verifying the Freight on
+            this Target. It is empty until one has been created. The AnalysisRun is
+            in the same Project as the VerificationRollout.
+          type: string
+        finishedAt:
+          description: |-
+            FinishedAt is the time at which the Target's verification was recorded
+            as having ended.
+          type: string
+        message:
+          description: |-
+            Message explains the Phase when there is something to explain, such as
+            why an AnalysisRun could not be created or did not succeed.
+          type: string
+        name:
+          description: Name is the name of the Target.
+          type: string
+        phase:
+          description: |-
+            Phase is the phase of that AnalysisRun. It is empty until one has been
+            created, unless the Target's verification ended without one.
+          type: string
+        startedAt:
+          description: StartedAt is the time at which the Target's AnalysisRun was
+            recorded.
+          type: string
+      type: object
+    VerificationRolloutUpdateStrategy:
+      properties:
+        maxConcurrent:
+          description: |-
+            MaxConcurrent specifies a number of Targets which can be verified at
+            the same time. Zero means there is no limit (default).
+
+            +optional
+          type: integer
+        maxFailures:
+          description: |-
+            MaxFailures specifies a number of Targets whose verification can fail
+            before the VerificationRollout is considered failed: N failing Targets
+            with maxFailures: N is a success, N+1 is a failure. Defaults to 0,
+            meaning no failures tolerated.
+
+            +optional
+          type: integer
       type: object
     VerifiedStage:
       properties:

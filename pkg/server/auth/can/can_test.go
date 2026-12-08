@@ -100,6 +100,15 @@ func TestAccess(t *testing.T) {
 			},
 		},
 		{
+			name:   "VerificationRollout",
+			access: Get().VerificationRollout("kargo-demo", "uat.01A.abc1234"),
+			expected: Access{
+				Verb:     "get",
+				Resource: kargoResource("verificationrollouts"),
+				Key:      types.NamespacedName{Namespace: "kargo-demo", Name: "uat.01A.abc1234"},
+			},
+		},
+		{
 			name:   "Warehouse",
 			access: Get().Warehouse("kargo-demo", "images"),
 			expected: Access{

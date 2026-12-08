@@ -52,8 +52,11 @@ rules:
   - kargo.akuity.io
   resources:
   # Targets are created and maintained by the controller that manages
-  # them, never by a person, so admins only read them.
+  # them, never by a person, so admins only read them. Likewise
+  # VerificationRollouts, which the controller of the Stage they verify
+  # creates.
   - targets
+  - verificationrollouts
   verbs:
   - get
   - list
@@ -230,6 +233,7 @@ rules:
   - promotiontasks
   - stages
   - targets
+  - verificationrollouts
   - warehouses
   verbs:
   - get
