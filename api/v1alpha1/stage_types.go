@@ -1067,6 +1067,11 @@ type AnalysisRunKind string
 const AnalysisRunKindRun = "argoproj.io/v1alpha1, Kind=AnalysisRun"
 const AnalysisRunKindLegacy = ""
 
+// AnalysisRunKindVerificationRollout is the kind of an AnalysisRunReference
+// that names a VerificationRollout: a verification rolled out across a
+// Stage's Targets, with one AnalysisRun for each.
+const AnalysisRunKindVerificationRollout = "kargo.akuity.io/v1alpha1, Kind=VerificationRollout"
+
 // AnalysisRunReference is a reference to an AnalysisRun.
 type AnalysisRunReference struct {
 	// Namespace is the namespace of the AnalysisRun.
