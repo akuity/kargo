@@ -44,12 +44,29 @@ func serveTLS(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go reloader.poll(ctx, pollInterval)
-	srv.TLSConfig = &tls.Config{
+	// The TLS settings belong to this listener rather than to srv, so one
+	// *http.Server can serve several listeners, each with its own
+	// certificate.
+	return srv.Serve(tls.NewListener(l, &tls.Config{
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: reloader.getCertificate,
+		NextProtos:     nextProtos(srv.Protocols),
+	}))
+}
+
+// nextProtos returns the ALPN protocols to offer over TLS for a server with the
+// given protocols, the way http.Server.ServeTLS does: HTTP/2 first when it is
+// enabled, then HTTP/1.1. A nil protocols enables both, as it does for
+// http.Server.
+func nextProtos(protocols *http.Protocols) []string {
+	var protos []string
+	if protocols == nil || protocols.HTTP2() {
+		protos = append(protos, "h2")
 	}
-	// The certificate comes from srv.TLSConfig, so no paths are passed here.
-	return srv.ServeTLS(l, "", "")
+	if protocols == nil || protocols.HTTP1() {
+		protos = append(protos, "http/1.1")
+	}
+	return protos
 }
 
 // certReloader holds a certificate loaded from a certificate file and key

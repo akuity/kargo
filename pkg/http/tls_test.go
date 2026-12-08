@@ -95,6 +95,119 @@ func TestServeTLS(t *testing.T) {
 	}
 }
 
+func TestServeTLS_SharedServer(t *testing.T) {
+	t.Parallel()
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		ReadHeaderTimeout: time.Second,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	errCh := make(chan error, 2)
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, srv.Shutdown(context.Background()))
+		for range 2 {
+			require.ErrorIs(t, <-errCh, http.ErrServerClosed)
+		}
+	})
+
+	// Two listeners on one server, each with its own certificate, the way
+	// the API server serves its public and internal ports.
+	serve := func() (string, []byte) {
+		dir := t.TempDir()
+		certPath := filepath.Join(dir, "tls.crt")
+		keyPath := filepath.Join(dir, "tls.key")
+		certPEM := writeServingCert(t, certPath, keyPath)
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		go func() {
+			errCh <- serveTLS(ctx, srv, l, certPath, keyPath, 100*time.Millisecond)
+		}()
+		return l.Addr().String(), certPEM
+	}
+	addrA, certA := serve()
+	addrB, certB := serve()
+
+	require.NoError(t, dialTrusting(addrA, certA))
+	require.NoError(t, dialTrusting(addrB, certB))
+	require.Error(t, dialTrusting(addrA, certB))
+	require.Error(t, dialTrusting(addrB, certA))
+}
+
+func TestServeTLS_NegotiatesProtocols(t *testing.T) {
+	testCases := []struct {
+		name      string
+		protocols func() *http.Protocols
+		expected  string
+	}{
+		{
+			name:      "HTTP/2 by default",
+			protocols: func() *http.Protocols { return nil },
+			expected:  "h2",
+		},
+		{
+			name: "HTTP/2 when the server enables it",
+			protocols: func() *http.Protocols {
+				p := new(http.Protocols)
+				p.SetHTTP1(true)
+				p.SetHTTP2(true)
+				p.SetUnencryptedHTTP2(true)
+				return p
+			},
+			expected: "h2",
+		},
+		{
+			name: "HTTP/1.1 when the server enables only that",
+			protocols: func() *http.Protocols {
+				p := new(http.Protocols)
+				p.SetHTTP1(true)
+				return p
+			},
+			expected: "http/1.1",
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			certPath := filepath.Join(dir, "tls.crt")
+			keyPath := filepath.Join(dir, "tls.key")
+			certPEM := writeServingCert(t, certPath, keyPath)
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			srv := &http.Server{
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusOK)
+				}),
+				ReadHeaderTimeout: time.Second,
+				Protocols:         testCase.protocols(),
+			}
+			errCh := make(chan error, 1)
+			go func() {
+				errCh <- serveTLS(t.Context(), srv, l, certPath, keyPath, time.Hour)
+			}()
+			t.Cleanup(func() {
+				require.NoError(t, srv.Shutdown(context.Background()))
+				require.ErrorIs(t, <-errCh, http.ErrServerClosed)
+			})
+
+			pool := x509.NewCertPool()
+			require.True(t, pool.AppendCertsFromPEM(certPEM))
+			client := &http.Client{Transport: &http.Transport{
+				TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool},
+				ForceAttemptHTTP2: true,
+			}}
+			resp, err := client.Get("https://" + l.Addr().String())
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			require.Equal(t, testCase.expected, resp.TLS.NegotiatedProtocol)
+		})
+	}
+}
+
 func TestServeTLS_MissingCertificate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
