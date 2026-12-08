@@ -13,11 +13,8 @@ export const isInstantPromoteHeld = (event: Event | null) =>
 export const canPromoteInstantly = (activatorEvent: Event | null) =>
   !activatorEvent?.type.startsWith('key');
 
-export const dropToPromoteTitle = (controlFlow: boolean, instant: boolean) => {
-  const title = controlFlow ? 'Drop to promote downstream' : 'Drop to promote';
-
-  return instant ? `${title} instantly` : title;
-};
+export const dropToPromoteTitle = (controlFlow: boolean) =>
+  controlFlow ? 'Drop to promote downstream' : 'Drop to promote';
 
 // always false outside a drag
 export const InstantPromoteContext = createContext(false);
