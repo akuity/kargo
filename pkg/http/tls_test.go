@@ -105,10 +105,12 @@ func TestServeTLS_SharedServer(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	errCh := make(chan error, 2)
+	// Counts the serving goroutines started, so cleanup waits only for those.
+	var serving int
 	t.Cleanup(func() {
 		cancel()
 		require.NoError(t, srv.Shutdown(context.Background()))
-		for range 2 {
+		for range serving {
 			require.ErrorIs(t, <-errCh, http.ErrServerClosed)
 		}
 	})
@@ -122,6 +124,7 @@ func TestServeTLS_SharedServer(t *testing.T) {
 		certPEM := writeServingCert(t, certPath, keyPath)
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		require.NoError(t, err)
+		serving++
 		go func() {
 			errCh <- serveTLS(ctx, srv, l, certPath, keyPath, 100*time.Millisecond)
 		}()
@@ -204,6 +207,59 @@ func TestServeTLS_NegotiatesProtocols(t *testing.T) {
 			require.NoError(t, resp.Body.Close())
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			require.Equal(t, testCase.expected, resp.TLS.NegotiatedProtocol)
+		})
+	}
+}
+
+func TestNextProtos(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name      string
+		protocols func() *http.Protocols
+		godebug   string
+		expected  []string
+	}{
+		{
+			name:      "HTTP/2 and HTTP/1.1 by default",
+			protocols: func() *http.Protocols { return nil },
+			expected:  []string{"h2", "http/1.1"},
+		},
+		{
+			name:      "HTTP/1.1 only when GODEBUG turns HTTP/2 off",
+			protocols: func() *http.Protocols { return nil },
+			godebug:   "x=1,http2server=0",
+			expected:  []string{"http/1.1"},
+		},
+		{
+			name:      "last GODEBUG setting wins",
+			protocols: func() *http.Protocols { return nil },
+			godebug:   "http2server=0,http2server=1",
+			expected:  []string{"h2", "http/1.1"},
+		},
+		{
+			name:      "HTTP/1.1 only for empty protocols",
+			protocols: func() *http.Protocols { return new(http.Protocols) },
+			expected:  []string{"http/1.1"},
+		},
+		{
+			name: "configured protocols ignore GODEBUG",
+			protocols: func() *http.Protocols {
+				p := new(http.Protocols)
+				p.SetHTTP2(true)
+				return p
+			},
+			godebug:  "http2server=0",
+			expected: []string{"h2"},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(
+				t,
+				testCase.expected,
+				nextProtos(testCase.protocols(), testCase.godebug),
+			)
 		})
 	}
 }

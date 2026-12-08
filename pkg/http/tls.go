@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -50,23 +52,55 @@ func serveTLS(
 	return srv.Serve(tls.NewListener(l, &tls.Config{
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: reloader.getCertificate,
-		NextProtos:     nextProtos(srv.Protocols),
+		NextProtos:     nextProtos(srv.Protocols, os.Getenv("GODEBUG")),
 	}))
 }
 
-// nextProtos returns the ALPN protocols to offer over TLS for a server with the
-// given protocols, the way http.Server.ServeTLS does: HTTP/2 first when it is
-// enabled, then HTTP/1.1. A nil protocols enables both, as it does for
-// http.Server.
-func nextProtos(protocols *http.Protocols) []string {
+// nextProtos returns the ALPN protocols to offer over TLS, the way
+// http.Server.ServeTLS does: HTTP/2 first when the server serves it, then
+// HTTP/1.1. protocols is the server's Protocols and godebug is the value of
+// the GODEBUG environment variable.
+//
+// The server's TLSNextProto is not consulted, as http.Server.Serve writes it
+// when setting up HTTP/2, so reading it could race with another listener
+// being served by the same server. Kargo never sets it.
+func nextProtos(protocols *http.Protocols, godebug string) []string {
+	var http1, http2 bool
+	switch {
+	case protocols == nil:
+		// As for http.Server, both are on by default, but GODEBUG=http2server=0
+		// turns HTTP/2 off.
+		http1 = true
+		http2 = godebugValue(godebug, "http2server") != "0"
+	case !protocols.HTTP1() && !protocols.HTTP2() &&
+		!protocols.UnencryptedHTTP2():
+		// As for http.Server, empty Protocols means HTTP/1 only.
+		http1 = true
+	default:
+		http1 = protocols.HTTP1()
+		http2 = protocols.HTTP2()
+	}
 	var protos []string
-	if protocols == nil || protocols.HTTP2() {
+	if http2 {
 		protos = append(protos, "h2")
 	}
-	if protocols == nil || protocols.HTTP1() {
+	if http1 {
 		protos = append(protos, "http/1.1")
 	}
 	return protos
+}
+
+// godebugValue returns the value of key in godebug, a GODEBUG environment
+// variable value, or "" if it is not set. As for the Go runtime, the last
+// setting of key wins.
+func godebugValue(godebug string, key string) string {
+	var value string
+	for setting := range strings.SplitSeq(godebug, ",") {
+		if k, v, ok := strings.Cut(setting, "="); ok && k == key {
+			value = v
+		}
+	}
+	return value
 }
 
 // certReloader holds a certificate loaded from a certificate file and key
