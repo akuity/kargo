@@ -1814,6 +1814,60 @@ func Test_webhook_validateTargets(t *testing.T) {
 
 			},
 		},
+		{
+			name: "empty verification run mode is valid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
+			},
+		},
+		{
+			name: "PerStage verification run mode is valid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{
+					VerificationRunMode: kargoapi.VerificationRunModePerStage,
+				},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
+			},
+		},
+		{
+			name: "PerTarget verification run mode is valid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{
+					VerificationRunMode: kargoapi.VerificationRunModePerTarget,
+				},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
+			},
+		},
+		{
+			name: "unknown verification run mode is invalid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{
+					VerificationRunMode: "PerCluster",
+				},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Len(t, errs, 1)
+				require.Equal(t, field.ErrorTypeNotSupported, errs[0].Type)
+				require.Equal(t, "targets.verification.runMode", errs[0].Field)
+				require.Equal(
+					t,
+					kargoapi.VerificationRunMode("PerCluster"),
+					errs[0].BadValue,
+				)
+				require.Equal(
+					t,
+					`supported values: "PerStage", "PerTarget"`,
+					errs[0].Detail,
+				)
+			},
+		},
 	}
 	w := &webhook{}
 	for _, testCase := range testCases {
