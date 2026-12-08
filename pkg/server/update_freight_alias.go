@@ -35,7 +35,7 @@ func (s *server) patchFreightAliasHandler(c *gin.Context) {
 		return
 	}
 
-	if err := s.authorize(ctx, can.Update().Freight(project, nameOrAlias)); err != nil {
+	if err := s.authorize(ctx, can.Patch().Freight(project, nameOrAlias)); err != nil {
 		_ = c.Error(err)
 		return
 	}

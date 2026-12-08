@@ -70,7 +70,7 @@ func (s *server) watchPromotion(c *gin.Context, project, name string) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
-		_ = c.Error(fmt.Errorf("watch promotio: %w", err))
+		_ = c.Error(fmt.Errorf("watch promotion: %w", err))
 		return
 	}
 	s.watchResources(c, watcher, nil)
