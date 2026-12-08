@@ -70,7 +70,7 @@ export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
 
   const controlFlow = isStageControlFlow(stage);
 
-  let title = dropToPromoteTitle(controlFlow, instantHeld);
+  let title = dropToPromoteTitle(controlFlow);
   let detail: string | undefined;
 
   if (showBlocked) {
@@ -106,19 +106,29 @@ export const DropOverlay = ({ isOver, eligible, stage }: Props) => {
     >
       <span
         className={classNames(
-          'text-xs font-semibold leading-4',
+          'relative text-xs font-semibold leading-4',
           showReject && 'text-[color:var(--kargo-color-error)]'
         )}
       >
-        {showPromote && instantHeld && <FontAwesomeIcon icon={faBoltLightning} className='mr-1' />}
+        {showPromote && (
+          // Holding Shift lights the bolt and changes nothing else: it hangs
+          // off the title's left edge, so the title never moves. Red, as the
+          // bolt on the menu's instant promote.
+          <FontAwesomeIcon
+            icon={faBoltLightning}
+            className={classNames(
+              'absolute right-full top-1/2 mr-1.5 -translate-y-1/2',
+              'text-[color:var(--kargo-color-error)] transition-opacity duration-150',
+              !instantHeld && 'opacity-0'
+            )}
+          />
+        )}
         {title}
       </span>
       {showPromote && canPromoteInstantly(dndContext.activatorEvent) && (
         // on every slot, so the choice can be made before reaching one
         <span className='text-[11px] leading-[14px] text-[color:var(--kargo-color-text-tertiary)]'>
-          {instantHeld ? 'Release' : 'Hold'}{' '}
-          <kbd className={keyClassName}>{instantPromoteKeyLabel}</kbd>{' '}
-          {instantHeld ? 'to review first' : 'to promote instantly'}
+          Hold <kbd className={keyClassName}>{instantPromoteKeyLabel}</kbd> to promote instantly
         </span>
       )}
       {detail && (
