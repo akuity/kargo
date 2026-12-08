@@ -671,6 +671,37 @@ func (c *Client) CreateVerificationRollout(
 	return rollout, nil
 }
 
+// AbortVerificationRollout asks the API server to abort the named
+// VerificationRollout and returns it as it then stands: Aborted if it had
+// not started, and otherwise as it was, with status.abortRequest set, for
+// whatever carries it out to stop. Asking again is not an error. IsNotFound
+// says there is no such VerificationRollout, and IsConflict that it has
+// already finished; a caller that only wants it stopped can take either as
+// done.
+func (c *Client) AbortVerificationRollout(
+	ctx context.Context,
+	project string,
+	name string,
+) (*kargoapi.VerificationRollout, error) {
+	model, resp, err := c.api.CoreAPI.AbortVerificationRollout(ctx, project, name).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error aborting VerificationRollout %q in Project %q: %w",
+			name, project, ResponseError(err, resp),
+		)
+	}
+	rollout := &kargoapi.VerificationRollout{}
+	if err = convert(model, rollout); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding VerificationRollout %q in Project %q: %w", name, project, err,
+		)
+	}
+	return rollout, nil
+}
+
 // convert re-encodes a model of the generated client as the API type it was
 // generated from. The two agree on their JSON, which is the only form either
 // is ever exchanged in.
@@ -724,6 +755,20 @@ func IsRetryable(err error) bool {
 	return errors.As(err, &netErr) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, context.Canceled)
+}
+
+// IsNotFound reports whether err is the API server answering that what a
+// request names does not exist.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+}
+
+// IsConflict reports whether err is the API server refusing a request
+// because of the state of what it names.
+func IsConflict(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict
 }
 
 // IsForbidden reports whether err is the API server refusing a request for

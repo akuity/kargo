@@ -52,6 +52,7 @@ var (
 		CreateVerificationRollout(
 			context.Context, string, string, string, VerificationRolloutCreateOptions,
 		) (*kargoapi.VerificationRollout, error)
+		AbortVerificationRollout(context.Context, string, string) (*kargoapi.VerificationRollout, error)
 	} = (*Client)(nil)
 )
 
@@ -1006,6 +1007,30 @@ func newVerificationRolloutServer(
 		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})
+	mux.HandleFunc("POST "+collection+"/{name}/abort", func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		for _, rollout := range rollouts {
+			if rollout.Name != r.PathValue("name") {
+				continue
+			}
+			if rollout.Status.Phase.IsTerminal() {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error": "the VerificationRollout has already finished as " + string(rollout.Status.Phase),
+				})
+				return
+			}
+			rollout.Status.Targets = nil
+			rollout.Status.AbortRequest = &kargoapi.VerificationRolloutAbortRequest{
+				RequestedAt: metav1.NewTime(time.Unix(1700000000, 0).UTC()),
+				RequestedBy: "shard-eu",
+			}
+			writeJSON(w, http.StatusOK, rollout)
+			return
+		}
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	})
 	mux.HandleFunc("POST "+collection, func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
 			return
@@ -1208,6 +1233,41 @@ func TestClientVerificationRollouts(t *testing.T) {
 		)
 		require.True(t, IsRetryable(err))
 	})
+
+	t.Run("aborts a VerificationRollout", func(t *testing.T) {
+		rollout, err := c.AbortVerificationRollout(t.Context(), "demo", "prod.01B.abc1234")
+		require.NoError(t, err)
+		require.Equal(t, "prod.01B.abc1234", rollout.Name)
+		require.Equal(t, kargoapi.VerificationPhaseRunning, rollout.Status.Phase)
+		require.NotNil(t, rollout.Status.AbortRequest)
+		require.Equal(t, "shard-eu", rollout.Status.AbortRequest.RequestedBy)
+		require.Equal(t, int64(1700000000), rollout.Status.AbortRequest.RequestedAt.Unix())
+	})
+
+	t.Run("aborting one that does not exist is not found", func(t *testing.T) {
+		_, err := c.AbortVerificationRollout(t.Context(), "demo", "prod.01Z.abc1234")
+		require.ErrorContains(
+			t, err, `error aborting VerificationRollout "prod.01Z.abc1234" in Project "demo"`,
+		)
+		require.True(t, IsNotFound(err))
+		require.False(t, IsConflict(err))
+		require.False(t, IsRetryable(err))
+	})
+
+	t.Run("aborting one that has finished is a conflict", func(t *testing.T) {
+		_, err := c.AbortVerificationRollout(t.Context(), "demo", "staging.01A.abc1234")
+		require.ErrorContains(t, err, "has already finished as Successful")
+		require.True(t, IsConflict(err))
+		require.False(t, IsNotFound(err))
+		require.False(t, IsRetryable(err))
+	})
+
+	t.Run("a failed abort can be retried", func(t *testing.T) {
+		_, err := c.AbortVerificationRollout(t.Context(), "broken", "prod.01B.abc1234")
+		require.True(t, IsRetryable(err))
+		require.False(t, IsNotFound(err))
+		require.False(t, IsConflict(err))
+	})
 }
 
 func TestIsRetryable(t *testing.T) {
@@ -1317,6 +1377,39 @@ func TestIsForbidden(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, testCase.expected, IsForbidden(testCase.err))
+		})
+	}
+}
+
+func TestIsNotFoundAndIsConflict(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name     string
+		err      error
+		notFound bool
+		conflict bool
+	}{
+		{name: "nil"},
+		{name: "not an API error", err: errors.New("connection refused")},
+		{name: "another status", err: &APIError{StatusCode: http.StatusForbidden}},
+		{name: "not found", err: &APIError{StatusCode: http.StatusNotFound}, notFound: true},
+		{name: "conflict", err: &APIError{StatusCode: http.StatusConflict}, conflict: true},
+		{
+			name:     "wrapped not found",
+			err:      errors.Join(errors.New("outer"), &APIError{StatusCode: http.StatusNotFound}),
+			notFound: true,
+		},
+		{
+			name:     "wrapped conflict",
+			err:      errors.Join(errors.New("outer"), &APIError{StatusCode: http.StatusConflict}),
+			conflict: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, testCase.notFound, IsNotFound(testCase.err))
+			require.Equal(t, testCase.conflict, IsConflict(testCase.err))
 		})
 	}
 }

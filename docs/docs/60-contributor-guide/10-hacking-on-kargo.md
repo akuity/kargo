@@ -626,6 +626,10 @@ serves them under `/v1beta1/projects/{project}/verification-rollouts`:
   it holds. The Targets are the ones the Stage governs at that moment and the
   pace is the Stage's `spec.targets.updateStrategy`. Creating one marks the
   Stage's older unfinished ones as abort-requested.
+- `POST .../{name}/abort` asks one to stop. One that has not started ends at
+  once, as `Aborted`; one that is running records the request in
+  `status.abortRequest` for whatever carries it out to act on. One that has
+  finished answers `409 Conflict`.
 
 Nothing in this repository carries a VerificationRollout out, so `POST`
 answers `501 Not Implemented` unless the server is built with

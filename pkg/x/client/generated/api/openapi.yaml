@@ -2766,6 +2766,44 @@ paths:
       summary: Retrieve a VerificationRollout
       tags:
       - Core
+  /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/abort:
+    post:
+      description: |-
+        Abort a VerificationRollout by name. A Pending one has created
+        no AnalysisRuns, so it ends at once, as Aborted. A Running one
+        is asked to stop: it creates no more AnalysisRuns, those still
+        running are terminated, and it ends as Aborted once they have
+        stopped. Until then the request is served as its
+        status.abortRequest. Asking again changes nothing. One that
+        has already finished cannot be aborted, and the response is a
+        409. The response is the VerificationRollout as it now
+        stands, without status.targets.
+      operationId: AbortVerificationRollout
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: VerificationRollout name
+        in: path
+        name: verification-rollout
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationRollout"
+          description: VerificationRollout resource
+      security:
+      - BearerAuth: []
+      summary: Abort a VerificationRollout
+      tags:
+      - Core
   /v1beta1/projects/{project}/warehouses:
     get:
       description: |-

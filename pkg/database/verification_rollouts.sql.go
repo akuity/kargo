@@ -12,6 +12,82 @@ import (
 	"github.com/google/uuid"
 )
 
+const abortVerificationRollout = `-- name: AbortVerificationRollout :one
+UPDATE verification_rollouts SET
+    abort_requested_at = COALESCE(abort_requested_at, clock_timestamp()),
+    abort_requested_by = CASE
+        WHEN abort_requested_at IS NULL THEN $1::text
+        ELSE abort_requested_by
+    END,
+    status_phase = CASE
+        WHEN status_phase = 'Pending' THEN 'Aborted'
+        ELSE status_phase
+    END,
+    status_message = CASE
+        WHEN status_phase = 'Pending' THEN $2::text
+        ELSE status_message
+    END,
+    status_finished_at = CASE
+        WHEN status_phase = 'Pending' THEN clock_timestamp()
+        ELSE status_finished_at
+    END,
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE project_name = $3
+    AND name = $4
+    AND status_phase IN ('Pending', 'Running')
+RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
+`
+
+type AbortVerificationRolloutParams struct {
+	RequestedBy   string
+	StatusMessage string
+	ProjectName   string
+	Name          string
+}
+
+// Records a request to abort the VerificationRollout and returns the row as
+// it now stands. Only one that has not finished can be aborted; one that has
+// is left alone and nothing is returned. The first request is kept: a second
+// leaves who asked and when as they were.
+//
+// A Pending one has created no AnalysisRuns, so it ends here, as Aborted with
+// the given message, never having started. A Running one keeps its status,
+// which the reconciler owns: it acts on the request. Every SET expression
+// reads the row as it was before the update. The version advances either
+// way, so a reconciler that read the row before the request cannot write
+// over it.
+func (q *Queries) AbortVerificationRollout(ctx context.Context, arg AbortVerificationRolloutParams) (VerificationRolloutRow, error) {
+	row := q.db.QueryRow(ctx, abortVerificationRollout,
+		arg.RequestedBy,
+		arg.StatusMessage,
+		arg.ProjectName,
+		arg.Name,
+	)
+	var i VerificationRolloutRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectName,
+		&i.Name,
+		&i.StageID,
+		&i.StageName,
+		&i.FreightCollectionID,
+		&i.PromotionName,
+		&i.RolloutsControllerInstanceID,
+		&i.MaxConcurrent,
+		&i.MaxFailures,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StatusPhase,
+		&i.StatusMessage,
+		&i.StatusStartedAt,
+		&i.StatusFinishedAt,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
+	)
+	return i, err
+}
+
 const createVerificationRollout = `-- name: CreateVerificationRollout :one
 
 WITH stage AS (

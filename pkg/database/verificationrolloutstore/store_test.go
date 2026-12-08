@@ -37,6 +37,12 @@ func TestSupersededMessage(t *testing.T) {
 	)
 }
 
+func TestAbortedMessage(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "Aborted before it started", abortedMessage(""))
+	require.Equal(t, "Aborted by admin before it started", abortedMessage("admin"))
+}
+
 func TestCheckPreconditions(t *testing.T) {
 	t.Parallel()
 	id := uuid.MustParse("11111111-2222-3333-4444-555555555555")

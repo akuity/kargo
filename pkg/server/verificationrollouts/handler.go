@@ -80,6 +80,10 @@ func (h *Handler) Register(project *gin.RouterGroup) {
 	)
 	group.GET("", h.require(can.List(), listAnalysisRuns), h.list)
 	group.GET("/:"+paramName, h.require(can.Get(), listAnalysisRuns), h.get)
+	// Aborting one changes it, so it takes update. Whoever may stop a
+	// Stage's verification does so through the Stage; this is what the
+	// Stage's controller then calls.
+	group.POST("/:"+paramName+"/abort", h.require(can.Update()), h.abort)
 }
 
 // listAnalysisRuns is the access to list the AnalysisRuns of the Project. A

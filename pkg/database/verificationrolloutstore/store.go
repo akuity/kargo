@@ -107,6 +107,7 @@ type Store interface {
 		database.VerificationRolloutRow,
 		[]TargetStatus,
 	) (database.VerificationRolloutRow, error)
+	Abort(context.Context, string, string, string) (database.VerificationRolloutRow, error)
 }
 
 type store struct {
@@ -401,6 +402,79 @@ func statusArgs(
 		args.TargetMessages[i] = target.Message
 	}
 	return args
+}
+
+// Abort records a request, by the named user, to abort the named
+// VerificationRollout, and returns the row as stored. A Pending one has
+// created no AnalysisRuns, so it ends at once, as Aborted. A Running one
+// only records the request, which the reconciler acts on. One asked to abort
+// before keeps the first request, and is not an error. database.ErrNotFound
+// says there is no such VerificationRollout, and database.ErrConflict that
+// it has already finished.
+func (s *store) Abort(
+	ctx context.Context,
+	project string,
+	name string,
+	requestedBy string,
+) (database.VerificationRolloutRow, error) {
+	// The event about the abort carries the row as it was, so the row is
+	// read first, only when there is somewhere to publish to. The abort has
+	// no version precondition, so a write in between is announced as the
+	// abort's, as for an unconditional UpdateStatus.
+	var old *database.VerificationRolloutRow
+	if s.events != nil {
+		current, err := s.Get(ctx, project, name)
+		if err != nil {
+			return database.VerificationRolloutRow{}, err
+		}
+		old = &current
+	}
+	row, err := s.queries.AbortVerificationRollout(ctx, database.AbortVerificationRolloutParams{
+		RequestedBy:   requestedBy,
+		StatusMessage: abortedMessage(requestedBy),
+		ProjectName:   project,
+		Name:          name,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.abortMissed(ctx, project, name)
+	}
+	if err != nil {
+		return database.VerificationRolloutRow{}, rolloutError(err, project, name)
+	}
+	// Only the first request changes what the VerificationRollout is asked
+	// to do. A repeated one is not announced.
+	if old != nil && old.AbortRequestedAt == nil {
+		s.publishUpdated(ctx, *old, row)
+	}
+	return row, nil
+}
+
+// abortedMessage is the message recorded on a VerificationRollout that
+// ended, before it started, because the named user aborted it.
+func abortedMessage(requestedBy string) string {
+	if requestedBy == "" {
+		return "Aborted before it started"
+	}
+	return fmt.Sprintf("Aborted by %s before it started", requestedBy)
+}
+
+// abortMissed explains an abort that matched no row: either the
+// VerificationRollout does not exist, or it has already finished.
+func (s *store) abortMissed(ctx context.Context, project, name string) error {
+	current, err := s.queries.GetVerificationRollout(ctx, database.GetVerificationRolloutParams{
+		ProjectName: project,
+		Name:        name,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return database.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(
+		"%w: the VerificationRollout has already finished as %s",
+		database.ErrConflict, current.StatusPhase,
+	)
 }
 
 // updateMissed explains an update that matched no row: either the

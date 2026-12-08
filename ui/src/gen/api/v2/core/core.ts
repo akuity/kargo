@@ -6458,6 +6458,116 @@ export function useGetVerificationRollout<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export type abortVerificationRolloutResponse200 = {
+  data: VerificationRollout;
+  status: 200;
+};
+
+export type abortVerificationRolloutResponseSuccess = abortVerificationRolloutResponse200 & {
+  headers: Headers;
+};
+export type abortVerificationRolloutResponse = abortVerificationRolloutResponseSuccess;
+
+export const getAbortVerificationRolloutUrl = (project: string, verificationRollout: string) => {
+  return `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}/abort`;
+};
+
+/**
+ * Abort a VerificationRollout by name. A Pending one has created
+ * no AnalysisRuns, so it ends at once, as Aborted. A Running one
+ * is asked to stop: it creates no more AnalysisRuns, those still
+ * running are terminated, and it ends as Aborted once they have
+ * stopped. Until then the request is served as its
+ * status.abortRequest. Asking again changes nothing. One that
+ * has already finished cannot be aborted, and the response is a
+ * 409. The response is the VerificationRollout as it now
+ * stands, without status.targets.
+ * @summary Abort a VerificationRollout
+ */
+export const abortVerificationRollout = async (
+  project: string,
+  verificationRollout: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<abortVerificationRolloutResponse> => {
+  return customFetch<abortVerificationRolloutResponse>(
+    getAbortVerificationRolloutUrl(project, verificationRollout),
+    {
+      ...options,
+      method: 'POST'
+    }
+  );
+};
+
+export const getAbortVerificationRolloutMutationKey = () => ['abortVerificationRollout'] as const;
+
+export const getAbortVerificationRolloutMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof abortVerificationRollout>>,
+    TError,
+    AbortVerificationRolloutMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof abortVerificationRollout>>,
+  TError,
+  AbortVerificationRolloutMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAbortVerificationRolloutMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof abortVerificationRollout>>,
+    AbortVerificationRolloutMutationVariables
+  > = (props) => {
+    const { project, verificationRollout } = props ?? {};
+
+    return abortVerificationRollout(project, verificationRollout, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AbortVerificationRolloutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof abortVerificationRollout>>
+>;
+
+export type AbortVerificationRolloutMutationError = ErrorType<unknown>;
+export type AbortVerificationRolloutMutationVariables = {
+  project: string;
+  verificationRollout: string;
+};
+
+/**
+ * @summary Abort a VerificationRollout
+ */
+export const useAbortVerificationRollout = <TError = ErrorType<unknown>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof abortVerificationRollout>>,
+      TError,
+      AbortVerificationRolloutMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof abortVerificationRollout>>,
+  TError,
+  AbortVerificationRolloutMutationVariables,
+  TContext
+> => {
+  return useMutation(getAbortVerificationRolloutMutationOptions(options), queryClient);
+};
 export type listWarehousesResponse200 = {
   data: WarehouseList;
   status: 200;

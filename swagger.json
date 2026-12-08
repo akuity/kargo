@@ -3603,6 +3603,49 @@
         ]
       }
     },
+    "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/abort": {
+      "post": {
+        "description": "Abort a VerificationRollout by name. A Pending one has created\nno AnalysisRuns, so it ends at once, as Aborted. A Running one\nis asked to stop: it creates no more AnalysisRuns, those still\nrunning are terminated, and it ends as Aborted once they have\nstopped. Until then the request is served as its\nstatus.abortRequest. Asking again changes nothing. One that\nhas already finished cannot be aborted, and the response is a\n409. The response is the VerificationRollout as it now\nstands, without status.targets.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Abort a VerificationRollout",
+        "operationId": "AbortVerificationRollout",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "VerificationRollout name",
+            "name": "verification-rollout",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VerificationRollout resource",
+            "schema": {
+              "$ref": "#/definitions/VerificationRollout"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1beta1/projects/{project}/warehouses": {
       "get": {
         "description": "List Warehouse resources from a project's namespace. Returns a\nWarehouseList resource.",

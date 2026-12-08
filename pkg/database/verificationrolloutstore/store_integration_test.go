@@ -109,7 +109,7 @@ func TestStoreIntegration(t *testing.T) {
 	// VerificationRollouts for these Stages in a Project of its own.
 	for _, project := range []string{
 		"create", "empty", "unique-a", "unique-b", "vanished", "superseded",
-		"outlives", "list", "open", "update", "targets", "bad",
+		"outlives", "list", "open", "update", "targets", "bad", "abort",
 	} {
 		for _, stage := range []string{"prod", "staging"} {
 			seedStage(t, project, stage, project+"/"+stage)
@@ -744,6 +744,90 @@ func TestStoreIntegration(t *testing.T) {
 					 WHERE project_name = 'bad' AND name = 'ok'`,
 				)
 				databasetest.RequirePGError(t, err, "23514")
+			},
+		},
+		{
+			name: "abort ends a Pending one and asks a Running one to stop",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "abort", "us-east")
+				create := func(stage, name string) database.VerificationRolloutRow {
+					created, err := store.Create(
+						ctx, "abort", newRollout(stage, name), []uuid.UUID{ids["us-east"]},
+					)
+					require.NoError(t, err)
+					return created
+				}
+				updatesOf := func(name string) int {
+					count := 0
+					for _, event := range forProject(t, events, "abort") {
+						if event.event.Kind == nats.Updated && event.event.Key.Name == name {
+							count++
+						}
+					}
+					return count
+				}
+
+				// A Pending one has created nothing, so it ends at once.
+				pending := create("prod", "prod.01A.abc")
+				ended, err := store.Abort(ctx, "abort", "prod.01A.abc", "alice")
+				require.NoError(t, err)
+				require.Equal(t, "Aborted", ended.StatusPhase)
+				require.Equal(t, "Aborted by alice before it started", ended.StatusMessage)
+				require.NotNil(t, ended.StatusFinishedAt)
+				require.Nil(t, ended.StatusStartedAt)
+				require.NotNil(t, ended.AbortRequestedAt)
+				require.Equal(t, "alice", ended.AbortRequestedBy)
+				require.True(t, ended.UpdatedAt.After(pending.UpdatedAt))
+				stored, err := store.Get(ctx, "abort", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, inUTC(ended), inUTC(stored))
+				require.Equal(t, 1, updatesOf("prod.01A.abc"))
+				// Its Targets are left as they were: never verified.
+				rows, err := store.ListTargets(ctx, "abort", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Empty(t, rows[0].Phase)
+
+				// One that has finished cannot be aborted, however it ended.
+				_, err = store.Abort(ctx, "abort", "prod.01A.abc", "bob")
+				require.ErrorIs(t, err, database.ErrConflict)
+				require.ErrorContains(t, err, "has already finished as Aborted")
+				require.Equal(t, 1, updatesOf("prod.01A.abc"))
+
+				// A Running one only records the request: the reconciler
+				// owns its status.
+				create("staging", "staging.01A.abc")
+				running := setPhase(t, "abort", "staging.01A.abc", "Running")
+				before := updatesOf("staging.01A.abc")
+				asked, err := store.Abort(ctx, "abort", "staging.01A.abc", "alice")
+				require.NoError(t, err)
+				require.Equal(t, "Running", asked.StatusPhase)
+				require.Equal(t, running.StatusMessage, asked.StatusMessage)
+				require.Nil(t, asked.StatusFinishedAt)
+				require.NotNil(t, asked.AbortRequestedAt)
+				require.Equal(t, "alice", asked.AbortRequestedBy)
+				require.True(t, asked.UpdatedAt.After(running.UpdatedAt))
+				require.Equal(t, before+1, updatesOf("staging.01A.abc"))
+
+				// A reconciler that read the row before the request cannot
+				// write over it.
+				stale := running
+				stale.StatusPhase = "Successful"
+				_, err = store.UpdateStatus(ctx, "abort", stale, nil)
+				require.ErrorIs(t, err, database.ErrConflict)
+
+				// Asking again keeps the first request, and is not announced.
+				again, err := store.Abort(ctx, "abort", "staging.01A.abc", "bob")
+				require.NoError(t, err)
+				require.True(t, again.AbortRequestedAt.Equal(*asked.AbortRequestedAt))
+				require.Equal(t, "alice", again.AbortRequestedBy)
+				require.Equal(t, before+1, updatesOf("staging.01A.abc"))
+
+				// One that does not exist, here or in this Project.
+				_, err = store.Abort(ctx, "abort", "prod.01Z.abc", "alice")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				_, err = store.Abort(ctx, "create", "staging.01A.abc", "alice")
+				require.ErrorIs(t, err, database.ErrNotFound)
 			},
 		},
 		{

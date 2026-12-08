@@ -257,6 +257,135 @@ func (a *CoreAPIService) AbortPromotionRolloutExecute(r ApiAbortPromotionRollout
 	return localVarHTTPResponse, nil
 }
 
+type ApiAbortVerificationRolloutRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	verificationRollout string
+}
+
+func (r ApiAbortVerificationRolloutRequest) Execute() (*VerificationRollout, *http.Response, error) {
+	return r.ApiService.AbortVerificationRolloutExecute(r)
+}
+
+/*
+AbortVerificationRollout Abort a VerificationRollout
+
+Abort a VerificationRollout by name. A Pending one has created
+no AnalysisRuns, so it ends at once, as Aborted. A Running one
+is asked to stop: it creates no more AnalysisRuns, those still
+running are terminated, and it ends as Aborted once they have
+stopped. Until then the request is served as its
+status.abortRequest. Asking again changes nothing. One that
+has already finished cannot be aborted, and the response is a
+409. The response is the VerificationRollout as it now
+stands, without status.targets.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @param verificationRollout VerificationRollout name
+ @return ApiAbortVerificationRolloutRequest
+*/
+func (a *CoreAPIService) AbortVerificationRollout(ctx context.Context, project string, verificationRollout string) ApiAbortVerificationRolloutRequest {
+	return ApiAbortVerificationRolloutRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+		verificationRollout: verificationRollout,
+	}
+}
+
+// Execute executes the request
+//  @return VerificationRollout
+func (a *CoreAPIService) AbortVerificationRolloutExecute(r ApiAbortVerificationRolloutRequest) (*VerificationRollout, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  *VerificationRollout
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.AbortVerificationRollout")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/abort"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"verification-rollout"+"}", url.PathEscape(parameterValueToString(r.verificationRollout, "verificationRollout")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiApproveFreightRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
