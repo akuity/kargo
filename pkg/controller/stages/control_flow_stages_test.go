@@ -861,7 +861,7 @@ func TestControlFlowStageReconciler_markFreightVerifiedForStage(t *testing.T) {
 			finishTime: justNow,
 			assertions: func(t *testing.T, c client.Client, recorder *fakeevent.Sender, err error) {
 				require.NoError(t, err)
-				assert.Len(t, recorder.Sent(), 2)
+				assert.Len(t, recorder.Sent(), 4)
 
 				freight1 := &kargoapi.Freight{}
 				require.NoError(t, c.Get(t.Context(), types.NamespacedName{
@@ -912,7 +912,7 @@ func TestControlFlowStageReconciler_markFreightVerifiedForStage(t *testing.T) {
 			finishTime: justNow,
 			assertions: func(t *testing.T, _ client.Client, recorder *fakeevent.Sender, err error) {
 				require.NoError(t, err)
-				require.Len(t, recorder.Sent(), 1)
+				require.Len(t, recorder.Sent(), 2)
 
 				sent := recorder.Sent()[0]
 				assert.Equal(
@@ -1014,7 +1014,7 @@ func TestControlFlowStageReconciler_markFreightVerifiedForStage(t *testing.T) {
 			assertions: func(t *testing.T, c client.Client, recorder *fakeevent.Sender, err error) {
 				require.ErrorContains(t, err, "failed to verify 1 Freight")
 
-				assert.Len(t, recorder.Sent(), 2)
+				assert.Len(t, recorder.Sent(), 4)
 
 				freight1 := &kargoapi.Freight{}
 				require.NoError(t, c.Get(t.Context(), types.NamespacedName{
