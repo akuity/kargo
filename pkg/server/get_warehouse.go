@@ -69,7 +69,7 @@ func (s *server) watchWarehouse(c *gin.Context, project, name string) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
-		_ = c.Error(fmt.Errorf("watch stage: %w", err))
+		_ = c.Error(fmt.Errorf("watch warehouse: %w", err))
 		return
 	}
 	s.watchResources(c, watcher, nil)
