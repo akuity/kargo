@@ -133,7 +133,13 @@ func New(queries *database.Queries, events *nats.Publisher) Store {
 // Promotion, Rollouts controller instance ID, update strategy and creator
 // are read; the database assigns the rest. The Project, Stage and
 // FreightCollection are not checked: the caller confirms the Stage holds the
-// collection. The VerificationRollout verifies the Targets with the given
+// collection.
+//
+// A non-empty StageID on the argument is a precondition: the UID of the
+// Stage the caller read. The Stage's mirrored row must be that Stage's. A
+// Stage deleted and created again has a new UID, and until the mirror
+// catches up the row under its name is the old Stage's, which is deleted
+// with everything attached to it. The VerificationRollout verifies the Targets with the given
 // ids, recorded with it under their names; no ids record that it verifies
 // none.
 //
@@ -143,8 +149,9 @@ func New(queries *database.Queries, events *nats.Publisher) Store {
 // once, as Aborted.
 //
 // database.ErrAlreadyExists says a VerificationRollout of that name exists,
-// database.ErrNotMirrored that the Stage has no mirrored row yet, and
-// database.ErrConflict that a Target no longer exists in the Project.
+// database.ErrNotMirrored that the Stage has no mirrored row yet, or none
+// that is the Stage with the given StageID, and database.ErrConflict that a
+// Target no longer exists in the Project.
 // Nothing is written in any of those cases.
 func (s *store) Create(
 	ctx context.Context,
@@ -160,7 +167,7 @@ func (s *store) Create(
 		// column's cast expects.
 		ids = []uuid.UUID{}
 	}
-	created, err := s.queries.CreateVerificationRollout(ctx, database.CreateVerificationRolloutParams{
+	args := database.CreateVerificationRolloutParams{
 		ProjectName:                  project,
 		Name:                         rollout.Name,
 		StageName:                    rollout.StageName,
@@ -172,7 +179,11 @@ func (s *store) Create(
 		CreatedBy:                    rollout.CreatedBy,
 		SupersededMessage:            supersededMessage(rollout.Name),
 		TargetIds:                    ids,
-	})
+	}
+	if rollout.StageID != "" {
+		args.StageID = &rollout.StageID
+	}
+	created, err := s.queries.CreateVerificationRollout(ctx, args)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// nolint:staticcheck
 		err = fmt.Errorf("Stage %q: %w", rollout.StageName, database.ErrNotMirrored)
@@ -324,11 +335,14 @@ func (s *store) ListTargets(
 //
 // A non-zero ID or UpdatedAt on the argument is a precondition:
 // database.ErrConflict says the row no longer matches it, and then neither
-// the status nor any Target is written. Every write to a Target goes through
-// here and advances the row's UpdatedAt, so a caller that read the row and
-// its Targets, in that order, and writes with the UpdatedAt it read cannot
-// overwrite a Target written since. Without either, the update is
-// unconditional.
+// the status nor any Target is written. Every write to what has become of a
+// Target goes through here and advances the row's UpdatedAt, so a caller
+// that read the row and its Targets, in that order, and writes with the
+// UpdatedAt it read cannot overwrite a Target written since. Deleting a
+// Target is not such a write: it clears the reference its row here holds to
+// it and leaves the UpdatedAt alone, and the row, which is written by the
+// Target's name, is otherwise as the caller read it. Without either, the
+// update is unconditional.
 func (s *store) UpdateStatus(
 	ctx context.Context,
 	project string,

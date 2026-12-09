@@ -50,6 +50,9 @@ type fakeStore struct {
 	// known are the Targets that exist, which Create checks the ids it is
 	// given against, as the database does, and takes their names from.
 	known []database.TargetRow
+	// stageUIDs, when it names a Stage, is the UID of the Stage the mirror
+	// holds a row for under that name. Create refuses any other.
+	stageUIDs map[string]string
 }
 
 var _ verificationrolloutstore.Store = (*fakeStore)(nil)
@@ -135,7 +138,14 @@ func (s *fakeStore) Create(
 	now := s.tick()
 	rollout.ID = uuid.New()
 	rollout.ProjectName = project
-	rollout.StageID = project + "/" + rollout.StageName
+	// As the store does, a Stage UID the caller gives must be the mirrored
+	// row's; s.stageUIDs holds the rows' where a test says what they are.
+	if mirrored, ok := s.stageUIDs[rollout.StageName]; ok && rollout.StageID != mirrored {
+		return database.VerificationRolloutRow{}, database.ErrNotMirrored
+	}
+	if rollout.StageID == "" {
+		rollout.StageID = project + "/" + rollout.StageName
+	}
 	rollout.CreatedAt = now
 	rollout.UpdatedAt = now
 	rollout.StatusPhase = string(kargoapi.VerificationPhasePending)
