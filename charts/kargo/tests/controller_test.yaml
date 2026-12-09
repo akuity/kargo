@@ -211,7 +211,7 @@ tests:
           value: https://kargo-api-internal.NAMESPACE.svc
       - equal:
           path: data.API_SERVER_CA_CERT_PATH
-          value: /etc/kargo/api-ca.crt
+          value: /etc/kargo/api-ca/ca.crt
 
   - it: does not supply a CA when the internal port uses an existing Secret
     set:
