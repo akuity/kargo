@@ -3,10 +3,14 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -146,6 +150,79 @@ func TestNewServer_rolloutCreator(t *testing.T) {
 				)
 				require.Equal(t, errHeldBack, err)
 			}
+		})
+	}
+}
+
+func TestServeHTTP(t *testing.T) {
+	testCases := []struct {
+		name string
+		// setup prepares the listeners before the server is handed them.
+		setup  func(public, internal net.Listener)
+		assert func(t *testing.T, public, internal string, stop, wait func() error)
+	}{
+		{
+			name:  "serves on both listeners",
+			setup: func(net.Listener, net.Listener) {},
+			assert: func(t *testing.T, public, internal string, stop, _ func() error) {
+				requireStatusOK(t, "http://"+public)
+				requireStatusOK(t, "http://"+internal)
+				require.NoError(t, stop())
+			},
+		},
+		{
+			name: "a listener that fails stops the other",
+			setup: func(_, internal net.Listener) {
+				_ = internal.Close()
+			},
+			assert: func(t *testing.T, public, _ string, _, wait func() error) {
+				require.ErrorIs(t, wait(), net.ErrClosed)
+				_, err := net.Dial("tcp", public)
+				require.Error(t, err)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			public, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			internal, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			testCase.setup(public, internal)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- (&server{}).serveHTTP(
+					ctx,
+					http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						w.WriteHeader(http.StatusOK)
+					}),
+					public,
+					internal,
+				)
+			}()
+			// wait waits for the server to stop on its own; stop stops it.
+			wait := sync.OnceValue(func() error {
+				select {
+				case err := <-done:
+					return err
+				case <-time.After(10 * time.Second):
+					return errors.New("server did not stop")
+				}
+			})
+			stop := func() error {
+				cancel()
+				return wait()
+			}
+			testCase.assert(
+				t,
+				public.Addr().String(),
+				internal.Addr().String(),
+				stop,
+				wait,
+			)
 		})
 	}
 }
@@ -336,4 +413,33 @@ func TestRenderIndexHTML(t *testing.T) {
 			}
 		})
 	}
+}
+
+// get requests url and returns the response's status code.
+func get(url string) (int, error) {
+	c := &http.Client{Timeout: 5 * time.Second}
+	res, err := c.Get(url)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	return res.StatusCode, nil
+}
+
+func requireStatusOK(t *testing.T, url string) {
+	t.Helper()
+	var status int
+	var err error
+	// The listener may not be accepting yet.
+	require.Eventually(
+		t,
+		func() bool {
+			status, err = get(url)
+			return err == nil
+		},
+		5*time.Second,
+		50*time.Millisecond,
+		fmt.Sprintf("GET %s", url),
+	)
+	require.Equal(t, http.StatusOK, status)
 }

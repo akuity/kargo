@@ -100,6 +100,9 @@ spec:
         - name: h2c
           containerPort: 8080
           protocol: TCP
+        - name: internal
+          containerPort: 8081
+          protocol: TCP
         {{- if .Values.api.probes.enabled }}
         startupProbe:
           httpGet:
@@ -132,10 +135,10 @@ spec:
           {{- toYaml . | nindent 10 }}
           {{- end }}
         {{- end }}
-        {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.volumeMounts (include "kargo.nats.volume" .) }}
+        {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.internal.tls.enabled .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.volumeMounts (include "kargo.nats.volume" .) }}
         volumeMounts:
         {{- include "kargo.nats.volumeMount" . | nindent 8 }}
-        {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled }}
+        {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.internal.tls.enabled }}
         - mountPath: /etc/kargo
           name: config
           readOnly: true
@@ -165,10 +168,10 @@ spec:
       {{- toYaml . | nindent 6 }}
       {{- end }}
       {{- end }}
-      {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.volumes (include "kargo.nats.volume" .) }}
+      {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.internal.tls.enabled .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.volumes (include "kargo.nats.volume" .) }}
       volumes:
       {{- include "kargo.nats.volume" . | nindent 6 }}
-      {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled }}
+      {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.internal.tls.enabled }}
       - name: config
         projected:
           sources:
@@ -182,16 +185,25 @@ spec:
           {{- end }}
           {{- if .Values.api.tls.enabled }}
           - secret:
-              name: {{ .Values.api.tls.secretName }}
+              name: {{ .Values.api.tls.existingSecret | default "kargo-api-cert" }}
               items:
               - key: tls.crt
                 path: tls.crt
               - key: tls.key
                 path: tls.key
           {{- end }}
+          {{- if .Values.api.internal.tls.enabled }}
+          - secret:
+              name: {{ .Values.api.internal.tls.existingSecret | default "kargo-api-internal-cert" }}
+              items:
+              - key: tls.crt
+                path: internal-tls.crt
+              - key: tls.key
+                path: internal-tls.key
+          {{- end }}
           {{- if and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled }}
           - secret:
-              name: {{ .Values.api.oidc.dex.tls.secretName }}
+              name: {{ .Values.api.oidc.dex.tls.existingSecret | default "kargo-dex-server-cert" }}
               items:
               - key: ca.crt
                 path: idp-ca.crt

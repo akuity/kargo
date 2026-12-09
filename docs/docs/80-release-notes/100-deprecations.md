@@ -62,4 +62,24 @@ absolute minimum.__
 |--------|---------|--------|----------------|
 | SSH URLs and SSH private keys removed | v2.0.0 | Creating or updating a `Warehouse` that subscribes to an `ssh://` or SCP-style (`git@host:path`) URL is rejected, including refreshing it or changing its labels or annotations. It can still be deleted. Artifact discovery for a `Warehouse` already stored with such a URL fails. Promotion steps that are given such a URL fail. `Secret`s that contain only an `sshPrivateKey` yield no credentials. `argocd-update` no longer treats differently spelled SSH URLs (e.g. with and without `.git`) as the same repository. On clusters older than Kubernetes v1.30, which lack CRD validation ratcheting, status updates for a `Warehouse` whose last discovered artifacts came from an SSH URL may be rejected. | Switch `repoURL`s in `Warehouse`s, promotion steps, and credential `Secret`s to HTTP(S) URLs, and replace `sshPrivateKey` with `username` and `password` (e.g. a personal access token) or GitHub App credentials, before upgrading. |
 | `allowTags` and `ignoreTags` subscription fields removed | v2.0.0 | Creating a `Warehouse` that uses these fields, or changing the spec of one that does, is rejected. Artifact discovery for a `Warehouse` already stored with them runs without that tag filtering. | [Find affected `Warehouse`s](#finding-warehouses-that-use-allowtags-or-ignoretags) and migrate them to `allowTagsRegexes` and `ignoreTagsRegexes` before upgrading. |
+| Default freight availability strategy changed to `All` | v2.0.0 | A freight request that lists more than one upstream `Stage` and leaves `sources.availabilityStrategy` unset now makes `Freight` available only after it has been verified (and, if applicable, soaked) in _all_ of those `Stage`s, rather than in _any one_ of them. Freight requests with a single upstream `Stage` are unaffected. Promoting `Freight` downstream from a `Stage` is rejected if the `Freight` is not yet available to every `Stage` immediately downstream of it. `Promotion`s created before the upgrade that have not yet run may fail if their `Freight` is not yet available under the new default. | [Find affected `Stage`s](#finding-stages-that-rely-on-the-oneof-default) and set `availabilityStrategy: OneOf` on any freight request that should keep the previous behavior, before upgrading. |
 | Global Credential Store Changes | [v1.0.0](./99-v1.0.0.md#breaking-changes) | Affects installations using `controller.globalCredentials.namespaces` | Manually create a `RoleBinding`s to permit controller access to "global" credential namespaces _or_ set `controller.serviceAccount.clusterWideSecretReadingEnabled` to `true` at install time (not recommended). [more info](./99-v1.0.0.md#breaking-changes) |
+
+### Finding `Stage`s that rely on the `OneOf` default
+
+Before upgrading to v2.0.0, find any freight requests that list more than one
+upstream `Stage` and leave `availabilityStrategy` unset:
+
+```shell
+kubectl get stages -A -o json | jq -r '
+  .items[] | . as $s | .spec.requestedFreight[]?
+  | select((.sources.direct | not)
+      and (.sources.stages | length) > 1
+      and ((.sources.availabilityStrategy // "") == ""))
+  | "\($s.metadata.namespace)/\($s.metadata.name): \(.origin.name)"'
+```
+
+For each one, decide whether `Freight` should become available after being
+verified in _any_ of its upstream `Stage`s. If so, set
+`availabilityStrategy: OneOf` on that freight request, in Git if the `Stage` is
+managed that way. Otherwise, no change is needed.
