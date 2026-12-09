@@ -91,14 +91,15 @@ func (q *Queries) AbortVerificationRollout(ctx context.Context, arg AbortVerific
 const createVerificationRollout = `-- name: CreateVerificationRollout :one
 
 WITH stage AS (
-    SELECT id AS stage_id FROM stages
+    SELECT id AS stage_id, clock_timestamp() AS created_at FROM stages
     WHERE project_name = $1::text
         AND name = $2::text
+        AND ($3::text IS NULL OR id = $3::text)
 ), superseded AS (
     UPDATE verification_rollouts AS older SET
         abort_requested_at = COALESCE(older.abort_requested_at, clock_timestamp()),
         abort_requested_by = CASE
-            WHEN older.abort_requested_at IS NULL THEN $3::text
+            WHEN older.abort_requested_at IS NULL THEN $4::text
             ELSE older.abort_requested_by
         END,
         status_phase = CASE
@@ -106,7 +107,7 @@ WITH stage AS (
             ELSE older.status_phase
         END,
         status_message = CASE
-            WHEN older.status_phase = 'Pending' THEN $4::text
+            WHEN older.status_phase = 'Pending' THEN $5::text
             ELSE older.status_message
         END,
         status_finished_at = CASE
@@ -128,26 +129,30 @@ WITH stage AS (
         rollouts_controller_instance_id,
         max_concurrent,
         max_failures,
-        created_by
+        created_by,
+        created_at,
+        updated_at
     )
     SELECT
         $1::text,
-        $5::text,
+        $6::text,
         stage.stage_id,
         $2::text,
-        $6::text,
         $7::text,
         $8::text,
-        $9::bigint,
+        $9::text,
         $10::bigint,
-        $3::text
+        $11::bigint,
+        $4::text,
+        stage.created_at,
+        stage.created_at
     FROM stage
     RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
 ), snapshot AS (
     INSERT INTO verification_rollout_targets (verification_rollout_id, target_name, target_id)
     SELECT rollout.id, targets.name, requested.id
     FROM rollout
-    CROSS JOIN unnest($11::uuid[]) AS requested (id)
+    CROSS JOIN unnest($12::uuid[]) AS requested (id)
     LEFT JOIN targets
         ON targets.id = requested.id AND targets.project_name = rollout.project_name
 )
@@ -157,6 +162,7 @@ SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, prom
 type CreateVerificationRolloutParams struct {
 	ProjectName                  string
 	StageName                    string
+	StageID                      *string
 	CreatedBy                    string
 	SupersededMessage            string
 	Name                         string
@@ -197,7 +203,17 @@ type CreateVerificationRolloutRow struct {
 //
 // The Stage's mirrored row supplies the id the new row references, so that
 // it is deleted with the Stage. A Stage the mirror has not recorded has no
-// row, so nothing is inserted and nothing is returned.
+// row, so nothing is inserted and nothing is returned. When stage_id is
+// given, the row must be that Stage's: a Stage deleted and created again
+// has a new UID, and until the mirror replaces the old Stage's row a
+// VerificationRollout of the new Stage attached to it would be deleted with
+// it. Such a row counts as no row.
+//
+// created_at is read from the clock as the statement runs, not taken from
+// the transaction's start. A Stage's latest VerificationRollout is the one
+// created last, and this statement supersedes the ones it can see, so the
+// one it inserts must sort after them even when its transaction began
+// before they were created.
 //
 // The snapshot CTE records one row per Target id given, taking each Target's
 // name from its own row in the same Project. An id with no such row yields a
@@ -219,6 +235,7 @@ func (q *Queries) CreateVerificationRollout(ctx context.Context, arg CreateVerif
 	row := q.db.QueryRow(ctx, createVerificationRollout,
 		arg.ProjectName,
 		arg.StageName,
+		arg.StageID,
 		arg.CreatedBy,
 		arg.SupersededMessage,
 		arg.Name,

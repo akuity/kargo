@@ -136,7 +136,10 @@ func (h *Handler) create(c *gin.Context) {
 	}
 
 	row := database.VerificationRolloutRow{
-		Name:                         api.GenerateVerificationRolloutName(stage.Name, req.FreightCollection),
+		Name: api.GenerateVerificationRolloutName(stage.Name, req.FreightCollection),
+		// The Stage read above, by its UID: the store refuses a mirrored
+		// row that is still an earlier Stage of the same name.
+		StageID:                      string(stage.UID),
 		StageName:                    stage.Name,
 		FreightCollectionID:          req.FreightCollection,
 		PromotionName:                req.Promotion,

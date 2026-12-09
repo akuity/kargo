@@ -36,8 +36,11 @@ CREATE TABLE verification_rollouts (
     max_concurrent BIGINT NOT NULL DEFAULT 0 CHECK (max_concurrent >= 0),
     max_failures BIGINT NOT NULL DEFAULT 0 CHECK (max_failures >= 0),
     created_by TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- When the row was inserted, by the clock, not when its transaction
+    -- began: a Stage's VerificationRollouts are ordered by it, newest first,
+    -- and the newest must be the one created last.
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     -- The status_* columns are the aggregate result, written by the
     -- reconciler. The phases are the ones a Stage records a verification's
     -- result in, so the Stage needs no mapping.

@@ -42,7 +42,7 @@ func TestCreate(t *testing.T) {
 	// The Stage verifies per Target, governs the Targets in region us -- two
 	// of the Project's three -- and holds FreightCollection abc1234def.
 	perTarget := &kargoapi.Stage{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: "prod"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: "prod", UID: "prod-uid"},
 		Spec: kargoapi.StageSpec{
 			Targets: &kargoapi.StageTargets{
 				Selectors: []metav1.LabelSelector{{MatchLabels: map[string]string{"region": "us"}}},
@@ -108,6 +108,9 @@ func TestCreate(t *testing.T) {
 	forbiddenStore := newStore()
 	refusedStore := newStore()
 	createdStore := newStore()
+	createdStore.stageUIDs = map[string]string{"prod": "prod-uid"}
+	staleStore := newStore()
+	staleStore.stageUIDs = map[string]string{"prod": "an-earlier-prod-uid"}
 	var calls []can.Access
 
 	// refused is a request for the named Stage that is answered with the
@@ -299,6 +302,20 @@ func TestCreate(t *testing.T) {
 			},
 		},
 		{
+			name:    "the mirrored row is still an earlier Stage of the same name",
+			store:   staleStore,
+			targets: projectTargets,
+			objects: objects,
+			method:  http.MethodPost,
+			url:     collectionURL(""),
+			body:    request("prod"),
+			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
+				// The mirror catches up on its own, so the caller retries.
+				require.Equal(t, http.StatusServiceUnavailable, w.Code)
+				require.Empty(t, staleStore.rollouts[testProject])
+			},
+		},
+		{
 			name:      "created for the Targets the Stage governs, at the Stage's pace",
 			store:     createdStore,
 			targets:   projectTargets,
@@ -322,6 +339,8 @@ func TestCreate(t *testing.T) {
 				require.Equal(t, testProject, row.ProjectName)
 				require.True(t, strings.HasPrefix(row.Name, "prod."))
 				require.True(t, strings.HasSuffix(row.Name, ".abc1234"))
+				// Created for the Stage that was read, by its UID.
+				require.Equal(t, "prod-uid", row.StageID)
 				require.Equal(t, "prod", row.StageName)
 				require.Equal(t, "abc1234def", row.FreightCollectionID)
 				require.Equal(t, "prod.01A.fff", row.PromotionName)
