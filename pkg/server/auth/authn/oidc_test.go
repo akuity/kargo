@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -248,6 +249,43 @@ func TestGetKeySet_UnreadableDexCACert(t *testing.T) {
 	require.Nil(t, keyset)
 	require.ErrorContains(t, err, "error creating Dex transport")
 	require.ErrorContains(t, err, "missing.crt")
+}
+
+// TestGetKeySet_FailedAttemptsStopDexTransport is not parallel, so other
+// tests' goroutines cannot skew its goroutine counts.
+func TestGetKeySet_FailedAttemptsStopDexTransport(t *testing.T) {
+	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+	))
+	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
+	cfg := config.ServerConfig{
+		DexProxyConfig: &dex.ProxyConfig{
+			ServerAddr:           dexSrv.URL,
+			CACertPath:           caCertPath,
+			CACertReloadInterval: time.Hour,
+		},
+		OIDCConfig: &libOIDC.Config{IssuerURL: dexSrv.URL + "/dex"},
+	}
+
+	const attempts = 20
+	before := runtime.NumGoroutine()
+	for range attempts {
+		// Discovery fails, as it would while Dex is starting up, and each
+		// authentication attempt would retry.
+		_, err := getKeySet(t.Context(), cfg)
+		require.ErrorContains(t, err, "unexpected status 503")
+	}
+	// Each attempt started a transport that rereads the CA cert. Had the
+	// failed ones kept running, there would be one more goroutine per attempt.
+	require.Eventually(
+		t,
+		func() bool { return runtime.NumGoroutine() < before+attempts/2 },
+		5*time.Second,
+		10*time.Millisecond,
+	)
 }
 
 func TestGetKeySet_UnusableDiscoveryResponse(t *testing.T) {

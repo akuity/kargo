@@ -267,6 +267,24 @@ func newMultiClientVerifier(ctx context.Context, cfg config.ServerConfig) verify
 // This purposefully does not use oidc.NewProvider() and provider.Verifier()
 // because they are not flexible enough to handle the Dex proxy case.
 func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error) {
+	// A Dex transport rereads the Dex CA cert until its ctx is canceled. A key
+	// set keeps using it for as long as ctx lasts, but if this attempt fails,
+	// nothing will, and the caller may retry on every authentication attempt.
+	// Stop each failed attempt's transport so retries cannot pile them up.
+	attemptCtx, cancel := context.WithCancel(ctx)
+	keySet, err := newKeySet(attemptCtx, cfg)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	// The key set uses the transport until ctx is canceled, which cancels
+	// attemptCtx too.
+	context.AfterFunc(ctx, cancel)
+	return keySet, nil
+}
+
+// newKeySet does the work of getKeySet.
+func newKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error) {
 	httpClient := cleanhttp.DefaultClient()
 
 	var discoURL string
