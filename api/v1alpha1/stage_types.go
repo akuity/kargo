@@ -227,6 +227,11 @@ func (s *Stage) IsFreightAvailable(freight *Freight) bool {
 		if req.Sources.Direct {
 			return true
 		}
+		if len(req.Sources.Stages) == 0 {
+			// Neither direct nor any upstream Stages: nothing can make the
+			// Freight available except an approval, checked above.
+			continue
+		}
 		if req.Sources.AvailabilityStrategy.OrDefault() == FreightAvailabilityStrategyAll {
 			// Make sure Freight is verified and soaked in all upstream Stages
 			for _, upstream := range req.Sources.Stages {
