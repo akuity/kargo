@@ -6,7 +6,17 @@
 --
 -- The Stage's mirrored row supplies the id the new row references, so that
 -- it is deleted with the Stage. A Stage the mirror has not recorded has no
--- row, so nothing is inserted and nothing is returned.
+-- row, so nothing is inserted and nothing is returned. When stage_id is
+-- given, the row must be that Stage's: a Stage deleted and created again
+-- has a new UID, and until the mirror replaces the old Stage's row a
+-- VerificationRollout of the new Stage attached to it would be deleted with
+-- it. Such a row counts as no row.
+--
+-- created_at is read from the clock as the statement runs, not taken from
+-- the transaction's start. A Stage's latest VerificationRollout is the one
+-- created last, and this statement supersedes the ones it can see, so the
+-- one it inserts must sort after them even when its transaction began
+-- before they were created.
 --
 -- The snapshot CTE records one row per Target id given, taking each Target's
 -- name from its own row in the same Project. An id with no such row yields a
@@ -26,9 +36,10 @@
 -- these, one reconcile at a time, so that takes a second writer.
 -- name: CreateVerificationRollout :one
 WITH stage AS (
-    SELECT id AS stage_id FROM stages
+    SELECT id AS stage_id, clock_timestamp() AS created_at FROM stages
     WHERE project_name = sqlc.arg(project_name)::text
         AND name = sqlc.arg(stage_name)::text
+        AND (sqlc.narg(stage_id)::text IS NULL OR id = sqlc.narg(stage_id)::text)
 ), superseded AS (
     UPDATE verification_rollouts AS older SET
         abort_requested_at = COALESCE(older.abort_requested_at, clock_timestamp()),
@@ -63,7 +74,9 @@ WITH stage AS (
         rollouts_controller_instance_id,
         max_concurrent,
         max_failures,
-        created_by
+        created_by,
+        created_at,
+        updated_at
     )
     SELECT
         sqlc.arg(project_name)::text,
@@ -75,7 +88,9 @@ WITH stage AS (
         sqlc.arg(rollouts_controller_instance_id)::text,
         sqlc.arg(max_concurrent)::bigint,
         sqlc.arg(max_failures)::bigint,
-        sqlc.arg(created_by)::text
+        sqlc.arg(created_by)::text,
+        stage.created_at,
+        stage.created_at
     FROM stage
     RETURNING *
 ), snapshot AS (

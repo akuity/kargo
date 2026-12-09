@@ -28,8 +28,15 @@ func GenerateVerificationRolloutName(stageName, freightCollectionID string) stri
 // VerificationRollout creates at most one AnalysisRun per Target, so its id
 // and the Target's name identify the AnalysisRun completely, and creating it
 // a second time fails with AlreadyExists instead of verifying the Target
-// twice. A name too long for a Kubernetes resource is shortened the same way,
-// keeping the names of distinct Targets distinct.
+// twice. A name too long for a Kubernetes resource is shortened the same
+// way: cut short and closed with a short hash of the whole, so two long
+// names that share a beginning still differ.
+//
+// A shortened name is not reserved, though. A Target could be named for
+// another's shortened name, hash and all, and the two would share an
+// AnalysisRun name. So whatever creates these AnalysisRuns must also record
+// on each the Target it is for, and check that before taking an AnalysisRun
+// it finds under this name as its own.
 //
 // WARNING: Do not change how these names are generated. A VerificationRollout
 // recognizes an AnalysisRun it has already created by this name.
