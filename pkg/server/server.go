@@ -162,9 +162,7 @@ type server struct {
 type Server interface {
 	// Serve serves the API until ctx is canceled or either listener fails:
 	// on public, which clients outside the cluster reach, and on internal,
-	// which components inside the cluster reach. Each listener has its own
-	// TLS settings, the server configuration's TLSConfig and
-	// InternalTLSConfig respectively, and serves plain HTTP without them.
+	// which components inside the cluster reach.
 	Serve(ctx context.Context, public, internal net.Listener) error
 }
 
@@ -274,8 +272,8 @@ func (s *server) Serve(ctx context.Context, public, internal net.Listener) error
 	return s.serveHTTP(ctx, handler, public, internal)
 }
 
-// serveHTTP serves handler on both listeners, each with its own TLS settings,
-// until ctx is canceled or either listener fails, which stops the other.
+// serveHTTP serves handler on both listeners until ctx is canceled or either
+// listener fails, which stops the other.
 func (s *server) serveHTTP(
 	ctx context.Context,
 	handler http.Handler,
@@ -284,28 +282,14 @@ func (s *server) serveHTTP(
 ) error {
 	logger := logging.LoggerFromContext(ctx)
 
-	protocols := new(http.Protocols)
-	protocols.SetHTTP1(true)
-	protocols.SetHTTP2(true)
-	protocols.SetUnencryptedHTTP2(true)
-
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: time.Minute,
-		Protocols:         protocols,
 	}
 
 	errCh := make(chan error, 2)
-	go func() { errCh <- serveListener(srv, public, s.cfg.TLSConfig) }()
-	go func() { errCh <- serveListener(srv, internal, s.cfg.InternalTLSConfig) }()
-
-	logger.Info(
-		"Server is listening",
-		"tls", s.cfg.TLSConfig != nil,
-		"address", public.Addr().String(),
-		"internalTLS", s.cfg.InternalTLSConfig != nil,
-		"internalAddress", internal.Addr().String(),
-	)
+	go func() { errCh <- srv.Serve(public) }()
+	go func() { errCh <- srv.Serve(internal) }()
 
 	select {
 	case <-ctx.Done():
@@ -494,16 +478,4 @@ func (s *server) targetStatusStore() targetstatusstore.Store {
 		return nil
 	}
 	return targetstatusstore.New(s.db)
-}
-
-// serveListener serves srv on l, over TLS when tlsCfg is non-nil.
-func serveListener(
-	srv *http.Server,
-	l net.Listener,
-	tlsCfg *config.TLSConfig,
-) error {
-	if tlsCfg != nil {
-		return srv.ServeTLS(l, tlsCfg.CertPath, tlsCfg.KeyPath)
-	}
-	return srv.Serve(l)
 }
