@@ -3450,7 +3450,7 @@
     },
     "/v1beta1/projects/{project}/verification-rollouts": {
       "get": {
-        "description": "List a project's VerificationRollouts, one page at a time,\nas a VerificationRolloutList resource. A Project or a Stage\nmay have had any number of them, so a list is never more\nthan one page, newest first: the Project's, or a Stage's, or\na Stage's verifications of one FreightCollection, the first\nof which is the latest. When a page is full, the list's\nmetadata.continue names where the next page starts; pass it\nas continue to read on. None is served with its\nstatus.targets; retrieve one by name for those.",
+        "description": "List a project's VerificationRollouts, one page at a time,\neach as it is stored. A Project or a Stage may have had any\nnumber of them, so a list is never more than one page, newest\nfirst: the Project's, or a Stage's, or a Stage's\nverifications of one FreightCollection, the first of which\nis the latest. A page as long as the limit may have another\nafter it; pass the name of its last VerificationRollout as\ncontinue to read on.",
         "produces": [
           "application/json"
         ],
@@ -3482,7 +3482,7 @@
           },
           {
             "type": "string",
-            "description": "Previous page's metadata.continue",
+            "description": "Name of the last VerificationRollout of the previous page",
             "name": "continue",
             "in": "query"
           },
@@ -3495,9 +3495,12 @@
         ],
         "responses": {
           "200": {
-            "description": "VerificationRolloutList resource",
+            "description": "A page of VerificationRollouts",
             "schema": {
-              "$ref": "#/definitions/VerificationRolloutList"
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/VerificationRollout"
+              }
             }
           }
         },
@@ -3541,7 +3544,7 @@
         ],
         "responses": {
           "201": {
-            "description": "VerificationRollout resource",
+            "description": "The VerificationRollout as stored",
             "schema": {
               "$ref": "#/definitions/VerificationRollout"
             }
@@ -3556,7 +3559,7 @@
     },
     "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}": {
       "get": {
-        "description": "Retrieve a VerificationRollout by name: the verification of\nthe Freight a Stage holds, rolled out across the Stage's\nTargets as one AnalysisRun for each. Its status summarizes\nthose AnalysisRuns. With targets, status.targets also lists\nevery Target it verifies with the AnalysisRun verifying it\nand that run's phase; there may be a great many, so they are\nleft out otherwise.",
+        "description": "Retrieve a VerificationRollout by name: the verification of\nthe Freight a Stage holds, rolled out across the Stage's\nTargets as one AnalysisRun for each. It is served as it is\nstored. Its status summarizes those AnalysisRuns; where each\nTarget stands is listed separately.",
         "produces": [
           "application/json"
         ],
@@ -3580,19 +3583,59 @@
             "name": "verification-rollout",
             "in": "path",
             "required": true
-          },
-          {
-            "type": "boolean",
-            "description": "Include status.targets",
-            "name": "targets",
-            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "VerificationRollout resource",
+            "description": "VerificationRollout",
             "schema": {
               "$ref": "#/definitions/VerificationRollout"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets": {
+      "get": {
+        "description": "List the Targets a VerificationRollout verifies, by name:\neach with the AnalysisRun verifying it, if one has been\ncreated, and that run's phase. The Targets are the ones the\nStage governed when the VerificationRollout was created, and\none that has since been deleted is still listed.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "List a VerificationRollout's Targets",
+        "operationId": "ListVerificationRolloutTargets",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "VerificationRollout name",
+            "name": "verification-rollout",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The VerificationRollout's Targets",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/VerificationRolloutTarget"
+              }
             }
           }
         },
@@ -10052,164 +10095,6 @@
         }
       }
     },
-    "VerificationRollout": {
-      "type": "object",
-      "properties": {
-        "metadata": {
-          "$ref": "#/definitions/V1ObjectMeta"
-        },
-        "spec": {
-          "description": "Spec describes the Stage and the Freight the VerificationRollout\nverifies.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/VerificationRolloutSpec"
-            }
-          ]
-        },
-        "status": {
-          "description": "Status describes the per-Target progress and the aggregate result of\nthe VerificationRollout's AnalysisRuns.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/VerificationRolloutStatus"
-            }
-          ]
-        }
-      }
-    },
-    "VerificationRolloutAbortRequest": {
-      "type": "object",
-      "properties": {
-        "requestedAt": {
-          "description": "RequestedAt is the time at which the abort was first requested.",
-          "type": "string"
-        },
-        "requestedBy": {
-          "description": "RequestedBy names who requested the abort.",
-          "type": "string"
-        }
-      }
-    },
-    "VerificationRolloutList": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/VerificationRollout"
-          }
-        },
-        "metadata": {
-          "$ref": "#/definitions/V1ListMeta"
-        }
-      }
-    },
-    "VerificationRolloutSpec": {
-      "type": "object",
-      "properties": {
-        "freightCollection": {
-          "description": "FreightCollection is the ID of the Stage's FreightCollection that is\nverified. It is where the Stage records the result.",
-          "type": "string"
-        },
-        "promotion": {
-          "description": "Promotion optionally names the Promotion or PromotionRollout that last\nput the Freight in the Stage. It is a note for readers; nothing about\nthe verification depends on it.\n\n+optional",
-          "type": "string"
-        },
-        "rolloutsControllerInstanceID": {
-          "description": "RolloutsControllerInstanceID is the instance ID of the Argo Rollouts\ncontroller that is to execute the VerificationRollout's AnalysisRuns.\nIt is recorded when the VerificationRollout is created because only\nits creator knows it.\n\n+optional",
-          "type": "string"
-        },
-        "stage": {
-          "description": "Stage specifies the name of the Stage whose Freight is verified. The\nStage is in the same Project as the VerificationRollout.",
-          "type": "string"
-        },
-        "updateStrategy": {
-          "description": "UpdateStrategy configures the pace of verifying the Targets.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/VerificationRolloutUpdateStrategy"
-            }
-          ]
-        }
-      }
-    },
-    "VerificationRolloutStatus": {
-      "type": "object",
-      "properties": {
-        "abortRequest": {
-          "description": "AbortRequest records the request to abort the VerificationRollout, if\nthere has been one.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/VerificationRolloutAbortRequest"
-            }
-          ]
-        },
-        "finishedAt": {
-          "description": "FinishedAt is the time at which the VerificationRollout completed.",
-          "type": "string"
-        },
-        "message": {
-          "description": "Message is a display message explaining the current Phase: what the\nVerificationRollout is waiting on, how far its fan-out has progressed,\nor why it did not succeed.",
-          "type": "string"
-        },
-        "phase": {
-          "description": "Phase summarizes the VerificationRollout's AnalysisRuns in the terms a\nStage records a verification's result in.",
-          "type": "string"
-        },
-        "startedAt": {
-          "description": "StartedAt is the time at which the VerificationRollout started.",
-          "type": "string"
-        },
-        "targets": {
-          "description": "Targets records the Targets the VerificationRollout verifies, in name\norder, with what has become of each. It is a resolved list, not a\nselector: the Stage's Target selectors are evaluated once, when the\nVerificationRollout is created, and an entry outlives the Target it\nnames. The list may be long, so it is served only on request.",
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/VerificationRolloutTargetStatus"
-          }
-        }
-      }
-    },
-    "VerificationRolloutTargetStatus": {
-      "type": "object",
-      "properties": {
-        "analysisRun": {
-          "description": "AnalysisRun is the name of the AnalysisRun verifying the Freight on\nthis Target. It is empty until one has been created. The AnalysisRun is\nin the same Project as the VerificationRollout.",
-          "type": "string"
-        },
-        "finishedAt": {
-          "description": "FinishedAt is the time at which the Target's verification was recorded\nas having ended.",
-          "type": "string"
-        },
-        "message": {
-          "description": "Message explains the Phase when there is something to explain, such as\nwhy an AnalysisRun could not be created or did not succeed.",
-          "type": "string"
-        },
-        "name": {
-          "description": "Name is the name of the Target.",
-          "type": "string"
-        },
-        "phase": {
-          "description": "Phase is the phase of that AnalysisRun. It is empty until one has been\ncreated, unless the Target's verification ended without one.",
-          "type": "string"
-        },
-        "startedAt": {
-          "description": "StartedAt is the time at which the Target's AnalysisRun was recorded.",
-          "type": "string"
-        }
-      }
-    },
-    "VerificationRolloutUpdateStrategy": {
-      "type": "object",
-      "properties": {
-        "maxConcurrent": {
-          "description": "MaxConcurrent specifies a number of Targets which can be verified at\nthe same time. Zero means there is no limit (default).\n\n+optional",
-          "type": "integer"
-        },
-        "maxFailures": {
-          "description": "MaxFailures specifies a number of Targets whose verification can fail\nbefore the VerificationRollout is considered failed: N failing Targets\nwith maxFailures: N is a success, N+1 is a failure. Defaults to 0,\nmeaning no failures tolerated.\n\n+optional",
-          "type": "integer"
-        }
-      }
-    },
     "VerifiedStage": {
       "type": "object",
       "properties": {
@@ -10464,6 +10349,97 @@
         },
         "url": {
           "description": "URL includes the full address of the receiver's webhook endpoint.",
+          "type": "string"
+        }
+      }
+    },
+    "VerificationRollout": {
+      "type": "object",
+      "properties": {
+        "abortRequestedAt": {
+          "type": "string"
+        },
+        "abortRequestedBy": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "freightCollectionID": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maxConcurrent": {
+          "type": "integer"
+        },
+        "maxFailures": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "promotionName": {
+          "type": "string"
+        },
+        "rolloutsControllerInstanceID": {
+          "type": "string"
+        },
+        "stageID": {
+          "type": "string"
+        },
+        "stageName": {
+          "type": "string"
+        },
+        "statusFinishedAt": {
+          "type": "string"
+        },
+        "statusMessage": {
+          "type": "string"
+        },
+        "statusPhase": {
+          "type": "string"
+        },
+        "statusStartedAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "VerificationRolloutTarget": {
+      "type": "object",
+      "properties": {
+        "analysisRunName": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "targetID": {
+          "type": "string"
+        },
+        "targetName": {
+          "type": "string"
+        },
+        "verificationRolloutID": {
           "type": "string"
         }
       }

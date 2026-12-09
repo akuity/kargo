@@ -80,6 +80,7 @@ func (h *Handler) Register(project *gin.RouterGroup) {
 	)
 	group.GET("", h.require(can.List(), listAnalysisRuns), h.list)
 	group.GET("/:"+paramName, h.require(can.Get(), listAnalysisRuns), h.get)
+	group.GET("/:"+paramName+"/targets", h.require(can.Get(), listAnalysisRuns), h.listTargets)
 }
 
 // listAnalysisRuns is the access to list the AnalysisRuns of the Project. A

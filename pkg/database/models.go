@@ -97,34 +97,34 @@ type TargetRow struct {
 }
 
 type VerificationRolloutRow struct {
-	ID                           uuid.UUID
-	ProjectName                  string
-	Name                         string
-	StageID                      string
-	StageName                    string
-	FreightCollectionID          string
-	PromotionName                string
-	RolloutsControllerInstanceID string
-	MaxConcurrent                int64
-	MaxFailures                  int64
-	CreatedBy                    string
-	CreatedAt                    time.Time
-	UpdatedAt                    time.Time
-	StatusPhase                  string
-	StatusMessage                string
-	StatusStartedAt              *time.Time
-	StatusFinishedAt             *time.Time
-	AbortRequestedAt             *time.Time
-	AbortRequestedBy             string
+	ID                           uuid.UUID  `json:"id"`
+	ProjectName                  string     `json:"projectName"`
+	Name                         string     `json:"name"`
+	StageID                      string     `json:"stageID"`
+	StageName                    string     `json:"stageName"`
+	FreightCollectionID          string     `json:"freightCollectionID"`
+	PromotionName                string     `json:"promotionName"`
+	RolloutsControllerInstanceID string     `json:"rolloutsControllerInstanceID"`
+	MaxConcurrent                int64      `json:"maxConcurrent"`
+	MaxFailures                  int64      `json:"maxFailures"`
+	CreatedBy                    string     `json:"createdBy"`
+	CreatedAt                    time.Time  `json:"createdAt"`
+	UpdatedAt                    time.Time  `json:"updatedAt"`
+	StatusPhase                  string     `json:"statusPhase"`
+	StatusMessage                string     `json:"statusMessage"`
+	StatusStartedAt              *time.Time `json:"statusStartedAt"`
+	StatusFinishedAt             *time.Time `json:"statusFinishedAt"`
+	AbortRequestedAt             *time.Time `json:"abortRequestedAt"`
+	AbortRequestedBy             string     `json:"abortRequestedBy"`
 }
 
 type VerificationRolloutTargetRow struct {
-	VerificationRolloutID uuid.UUID
-	TargetName            string
-	TargetID              *uuid.UUID
-	AnalysisRunName       string
-	Phase                 string
-	Message               string
-	StartedAt             *time.Time
-	FinishedAt            *time.Time
+	VerificationRolloutID uuid.UUID  `json:"verificationRolloutID"`
+	TargetName            string     `json:"targetName"`
+	TargetID              *uuid.UUID `json:"targetID"`
+	AnalysisRunName       string     `json:"analysisRunName"`
+	Phase                 string     `json:"phase"`
+	Message               string     `json:"message"`
+	StartedAt             *time.Time `json:"startedAt"`
+	FinishedAt            *time.Time `json:"finishedAt"`
 }

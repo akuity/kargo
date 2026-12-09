@@ -184,8 +184,8 @@ WHERE project_name = $1 AND name = $2
 `
 
 type GetVerificationRolloutParams struct {
-	ProjectName string
-	Name        string
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
 }
 
 func (q *Queries) GetVerificationRollout(ctx context.Context, arg GetVerificationRolloutParams) (VerificationRolloutRow, error) {
@@ -222,8 +222,8 @@ ORDER BY project_name, name
 `
 
 type ListOpenVerificationRolloutsRow struct {
-	ProjectName string
-	Name        string
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
 }
 
 // The keys of every VerificationRollout not yet in a terminal phase, for the
@@ -262,7 +262,7 @@ LIMIT $4
 `
 
 type ListProjectVerificationRolloutsParams struct {
-	ProjectName     string
+	ProjectName     string `json:"projectName"`
 	BeforeCreatedAt *time.Time
 	BeforeID        *uuid.UUID
 	PageSize        int32
@@ -413,7 +413,7 @@ LIMIT $6
 type ListStageVerificationRolloutsOfFreightCollectionParams struct {
 	ProjectName         string
 	StageName           string
-	FreightCollectionID string
+	FreightCollectionID string `json:"freightCollectionID"`
 	BeforeCreatedAt     *time.Time
 	BeforeID            *uuid.UUID
 	PageSize            int32
@@ -479,8 +479,8 @@ ORDER BY recorded.target_name
 `
 
 type ListVerificationRolloutTargetsParams struct {
-	ProjectName string
-	Name        string
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
 }
 
 // The Targets of the named VerificationRollout, with what has become of
@@ -568,8 +568,8 @@ type UpdateVerificationRolloutStatusParams struct {
 	StatusMessage          string
 	StatusStartedAt        *time.Time
 	StatusFinishedAt       *time.Time
-	ProjectName            string
-	Name                   string
+	ProjectName            string `json:"projectName"`
+	Name                   string `json:"name"`
 	ID                     *uuid.UUID
 	UpdatedAt              *time.Time
 	TargetNames            []string

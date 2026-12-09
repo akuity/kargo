@@ -120,6 +120,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**ListTargetPromotions**](docs/CoreAPI.md#listtargetpromotions) | **Get** /v1beta1/projects/{project}/targets/{target-name}/promotions | List a Target&#39;s Promotions
 *CoreAPI* | [**ListTargetStatuses**](docs/CoreAPI.md#listtargetstatuses) | **Get** /v1beta1/projects/{project}/target-statuses | List Target statuses
 *CoreAPI* | [**ListTargets**](docs/CoreAPI.md#listtargets) | **Get** /v1beta1/projects/{project}/targets | List Targets
+*CoreAPI* | [**ListVerificationRolloutTargets**](docs/CoreAPI.md#listverificationrollouttargets) | **Get** /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets | List a VerificationRollout&#39;s Targets
 *CoreAPI* | [**ListVerificationRollouts**](docs/CoreAPI.md#listverificationrollouts) | **Get** /v1beta1/projects/{project}/verification-rollouts | List VerificationRollouts
 *CoreAPI* | [**ListWarehouses**](docs/CoreAPI.md#listwarehouses) | **Get** /v1beta1/projects/{project}/warehouses | List Warehouses
 *CoreAPI* | [**PatchFreightAlias**](docs/CoreAPI.md#patchfreightalias) | **Patch** /v1beta1/projects/{project}/freight/{freight-name-or-alias}/alias | Patch a Freight resource&#39;s alias
@@ -558,12 +559,7 @@ Class | Method | HTTP request | Description
  - [Verification](docs/Verification.md)
  - [VerificationInfo](docs/VerificationInfo.md)
  - [VerificationRollout](docs/VerificationRollout.md)
- - [VerificationRolloutAbortRequest](docs/VerificationRolloutAbortRequest.md)
- - [VerificationRolloutList](docs/VerificationRolloutList.md)
- - [VerificationRolloutSpec](docs/VerificationRolloutSpec.md)
- - [VerificationRolloutStatus](docs/VerificationRolloutStatus.md)
- - [VerificationRolloutTargetStatus](docs/VerificationRolloutTargetStatus.md)
- - [VerificationRolloutUpdateStrategy](docs/VerificationRolloutUpdateStrategy.md)
+ - [VerificationRolloutTarget](docs/VerificationRolloutTarget.md)
  - [VerifiedStage](docs/VerifiedStage.md)
  - [VersionInfo](docs/VersionInfo.md)
  - [Warehouse](docs/Warehouse.md)

@@ -4112,13 +4112,6 @@ type ApiGetVerificationRolloutRequest struct {
 	ApiService *CoreAPIService
 	project string
 	verificationRollout string
-	targets *bool
-}
-
-// Include status.targets
-func (r ApiGetVerificationRolloutRequest) Targets(targets bool) ApiGetVerificationRolloutRequest {
-	r.targets = &targets
-	return r
 }
 
 func (r ApiGetVerificationRolloutRequest) Execute() (*VerificationRollout, *http.Response, error) {
@@ -4130,11 +4123,9 @@ GetVerificationRollout Retrieve a VerificationRollout
 
 Retrieve a VerificationRollout by name: the verification of
 the Freight a Stage holds, rolled out across the Stage's
-Targets as one AnalysisRun for each. Its status summarizes
-those AnalysisRuns. With targets, status.targets also lists
-every Target it verifies with the AnalysisRun verifying it
-and that run's phase; there may be a great many, so they are
-left out otherwise.
+Targets as one AnalysisRun for each. It is served as it is
+stored. Its status summarizes those AnalysisRuns; where each
+Target stands is listed separately.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -4173,9 +4164,6 @@ func (a *CoreAPIService) GetVerificationRolloutExecute(r ApiGetVerificationRollo
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
-	if r.targets != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "targets", r.targets, "", "")
-	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -6161,6 +6149,131 @@ func (a *CoreAPIService) ListTargetsExecute(r ApiListTargetsRequest) (*TargetLis
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
+type ApiListVerificationRolloutTargetsRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	verificationRollout string
+}
+
+func (r ApiListVerificationRolloutTargetsRequest) Execute() ([]VerificationRolloutTarget, *http.Response, error) {
+	return r.ApiService.ListVerificationRolloutTargetsExecute(r)
+}
+
+/*
+ListVerificationRolloutTargets List a VerificationRollout's Targets
+
+List the Targets a VerificationRollout verifies, by name:
+each with the AnalysisRun verifying it, if one has been
+created, and that run's phase. The Targets are the ones the
+Stage governed when the VerificationRollout was created, and
+one that has since been deleted is still listed.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @param verificationRollout VerificationRollout name
+ @return ApiListVerificationRolloutTargetsRequest
+*/
+func (a *CoreAPIService) ListVerificationRolloutTargets(ctx context.Context, project string, verificationRollout string) ApiListVerificationRolloutTargetsRequest {
+	return ApiListVerificationRolloutTargetsRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+		verificationRollout: verificationRollout,
+	}
+}
+
+// Execute executes the request
+//  @return []VerificationRolloutTarget
+func (a *CoreAPIService) ListVerificationRolloutTargetsExecute(r ApiListVerificationRolloutTargetsRequest) ([]VerificationRolloutTarget, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  []VerificationRolloutTarget
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListVerificationRolloutTargets")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"verification-rollout"+"}", url.PathEscape(parameterValueToString(r.verificationRollout, "verificationRollout")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiListVerificationRolloutsRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
@@ -6183,7 +6296,7 @@ func (r ApiListVerificationRolloutsRequest) FreightCollection(freightCollection 
 	return r
 }
 
-// Previous page&#39;s metadata.continue
+// Name of the last VerificationRollout of the previous page
 func (r ApiListVerificationRolloutsRequest) Continue_(continue_ string) ApiListVerificationRolloutsRequest {
 	r.continue_ = &continue_
 	return r
@@ -6195,7 +6308,7 @@ func (r ApiListVerificationRolloutsRequest) Limit(limit int32) ApiListVerificati
 	return r
 }
 
-func (r ApiListVerificationRolloutsRequest) Execute() (*VerificationRolloutList, *http.Response, error) {
+func (r ApiListVerificationRolloutsRequest) Execute() ([]VerificationRollout, *http.Response, error) {
 	return r.ApiService.ListVerificationRolloutsExecute(r)
 }
 
@@ -6203,14 +6316,13 @@ func (r ApiListVerificationRolloutsRequest) Execute() (*VerificationRolloutList,
 ListVerificationRollouts List VerificationRollouts
 
 List a project's VerificationRollouts, one page at a time,
-as a VerificationRolloutList resource. A Project or a Stage
-may have had any number of them, so a list is never more
-than one page, newest first: the Project's, or a Stage's, or
-a Stage's verifications of one FreightCollection, the first
-of which is the latest. When a page is full, the list's
-metadata.continue names where the next page starts; pass it
-as continue to read on. None is served with its
-status.targets; retrieve one by name for those.
+each as it is stored. A Project or a Stage may have had any
+number of them, so a list is never more than one page, newest
+first: the Project's, or a Stage's, or a Stage's
+verifications of one FreightCollection, the first of which
+is the latest. A page as long as the limit may have another
+after it; pass the name of its last VerificationRollout as
+continue to read on.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -6225,13 +6337,13 @@ func (a *CoreAPIService) ListVerificationRollouts(ctx context.Context, project s
 }
 
 // Execute executes the request
-//  @return VerificationRolloutList
-func (a *CoreAPIService) ListVerificationRolloutsExecute(r ApiListVerificationRolloutsRequest) (*VerificationRolloutList, *http.Response, error) {
+//  @return []VerificationRollout
+func (a *CoreAPIService) ListVerificationRolloutsExecute(r ApiListVerificationRolloutsRequest) ([]VerificationRollout, *http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
-		localVarReturnValue  *VerificationRolloutList
+		localVarReturnValue  []VerificationRollout
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListVerificationRollouts")
