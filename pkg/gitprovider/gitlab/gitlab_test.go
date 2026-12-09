@@ -184,6 +184,7 @@ func TestMergePullRequest(t *testing.T) {
 		expectMerged bool
 		expectPR     bool
 		errContains  string
+		errorIs      error
 	}{
 		{
 			name: "error getting MR",
@@ -214,7 +215,24 @@ func TestMergePullRequest(t *testing.T) {
 			}(),
 			id:          404,
 			expectErr:   true,
-			errContains: "merge request 404 not found",
+			errContains: "pull request not found",
+			errorIs:     gitprovider.ErrPullRequestNotFound,
+		},
+		{
+			name: "404 from get",
+			mockClient: func() *mockGitLabClient {
+				mc := &mockGitLabClient{}
+				mc.getMRFunc = func(_ any, _ int64, _ *gitlab.GetMergeRequestsOptions,
+					_ ...gitlab.RequestOptionFunc,
+				) (*gitlab.MergeRequest, *gitlab.Response, error) {
+					return nil, nil, gitlab.ErrNotFound
+				}
+				return mc
+			}(),
+			id:          404,
+			expectErr:   true,
+			errContains: "pull request not found: 404 Not Found",
+			errorIs:     gitprovider.ErrPullRequestNotFound,
 		},
 		{
 			name: "MR already merged",
@@ -249,6 +267,24 @@ func TestMergePullRequest(t *testing.T) {
 			expectMerged: false,
 			expectPR:     false,
 			errContains:  "closed but not merged",
+			errorIs:      gitprovider.ErrPullRequestClosedUnmerged,
+		},
+		{
+			// GitLab locks an MR while a merge is in progress. That is not a
+			// closed MR, so it must be reported as a merge in progress.
+			name: "MR locked is merge in progress",
+			mockClient: &mockGitLabClient{
+				mr: &gitlab.MergeRequest{
+					BasicMergeRequest: gitlab.BasicMergeRequest{
+						IID:   457,
+						State: "locked",
+					},
+				},
+			},
+			id:          457,
+			expectErr:   true,
+			errContains: "merge request 457 is locked",
+			errorIs:     gitprovider.ErrMergeInProgress,
 		},
 		{
 			name: "MR not ready to merge",
@@ -414,6 +450,7 @@ func TestMergePullRequest(t *testing.T) {
 			}(),
 			expectErr:   true,
 			errContains: "unsupported merge method",
+			errorIs:     gitprovider.ErrUnsupportedMergeMethod,
 			mergeOpts:   &gitprovider.MergePullRequestOpts{MergeMethod: "rebase"},
 		},
 	}
@@ -434,6 +471,9 @@ func TestMergePullRequest(t *testing.T) {
 				require.Error(t, err)
 				if tc.errContains != "" {
 					require.Contains(t, err.Error(), tc.errContains)
+					if tc.errorIs != nil {
+						require.ErrorIs(t, err, tc.errorIs)
+					}
 				}
 				require.False(t, merged)
 				require.Nil(t, pr)
@@ -451,6 +491,51 @@ func TestMergePullRequest(t *testing.T) {
 			require.Equal(t, testProjectName, tc.mockClient.pid)
 		})
 	}
+}
+
+// TestMergePullRequestLockedThenMerged covers a retry that lands while GitLab
+// is still merging: the first attempt observes the MR locked and reports a
+// merge in progress, and the next attempt observes the completed merge.
+func TestMergePullRequestLockedThenMerged(t *testing.T) {
+	states := []string{"locked", "merged"}
+	var calls int
+	mc := &mockGitLabClient{}
+	mc.getMRFunc = func(
+		_ any, _ int64, _ *gitlab.GetMergeRequestsOptions,
+		_ ...gitlab.RequestOptionFunc,
+	) (*gitlab.MergeRequest, *gitlab.Response, error) {
+		state := states[calls]
+		calls++
+		return &gitlab.MergeRequest{
+			BasicMergeRequest: gitlab.BasicMergeRequest{
+				IID:            789,
+				MergeCommitSHA: "sha789",
+				State:          state,
+			},
+		}, &gitlab.Response{}, nil
+	}
+	mc.acceptMRFunc = func(
+		any, int64, *gitlab.AcceptMergeRequestOptions,
+		...gitlab.RequestOptionFunc,
+	) (*gitlab.MergeRequest, *gitlab.Response, error) {
+		require.Fail(t, "merge must not be attempted")
+		return nil, nil, nil
+	}
+	g := provider{
+		projectName: testProjectName,
+		client:      mc,
+	}
+
+	pr, merged, err := g.MergePullRequest(t.Context(), 789, nil)
+	require.ErrorIs(t, err, gitprovider.ErrMergeInProgress)
+	require.False(t, merged)
+	require.Nil(t, pr)
+
+	pr, merged, err = g.MergePullRequest(t.Context(), 789, nil)
+	require.NoError(t, err)
+	require.True(t, merged)
+	require.NotNil(t, pr)
+	require.Equal(t, "sha789", pr.MergeCommitSHA)
 }
 
 func TestParseGitLabURL(t *testing.T) {
