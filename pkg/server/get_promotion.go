@@ -9,6 +9,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // @id GetPromotion
@@ -59,19 +60,20 @@ func (s *server) watchPromotion(c *gin.Context, project, name string) {
 		return
 	}
 
-	watcher, err := s.watchK8sResources[*kargoapi.Promotion](
+	resourceWatcher, err := watcher.WatchK8sResources[*kargoapi.Promotion](
 		ctx,
+		s.client,
 		&kargoapi.PromotionList{},
 		client.InNamespace(project),
 		client.MatchingFields{"metadata.name": name},
 	)
 	if err != nil {
-		if SendSSEWatchStartError(c, err) {
+		if watcher.SendSSEWatchStartError(c, err) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
 		_ = c.Error(fmt.Errorf("watch promotion: %w", err))
 		return
 	}
-	s.watchResources(c, watcher, nil)
+	watcher.WatchResources(c, resourceWatcher, nil)
 }

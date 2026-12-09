@@ -11,6 +11,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // @id ListStages
@@ -48,20 +49,21 @@ func (s *server) watchStages(c *gin.Context, project string, warehouses []string
 	ctx := c.Request.Context()
 	logger := logging.LoggerFromContext(ctx)
 
-	watcher, err := s.watchK8sResources[*kargoapi.Stage](
+	resourceWatcher, err := watcher.WatchK8sResources[*kargoapi.Stage](
 		ctx,
+		s.client,
 		&kargoapi.StageList{},
 		buildWatchListOptions(project, resourceVersion)...,
 	)
 	if err != nil {
-		if SendSSEWatchStartError(c, err) {
+		if watcher.SendSSEWatchStartError(c, err) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
 		_ = c.Error(fmt.Errorf("watch stages: %w", err))
 		return
 	}
-	s.watchResources(c, watcher, func(stage *kargoapi.Stage) bool {
+	watcher.WatchResources(c, resourceWatcher, func(stage *kargoapi.Stage) bool {
 		if len(warehouses) > 0 {
 			return api.StageMatchesAnyWarehouse(stage, warehouses)
 		}

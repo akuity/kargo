@@ -24,6 +24,7 @@ import (
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/server/user"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // getJobMetric confirms the existence of a JobMetric with the provided name or,
@@ -553,7 +554,7 @@ func (s *server) getAnalysisRunLogs(c *gin.Context) {
 		return
 	}
 
-	SetSSEHeaders(c)
+	watcher.SetSSEHeaders(c)
 
 	for {
 		select {
