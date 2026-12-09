@@ -162,18 +162,12 @@ func TestGenerateVerificationRolloutAnalysisRunName(t *testing.T) {
 	}
 }
 
-func TestNewVerificationRollout(t *testing.T) {
+func TestVerificationRolloutLimits(t *testing.T) {
 	t.Parallel()
-
-	const (
-		project             = "fake-project"
-		stageName           = "fake-stage"
-		freightCollectionID = "abcdef1234567890"
-	)
 
 	newStage := func(strategy kargoapi.TargetUpdateStrategy) *kargoapi.Stage {
 		return &kargoapi.Stage{
-			ObjectMeta: metav1.ObjectMeta{Namespace: project, Name: stageName},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project", Name: "fake-stage"},
 			Spec: kargoapi.StageSpec{
 				Targets: &kargoapi.StageTargets{
 					Selectors:      []metav1.LabelSelector{{}},
@@ -184,34 +178,24 @@ func TestNewVerificationRollout(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name                string
-		stage               *kargoapi.Stage
-		freightCollectionID string
-		targetCount         int
-		assertions          func(*testing.T, *kargoapi.VerificationRollout, error)
+		name        string
+		stage       *kargoapi.Stage
+		targetCount int
+		assertions  func(t *testing.T, maxConcurrent, maxFailures int64, err error)
 	}{
 		{
-			name:                "no Stage",
-			freightCollectionID: freightCollectionID,
-			assertions: func(t *testing.T, _ *kargoapi.VerificationRollout, err error) {
+			name: "no Stage",
+			assertions: func(t *testing.T, _, _ int64, err error) {
 				require.ErrorContains(t, err, "without a stage")
 			},
 		},
 		{
 			name: "a Stage that governs no Targets",
 			stage: &kargoapi.Stage{
-				ObjectMeta: metav1.ObjectMeta{Namespace: project, Name: stageName},
+				ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project", Name: "fake-stage"},
 			},
-			freightCollectionID: freightCollectionID,
-			assertions: func(t *testing.T, _ *kargoapi.VerificationRollout, err error) {
+			assertions: func(t *testing.T, _, _ int64, err error) {
 				require.ErrorContains(t, err, "a stage without targets")
-			},
-		},
-		{
-			name:  "no FreightCollection",
-			stage: newStage(kargoapi.TargetUpdateStrategy{}),
-			assertions: func(t *testing.T, _ *kargoapi.VerificationRollout, err error) {
-				require.ErrorContains(t, err, "without a freight collection")
 			},
 		},
 		{
@@ -219,31 +203,19 @@ func TestNewVerificationRollout(t *testing.T) {
 			stage: newStage(kargoapi.TargetUpdateStrategy{
 				MaxConcurrent: new(intstr.FromString("half")),
 			}),
-			freightCollectionID: freightCollectionID,
-			targetCount:         4,
-			assertions: func(t *testing.T, _ *kargoapi.VerificationRollout, err error) {
+			targetCount: 4,
+			assertions: func(t *testing.T, _, _ int64, err error) {
 				require.Error(t, err)
 			},
 		},
 		{
-			name:                "no update strategy means no limit and no tolerated failures",
-			stage:               newStage(kargoapi.TargetUpdateStrategy{}),
-			freightCollectionID: freightCollectionID,
-			targetCount:         4,
-			assertions: func(t *testing.T, rollout *kargoapi.VerificationRollout, err error) {
+			name:        "no update strategy means no limit and no tolerated failures",
+			stage:       newStage(kargoapi.TargetUpdateStrategy{}),
+			targetCount: 4,
+			assertions: func(t *testing.T, maxConcurrent, maxFailures int64, err error) {
 				require.NoError(t, err)
-				require.Equal(t, project, rollout.Namespace)
-				require.True(t, strings.HasPrefix(rollout.Name, stageName+"."))
-				require.True(t, strings.HasSuffix(rollout.Name, ".abcdef1"))
-				require.Equal(
-					t,
-					kargoapi.VerificationRolloutSpec{
-						Stage:             stageName,
-						FreightCollection: freightCollectionID,
-					},
-					rollout.Spec,
-				)
-				require.Empty(t, rollout.Status)
+				require.Zero(t, maxConcurrent)
+				require.Zero(t, maxFailures)
 			},
 		},
 		{
@@ -252,31 +224,23 @@ func TestNewVerificationRollout(t *testing.T) {
 				MaxConcurrent: new(intstr.FromString("50%")),
 				MaxFailures:   new(intstr.FromInt32(1)),
 			}),
-			freightCollectionID: freightCollectionID,
-			targetCount:         5,
-			assertions: func(t *testing.T, rollout *kargoapi.VerificationRollout, err error) {
+			targetCount: 5,
+			assertions: func(t *testing.T, maxConcurrent, maxFailures int64, err error) {
 				require.NoError(t, err)
-				require.Equal(
-					t,
-					kargoapi.VerificationRolloutUpdateStrategy{
-						// 50% of 5 Targets, rounded up.
-						MaxConcurrent: 3,
-						MaxFailures:   1,
-					},
-					rollout.Spec.UpdateStrategy,
-				)
+				// 50% of 5 Targets, rounded up.
+				require.Equal(t, int64(3), maxConcurrent)
+				require.Equal(t, int64(1), maxFailures)
 			},
 		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			rollout, err := NewVerificationRollout(
+			maxConcurrent, maxFailures, err := VerificationRolloutLimits(
 				testCase.stage,
-				testCase.freightCollectionID,
 				testCase.targetCount,
 			)
-			testCase.assertions(t, rollout, err)
+			testCase.assertions(t, maxConcurrent, maxFailures, err)
 		})
 	}
 }
