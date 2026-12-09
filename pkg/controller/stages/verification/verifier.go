@@ -177,11 +177,11 @@ func (ver Verifier) VerifyStageFreight(
 				newVI, err = ver.abortVerification(ctx, *curFreight, abortReq, endTime)
 				if newVI != nil {
 					newStatus.FreightHistory.Current().VerificationHistory.UpdateOrPush(*newVI)
-				}
 
-				// Issue an event for the aborted verification.
-				for _, ref := range curFreight.Freight {
-					ver.recordFreightVerificationEvent(stage, ref, newVI)
+					// Issue an event for the aborted verification.
+					for _, ref := range curFreight.Freight {
+						ver.recordFreightVerificationEvent(stage, ref, newVI)
+					}
 				}
 
 				return newStatus, err
@@ -316,6 +316,10 @@ func (ver Verifier) recordFreightVerificationEvent(
 // If the Rollouts integration is disabled, then the verification is marked as
 // failed with an appropriate message.
 //
+// If an AnalysisRunner returns an error wrapping ErrTransient, no verification
+// is returned along with the error: nothing is recorded, and the caller is
+// expected to try again.
+//
 // To start a verification, the Stage must be healthy.
 func (ver Verifier) startVerification(
 	ctx context.Context,
@@ -364,6 +368,9 @@ func (ver Verifier) startVerification(
 				Name:      stage.Name,
 			},
 			freight.ID)
+		if errors.Is(err, ErrTransient) {
+			return nil, err
+		}
 		if err != nil {
 			newVI.FinishTime = ptr.To(metav1.NewTime(endTime()))
 			newVI.Phase = kargoapi.VerificationPhaseError
@@ -387,6 +394,11 @@ func (ver Verifier) startVerification(
 	}
 
 	run, errorMessage, err := ver.createAnalysisRun(ctx, *stage, freight, lastPromoName)
+	// The runner does not know whether it created anything: whatever message
+	// came with the error, there is no outcome to record yet.
+	if errors.Is(err, ErrTransient) {
+		return nil, err
+	}
 	// Distinguish by error message because we might want to fail newVI without bubbling the error up.
 	if errorMessage != "" {
 		newVI.FinishTime = ptr.To(metav1.NewTime(endTime()))
@@ -394,6 +406,18 @@ func (ver Verifier) startVerification(
 		newVI.Message = errorMessage
 		newVI.PromotionName = lastPromoName
 		return newVI, err
+	}
+	// Without a message there is nothing to record: the verification history
+	// is left as it is, and the error has the caller try again.
+	if err != nil {
+		return nil, err
+	}
+	if run == nil {
+		return nil, fmt.Errorf(
+			"analysis runner returned no AnalysisRun for Stage %q in namespace %q",
+			stage.Name,
+			stage.Namespace,
+		)
 	}
 
 	// Mark the verification as pending.
@@ -434,6 +458,11 @@ func (ver Verifier) getVerificationResult(
 	}
 
 	arStatus, err := ver.getAnalysisRunStatus(ctx, *currentVI.AnalysisRun)
+	if errors.Is(err, ErrTransient) {
+		// Nothing was learned about the AnalysisRun, so the verification is
+		// left as it is recorded and looked at again.
+		return nil, err
+	}
 	if err != nil {
 		// We don't return error if a runner is invalid to prevent reconciler restarts
 		var returnErr error
@@ -508,6 +537,11 @@ func (ver Verifier) abortVerification(
 	}
 
 	err := ver.abortAnalysisRun(ctx, *currentVI.AnalysisRun)
+	if errors.Is(err, ErrTransient) {
+		// The request may not have arrived. The verification is left as it is
+		// recorded, so the abort is asked for again.
+		return nil, err
+	}
 	if err != nil {
 		// TODO(hidde): we should consider better error handling here to e.g.
 		// retry an abort request when the Kubernetes API server is under heavy

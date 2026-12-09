@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,9 +19,15 @@ import (
 // client.
 type fakeAnalysisRunner struct {
 	validateErr error
+	findRun     *AnalysisRun
+	findErr     error
+	findCalls   int
 	createRun   *AnalysisRun
 	createMsg   string
 	createErr   error
+	status      *AnalysisRunStatus
+	statusErr   error
+	abortErr    error
 }
 
 func (f *fakeAnalysisRunner) Validate(string) error { return f.validateErr }
@@ -29,14 +36,14 @@ func (f *fakeAnalysisRunner) GetAnalysisRunStatus(
 	context.Context,
 	kargoapi.AnalysisRunReference,
 ) (*AnalysisRunStatus, error) {
-	return nil, nil
+	return f.status, f.statusErr
 }
 
 func (f *fakeAnalysisRunner) AbortAnalysisRun(
 	context.Context,
 	kargoapi.AnalysisRunReference,
 ) error {
-	return nil
+	return f.abortErr
 }
 
 func (f *fakeAnalysisRunner) FindExistingAnalysisRun(
@@ -44,7 +51,8 @@ func (f *fakeAnalysisRunner) FindExistingAnalysisRun(
 	types.NamespacedName,
 	string,
 ) (*AnalysisRun, error) {
-	return nil, nil
+	f.findCalls++
+	return f.findRun, f.findErr
 }
 
 func (f *fakeAnalysisRunner) CreateAnalysisRun(
@@ -146,6 +154,290 @@ func TestVerifier_createAnalysisRun(t *testing.T) {
 				"",
 			)
 			tt.assertions(t, run, msg, err)
+		})
+	}
+}
+
+func TestVerifier_findExistingAnalysisRun_invalidRunners(t *testing.T) {
+	const otherKind kargoapi.AnalysisRunKind = "other"
+	errDisabled := fmt.Errorf("integration disabled: %w", ErrInvalid)
+
+	tests := []struct {
+		name       string
+		runners    map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner
+		assertions func(
+			*testing.T,
+			map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner,
+			*AnalysisRun,
+			error,
+		)
+	}{
+		{
+			name: "invalid runner is not asked for its runs",
+			runners: map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner{
+				kargoapi.AnalysisRunKindRun: {
+					validateErr: errDisabled,
+					// An invalid runner cannot be expected to answer: a
+					// runner without its API installed fails to list.
+					findErr: fmt.Errorf("no kind is registered"),
+				},
+			},
+			assertions: func(
+				t *testing.T,
+				runners map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner,
+				run *AnalysisRun,
+				err error,
+			) {
+				require.ErrorIs(t, err, ErrInvalid)
+				require.ErrorContains(t, err, "integration disabled")
+				assert.Nil(t, run)
+				assert.Zero(t, runners[kargoapi.AnalysisRunKindRun].findCalls)
+			},
+		},
+		{
+			name: "run from a valid runner wins over an invalid runner",
+			runners: map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner{
+				kargoapi.AnalysisRunKindRun: {
+					validateErr: errDisabled,
+					findErr:     fmt.Errorf("no kind is registered"),
+				},
+				otherKind: {findRun: &AnalysisRun{Name: "found-run"}},
+			},
+			assertions: func(
+				t *testing.T,
+				runners map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner,
+				run *AnalysisRun,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.NotNil(t, run)
+				assert.Equal(t, "found-run", run.Name)
+				assert.Zero(t, runners[kargoapi.AnalysisRunKindRun].findCalls)
+				assert.Equal(t, 1, runners[otherKind].findCalls)
+			},
+		},
+		{
+			name: "valid runner error is returned",
+			runners: map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner{
+				kargoapi.AnalysisRunKindRun: {findErr: fmt.Errorf("list error")},
+			},
+			assertions: func(
+				t *testing.T,
+				_ map[kargoapi.AnalysisRunKind]*fakeAnalysisRunner,
+				run *AnalysisRun,
+				err error,
+			) {
+				require.ErrorContains(t, err, "list error")
+				assert.Nil(t, run)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runners := make(map[kargoapi.AnalysisRunKind]AnalysisRunner, len(tt.runners))
+			for kind, runner := range tt.runners {
+				runners[kind] = runner
+			}
+			ver := Verifier{analysisRunners: runners}
+
+			run, err := ver.findExistingAnalysisRun(
+				t.Context(),
+				types.NamespacedName{Namespace: "fake-project", Name: "test-stage"},
+				"test-collection",
+			)
+			tt.assertions(t, tt.runners, run, err)
+		})
+	}
+}
+
+func TestVerifier_startVerification_runnerWithoutRun(t *testing.T) {
+	startTime := time.Now()
+	endTime := func() time.Time { return startTime.Add(time.Minute) }
+
+	tests := []struct {
+		name       string
+		runner     *fakeAnalysisRunner
+		assertions func(*testing.T, *kargoapi.VerificationInfo, error)
+	}{
+		{
+			name:   "error without a message: nothing recorded, error returned",
+			runner: &fakeAnalysisRunner{createErr: fmt.Errorf("create failed")},
+			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
+				require.ErrorContains(t, err, "create failed")
+				assert.Nil(t, vi)
+			},
+		},
+		{
+			name:   "no run, no message and no error: error returned",
+			runner: &fakeAnalysisRunner{},
+			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
+				require.ErrorContains(t, err, "returned no AnalysisRun")
+				assert.Nil(t, vi)
+			},
+		},
+		{
+			name: "transient error with a message: nothing recorded, error returned",
+			runner: &fakeAnalysisRunner{
+				createMsg: "could not reach the server",
+				createErr: fmt.Errorf("timed out: %w", ErrTransient),
+			},
+			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
+				require.ErrorIs(t, err, ErrTransient)
+				assert.Nil(t, vi)
+			},
+		},
+		{
+			name:   "transient error finding an existing run: nothing recorded, error returned",
+			runner: &fakeAnalysisRunner{findErr: fmt.Errorf("timed out: %w", ErrTransient)},
+			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
+				require.ErrorIs(t, err, ErrTransient)
+				assert.Nil(t, vi)
+			},
+		},
+		{
+			name:   "other error finding an existing run: recorded as an error",
+			runner: &fakeAnalysisRunner{findErr: fmt.Errorf("list error")},
+			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhaseError, vi.Phase)
+				assert.Equal(t, "list error", vi.Message)
+			},
+		},
+		{
+			name: "error with a message: recorded as an error",
+			runner: &fakeAnalysisRunner{
+				createMsg: "could not build",
+				createErr: fmt.Errorf("create failed"),
+			},
+			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
+				require.ErrorContains(t, err, "create failed")
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhaseError, vi.Phase)
+				assert.Equal(t, "could not build", vi.Message)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ver := Verifier{
+				analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
+					kargoapi.AnalysisRunKindRun: tt.runner,
+				},
+				selectRunnerForCreateFn: selectRunnerForCreate,
+			}
+
+			vi, err := ver.startVerification(
+				t.Context(),
+				&kargoapi.Stage{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "fake-project",
+						Name:      "test-stage",
+					},
+					Spec: kargoapi.StageSpec{Verification: &kargoapi.Verification{}},
+				},
+				kargoapi.FreightCollection{ID: "test-collection"},
+				nil,
+				startTime,
+				endTime,
+			)
+			tt.assertions(t, vi, err)
+		})
+	}
+}
+
+// TestVerifier_VerifyStageFreight_transientRunnerError covers each point at
+// which the Verifier calls an AnalysisRunner. Its Verifier has no client and
+// no event sender, so recording an event would panic.
+func TestVerifier_VerifyStageFreight_transientRunnerError(t *testing.T) {
+	errTimedOut := fmt.Errorf("timed out: %w", ErrTransient)
+	runningVI := kargoapi.VerificationInfo{
+		ID:    "fake-id",
+		Phase: kargoapi.VerificationPhaseRunning,
+		AnalysisRun: &kargoapi.AnalysisRunReference{
+			Namespace: "fake-project",
+			Name:      "fake-run",
+		},
+	}
+
+	tests := []struct {
+		name        string
+		runner      *fakeAnalysisRunner
+		annotations map[string]string
+		history     kargoapi.VerificationInfoStack
+	}{
+		{
+			name:   "finding an existing run",
+			runner: &fakeAnalysisRunner{findErr: errTimedOut},
+		},
+		{
+			name:   "creating a run",
+			runner: &fakeAnalysisRunner{createErr: errTimedOut},
+		},
+		{
+			name:    "getting the result of a run",
+			runner:  &fakeAnalysisRunner{statusErr: errTimedOut},
+			history: kargoapi.VerificationInfoStack{runningVI},
+		},
+		{
+			name:   "aborting a run",
+			runner: &fakeAnalysisRunner{abortErr: errTimedOut},
+			annotations: map[string]string{
+				kargoapi.AnnotationKeyAbort: (&kargoapi.VerificationRequest{
+					ID: runningVI.ID,
+				}).String(),
+			},
+			history: kargoapi.VerificationInfoStack{runningVI},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stage := &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace:   "fake-project",
+					Name:        "test-stage",
+					Annotations: tt.annotations,
+				},
+				Spec: kargoapi.StageSpec{Verification: &kargoapi.Verification{}},
+				Status: kargoapi.StageStatus{
+					Health: &kargoapi.Health{Status: kargoapi.HealthStateHealthy},
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+						VerificationHistory: tt.history.DeepCopy(),
+					}},
+				},
+			}
+			ver := Verifier{
+				analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
+					kargoapi.AnalysisRunKindRun: tt.runner,
+				},
+				selectRunnerForCreateFn: selectRunnerForCreate,
+			}
+
+			startTime := time.Now()
+			newStatus, err := ver.VerifyStageFreight(
+				t.Context(),
+				stage,
+				startTime,
+				func() time.Time { return startTime.Add(time.Minute) },
+			)
+			require.ErrorIs(t, err, ErrTransient)
+			// Nothing is recorded: the verification stays as it was, to be
+			// looked at again.
+			require.Equal(
+				t,
+				tt.history,
+				newStatus.FreightHistory.Current().VerificationHistory,
+			)
 		})
 	}
 }
