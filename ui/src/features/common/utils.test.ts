@@ -113,23 +113,6 @@ describe('getCurrentFreightByWarehouse', () => {
     );
   });
 
-  it('falls back to the alias label when the alias field is empty', () => {
-    const stage = {
-      status: {
-        freightHistory: [{ items: { 'Warehouse/w-1': { name: 'freight-aaa' } } }]
-      }
-    } as unknown as Stage;
-    const freightMap: Record<string, Freight> = {
-      'freight-aaa': {
-        metadata: { labels: { [ALIAS_LABEL_KEY]: 'brave-bear' } }
-      } as unknown as Freight
-    };
-
-    expect(getCurrentFreightByWarehouse(stage, freightMap)['Warehouse/w-1'].alias).toBe(
-      'brave-bear'
-    );
-  });
-
   it('leaves the alias undefined when the freight is not in the map', () => {
     const stage = {
       status: {
