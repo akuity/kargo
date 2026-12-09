@@ -612,24 +612,28 @@ state speaks of it.
 
 VerificationRollouts exist only in the database too. One is the verification
 of the Freight a Stage holds, carried out on each Target the Stage governs:
-it records the Stage, the FreightCollection, the pace it runs at, and one row
-per Target naming that Target's AnalysisRun and where it stands. The
-AnalysisRuns themselves remain ordinary Kubernetes objects. The API server
-serves them under `/v1beta1/projects/{project}/verification-rollouts`:
+it records the Stage, the FreightCollection, the limits it runs under, and
+one row per Target naming that Target's AnalysisRun and where it stands. The
+AnalysisRuns themselves remain ordinary Kubernetes objects. Unlike Targets
+and PromotionRollouts, a VerificationRollout has no API type shaped like a
+Kubernetes resource: nothing presents one that way, so the API server serves
+the rows as they are, with their columns named in camel case
+(`stageName`, `statusPhase`). It serves them under
+`/v1beta1/projects/{project}/verification-rollouts`:
 
 - `GET` lists them newest first, a page at a time, optionally narrowed by
-  `stage`, and by `freightCollection` within a Stage.
-- `GET .../{name}` serves one; `?targets=true` adds `status.targets`, which a
-  list never carries.
+  `stage`, and by `freightCollection` within a Stage. `continue` takes the
+  name of the last one of the previous page.
+- `GET .../{name}` serves one, and `GET .../{name}/targets` its Targets.
 - `POST` creates one for a Stage that verifies per Target
   (`spec.targets.verification.runMode: PerTarget`) and the FreightCollection
   it holds. The Targets are the ones the Stage governs at that moment and the
-  pace is the Stage's `spec.targets.updateStrategy`. Creating one marks the
-  Stage's older unfinished ones as abort-requested.
+  limits are the Stage's `spec.targets.updateStrategy`. Creating one marks
+  the Stage's older unfinished ones as abort-requested.
 - `POST .../{name}/abort` asks one to stop. One that has not started ends at
   once, as `Aborted`; one that is running records the request in
-  `status.abortRequest` for whatever carries it out to act on. One that has
-  finished answers `409 Conflict`.
+  `abortRequestedAt` and `abortRequestedBy` for whatever carries it out to
+  act on. One that has finished answers `409 Conflict`.
 
 Nothing in this repository carries a VerificationRollout out, so `POST`
 answers `501 Not Implemented` unless the server is built with

@@ -14,7 +14,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
-	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
+	"github.com/akuity/kargo/pkg/database"
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/server/request"
@@ -62,7 +62,7 @@ type createVerificationRolloutRequest struct {
 // @Produce json
 // @Param project path string true "Project name"
 // @Param body body createVerificationRolloutRequest true "Create request"
-// @Success 201 {object} kargoapi.VerificationRollout "VerificationRollout resource"
+// @Success 201 {object} database.VerificationRolloutRow "The VerificationRollout as stored"
 // @Router /v1beta1/projects/{project}/verification-rollouts [post]
 func (h *Handler) create(c *gin.Context) {
 	req, ok := bindCreateRequest(c)
@@ -120,13 +120,13 @@ func (h *Handler) create(c *gin.Context) {
 		))
 		return
 	}
-	rollout, err := api.NewVerificationRollout(stage, req.FreightCollection, len(governed))
+	// The limits are the Stage's own, resolved against the Targets found
+	// just now and recorded with them.
+	maxConcurrent, maxFailures, err := api.VerificationRolloutLimits(stage, len(governed))
 	if err != nil {
 		_ = c.Error(libhttp.Error(err, http.StatusBadRequest))
 		return
 	}
-	rollout.Spec.Promotion = req.Promotion
-	rollout.Spec.RolloutsControllerInstanceID = req.RolloutsControllerInstanceID
 	targetIDs := make([]uuid.UUID, len(governed))
 	for i, target := range governed {
 		if targetIDs[i], err = uuid.Parse(string(target.UID)); err != nil {
@@ -135,7 +135,15 @@ func (h *Handler) create(c *gin.Context) {
 		}
 	}
 
-	row := verificationrolloutstore.FromSpec(rollout.Name, rollout.Spec)
+	row := database.VerificationRolloutRow{
+		Name:                         api.GenerateVerificationRolloutName(stage.Name, req.FreightCollection),
+		StageName:                    stage.Name,
+		FreightCollectionID:          req.FreightCollection,
+		PromotionName:                req.Promotion,
+		RolloutsControllerInstanceID: req.RolloutsControllerInstanceID,
+		MaxConcurrent:                maxConcurrent,
+		MaxFailures:                  maxFailures,
+	}
 	actor := "unknown"
 	if u, hasIdentity := user.IdentityFromContext(ctx); hasIdentity {
 		row.CreatedBy = u.Actor()
@@ -143,7 +151,7 @@ func (h *Handler) create(c *gin.Context) {
 	}
 	stored, err := h.store.Create(ctx, project, row, targetIDs)
 	if err != nil {
-		_ = c.Error(storeError(err, rollout.Name))
+		_ = c.Error(storeError(err, row.Name))
 		return
 	}
 	// VerificationRollouts are not Kubernetes resources, so the Kubernetes
@@ -156,7 +164,7 @@ func (h *Handler) create(c *gin.Context) {
 		"targets", len(targetIDs),
 		"actor", actor,
 	)
-	c.JSON(http.StatusCreated, verificationrolloutstore.ToAPI(stored, nil))
+	c.JSON(http.StatusCreated, stored)
 }
 
 // bindCreateRequest reads a request to create a VerificationRollout from the

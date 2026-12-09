@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/user"
 )
@@ -30,12 +31,12 @@ func TestAbort(t *testing.T) {
 	var calls []can.Access
 
 	abortURL := func(name string) string { return collectionURL("/" + name + "/abort") }
-	decode := func(t *testing.T, w *httptest.ResponseRecorder) *kargoapi.VerificationRollout {
+	decode := func(t *testing.T, w *httptest.ResponseRecorder) database.VerificationRolloutRow {
 		t.Helper()
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		rollout := &kargoapi.VerificationRollout{}
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), rollout))
-		return rollout
+		row := database.VerificationRolloutRow{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &row))
+		return row
 	}
 
 	runTestCases(t, []testCase{
@@ -94,7 +95,7 @@ func TestAbort(t *testing.T) {
 			method:    http.MethodPost,
 			url:       abortURL("prod.01B.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				rollout := decode(t, w)
+				row := decode(t, w)
 				// Aborting one takes update on that one, and nothing of
 				// AnalysisRuns: the response says nothing of them.
 				require.Equal(
@@ -102,12 +103,11 @@ func TestAbort(t *testing.T) {
 					[]can.Access{can.Update().VerificationRollout(testProject, "prod.01B.abc")},
 					calls,
 				)
-				require.Equal(t, "prod.01B.abc", rollout.Name)
-				require.Equal(t, kargoapi.VerificationPhaseRunning, rollout.Status.Phase)
-				require.Nil(t, rollout.Status.FinishedAt)
-				require.NotNil(t, rollout.Status.AbortRequest)
-				require.Equal(t, kargoapi.EventActorAdmin, rollout.Status.AbortRequest.RequestedBy)
-				require.Nil(t, rollout.Status.Targets)
+				require.Equal(t, "prod.01B.abc", row.Name)
+				require.Equal(t, string(kargoapi.VerificationPhaseRunning), row.StatusPhase)
+				require.Nil(t, row.StatusFinishedAt)
+				require.NotNil(t, row.AbortRequestedAt)
+				require.Equal(t, kargoapi.EventActorAdmin, row.AbortRequestedBy)
 			},
 		},
 		{
@@ -117,10 +117,10 @@ func TestAbort(t *testing.T) {
 			method:   http.MethodPost,
 			url:      abortURL("prod.01C.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				rollout := decode(t, w)
-				require.Equal(t, kargoapi.VerificationPhaseAborted, rollout.Status.Phase)
-				require.NotNil(t, rollout.Status.FinishedAt)
-				require.NotNil(t, rollout.Status.AbortRequest)
+				row := decode(t, w)
+				require.Equal(t, string(kargoapi.VerificationPhaseAborted), row.StatusPhase)
+				require.NotNil(t, row.StatusFinishedAt)
+				require.NotNil(t, row.AbortRequestedAt)
 			},
 		},
 		{
@@ -138,7 +138,9 @@ func TestAbort(t *testing.T) {
 					httptest.NewRequest(http.MethodPost, abortURL("prod.01B.abc"), nil),
 				)
 				second := decode(t, again)
-				require.Equal(t, first.Status.AbortRequest, second.Status.AbortRequest)
+				require.NotNil(t, first.AbortRequestedAt)
+				require.True(t, first.AbortRequestedAt.Equal(*second.AbortRequestedAt))
+				require.Equal(t, first.AbortRequestedBy, second.AbortRequestedBy)
 			},
 		},
 	})

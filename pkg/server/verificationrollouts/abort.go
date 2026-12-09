@@ -6,7 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/server/user"
 )
@@ -18,16 +18,16 @@ import (
 // @Description is asked to stop: it creates no more AnalysisRuns, those still
 // @Description running are terminated, and it ends as Aborted once they have
 // @Description stopped. Until then the request is served as its
-// @Description status.abortRequest. Asking again changes nothing. One that
-// @Description has already finished cannot be aborted, and the response is a
-// @Description 409. The response is the VerificationRollout as it now
-// @Description stands, without status.targets.
+// @Description abortRequestedAt and abortRequestedBy. Asking again changes
+// @Description nothing. One that has already finished cannot be aborted,
+// @Description and the response is a 409. The response is the
+// @Description VerificationRollout as it now stands.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Produce json
 // @Param project path string true "Project name"
 // @Param verification-rollout path string true "VerificationRollout name"
-// @Success 200 {object} kargoapi.VerificationRollout "VerificationRollout resource"
+// @Success 200 {object} database.VerificationRolloutRow "The VerificationRollout as stored"
 // @Router /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/abort [post]
 func (h *Handler) abort(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -37,8 +37,9 @@ func (h *Handler) abort(c *gin.Context) {
 	if u, ok := user.IdentityFromContext(ctx); ok {
 		actor = u.Actor()
 	}
-	row, err := h.store.Abort(ctx, project, name, actor)
-	if err != nil {
+	var row database.VerificationRolloutRow
+	var err error
+	if row, err = h.store.Abort(ctx, project, name, actor); err != nil {
 		_ = c.Error(storeError(err, name))
 		return
 	}
@@ -53,5 +54,5 @@ func (h *Handler) abort(c *gin.Context) {
 		// whatever carries it out to stop.
 		"ended", row.StatusPhase == string(kargoapi.VerificationPhaseAborted),
 	)
-	c.JSON(http.StatusOK, verificationrolloutstore.ToAPI(row, nil))
+	c.JSON(http.StatusOK, row)
 }

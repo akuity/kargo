@@ -3,8 +3,6 @@ package api
 import (
 	"errors"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
 
@@ -43,54 +41,37 @@ func GenerateVerificationRolloutAnalysisRunName(
 	return GenerateRolloutChildPromotionName(stageName, targetName, verificationRolloutID)
 }
 
-// NewVerificationRollout builds a VerificationRollout that verifies the
-// Stage's FreightCollection with the given ID on the Stage's Targets.
+// VerificationRolloutLimits resolves the limits a VerificationRollout of
+// the Stage's Freight runs under: how many of its AnalysisRuns may be in
+// flight at once, and how many may fail before it stops creating more. Zero
+// concurrent means no limit.
 //
-// targetCount is how many Targets the Stage governs. The VerificationRollout
-// is paced by the Stage's own update strategy, the one its PromotionRollouts
-// are paced by, and any percentage in it is resolved against that count. The
-// numbers are fixed when the VerificationRollout is created, like the Targets
-// they were resolved against, so its threshold and terminal state are
-// computed against a fixed set.
-//
-// The result carries no owner references: a VerificationRollout is not a
-// Kubernetes resource. Its Stage is recorded in its spec, and the store it is
-// written to records its Project and its Targets.
+// targetCount is how many Targets the Stage governs. The limits are the
+// Stage's own update strategy, the one its PromotionRollouts are paced by,
+// and any percentage in it is resolved against that count. A caller records
+// the numbers when it creates the VerificationRollout, like the Targets they
+// were resolved against, so its threshold and terminal state are computed
+// against a fixed set.
 //
 // The Stage MUST be target-aware. Callers should gate on IsTargetAware.
-func NewVerificationRollout(
+func VerificationRolloutLimits(
 	stage *kargoapi.Stage,
-	freightCollectionID string,
 	targetCount int,
-) (*kargoapi.VerificationRollout, error) {
+) (int64, int64, error) {
 	if stage == nil {
-		return nil, errors.New("cannot create verification rollout without a stage")
+		return 0, 0, errors.New("cannot resolve verification rollout limits without a stage")
 	}
 	if stage.Spec.Targets == nil {
-		return nil, errors.New("cannot create verification rollout for a stage without targets")
-	}
-	if freightCollectionID == "" {
-		return nil, errors.New("cannot create verification rollout without a freight collection")
+		return 0, 0, errors.New(
+			"cannot resolve verification rollout limits for a stage without targets",
+		)
 	}
 	updateStrategy, err := calculateRolloutUpdateStrategy(
 		stage.Spec.Targets.UpdateStrategy,
 		targetCount,
 	)
 	if err != nil {
-		return nil, err
+		return 0, 0, err
 	}
-	return &kargoapi.VerificationRollout{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: stage.Namespace,
-			Name:      GenerateVerificationRolloutName(stage.Name, freightCollectionID),
-		},
-		Spec: kargoapi.VerificationRolloutSpec{
-			Stage:             stage.Name,
-			FreightCollection: freightCollectionID,
-			UpdateStrategy: kargoapi.VerificationRolloutUpdateStrategy{
-				MaxConcurrent: updateStrategy.MaxConcurrent,
-				MaxFailures:   updateStrategy.MaxFailures,
-			},
-		},
-	}, nil
+	return updateStrategy.MaxConcurrent, updateStrategy.MaxFailures, nil
 }

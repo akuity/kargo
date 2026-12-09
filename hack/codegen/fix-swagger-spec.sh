@@ -45,6 +45,10 @@ fi
   def rename_key:
     if startswith("github_com_akuity_kargo_api_v1alpha1.") then
       split(".") | last
+    elif startswith("github_com_akuity_kargo_pkg_database.") then
+      # A database row the API server serves as it is. It has no API type
+      # of the same name to be mistaken for, so it goes by that name.
+      split(".") | last | sub("Row$"; "")
     elif startswith("github_com_akuity_kargo_api_stubs_rollouts_v1alpha1.") then
       "Rollouts" + (split(".") | last)
     elif startswith("github_com_akuity_kargo_api_rbac_v1alpha1.") then

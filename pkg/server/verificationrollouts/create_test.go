@@ -308,36 +308,23 @@ func TestCreate(t *testing.T) {
 					[]can.Access{can.Create().VerificationRollout(testProject, "")},
 					calls,
 				)
-				rollout := &kargoapi.VerificationRollout{}
-				require.NoError(t, json.Unmarshal(w.Body.Bytes(), rollout))
-				require.Equal(t, testProject, rollout.Namespace)
-				require.True(t, strings.HasPrefix(rollout.Name, "prod."))
-				require.True(t, strings.HasSuffix(rollout.Name, ".abc1234"))
-				require.Equal(
-					t,
-					kargoapi.VerificationRolloutSpec{
-						Stage:                        "prod",
-						FreightCollection:            "abc1234def",
-						Promotion:                    "prod.01A.fff",
-						RolloutsControllerInstanceID: "shard-a",
-						UpdateStrategy: kargoapi.VerificationRolloutUpdateStrategy{
-							MaxConcurrent: 1,
-							// Half of the two Targets the Stage governs.
-							MaxFailures: 1,
-						},
-					},
-					rollout.Spec,
-				)
-				require.Equal(t, kargoapi.VerificationPhasePending, rollout.Status.Phase)
-				require.Nil(t, rollout.Status.Targets)
-				require.Equal(
-					t,
-					kargoapi.EventActorAdmin,
-					rollout.Annotations[kargoapi.AnnotationKeyCreateActor],
-				)
+				row := database.VerificationRolloutRow{}
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &row))
+				require.Equal(t, testProject, row.ProjectName)
+				require.True(t, strings.HasPrefix(row.Name, "prod."))
+				require.True(t, strings.HasSuffix(row.Name, ".abc1234"))
+				require.Equal(t, "prod", row.StageName)
+				require.Equal(t, "abc1234def", row.FreightCollectionID)
+				require.Equal(t, "prod.01A.fff", row.PromotionName)
+				require.Equal(t, "shard-a", row.RolloutsControllerInstanceID)
+				require.Equal(t, int64(1), row.MaxConcurrent)
+				// Half of the two Targets the Stage governs.
+				require.Equal(t, int64(1), row.MaxFailures)
+				require.Equal(t, string(kargoapi.VerificationPhasePending), row.StatusPhase)
+				require.Equal(t, kargoapi.EventActorAdmin, row.CreatedBy)
 
 				// The Targets recorded are the two the Stage governs.
-				stored := createdStore.rollouts[testProject][rollout.Name]
+				stored := createdStore.rollouts[testProject][row.Name]
 				recorded := createdStore.targets[stored.ID]
 				require.Len(t, recorded, 2)
 				require.Equal(t, "us-east", recorded[0].TargetName)
