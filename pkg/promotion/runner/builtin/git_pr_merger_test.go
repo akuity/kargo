@@ -164,7 +164,7 @@ func Test_gitPRMerger_run(t *testing.T) {
 					return nil, false, errors.New("500 Internal Server Error")
 				},
 			},
-			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			config: builtin.GitMergePRConfig{PRNumber: 42},
 			assertions: func(t *testing.T, res promotion.StepResult, err error) {
 				require.ErrorContains(t, err, "error merging pull request 42")
 				require.ErrorContains(t, err, "500 Internal Server Error")
@@ -189,7 +189,7 @@ func Test_gitPRMerger_run(t *testing.T) {
 					)
 				},
 			},
-			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			config: builtin.GitMergePRConfig{PRNumber: 42},
 			assertions: func(t *testing.T, res promotion.StepResult, err error) {
 				require.ErrorIs(t, err, gitprovider.ErrMergeInProgress)
 				require.False(t, promotion.IsTerminal(err))
@@ -234,7 +234,7 @@ func Test_gitPRMerger_run(t *testing.T) {
 					return nil, false, gitprovider.ErrPullRequestNotFound
 				},
 			},
-			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			config: builtin.GitMergePRConfig{PRNumber: 42},
 			assertions: func(t *testing.T, res promotion.StepResult, err error) {
 				var termErr *promotion.TerminalError
 				require.ErrorAs(t, err, &termErr)
@@ -256,7 +256,7 @@ func Test_gitPRMerger_run(t *testing.T) {
 					)
 				},
 			},
-			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			config: builtin.GitMergePRConfig{PRNumber: 42},
 			assertions: func(t *testing.T, res promotion.StepResult, err error) {
 				var termErr *promotion.TerminalError
 				require.ErrorAs(t, err, &termErr)
@@ -278,7 +278,7 @@ func Test_gitPRMerger_run(t *testing.T) {
 					)
 				},
 			},
-			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			config: builtin.GitMergePRConfig{PRNumber: 42},
 			assertions: func(t *testing.T, res promotion.StepResult, err error) {
 				var termErr *promotion.TerminalError
 				require.ErrorAs(t, err, &termErr)
@@ -301,7 +301,7 @@ func Test_gitPRMerger_run(t *testing.T) {
 					)
 				},
 			},
-			config: stepconfig.GitMergePRConfig{PRNumber: 42},
+			config: builtin.GitMergePRConfig{PRNumber: 42},
 			assertions: func(t *testing.T, res promotion.StepResult, err error) {
 				var termErr *promotion.TerminalError
 				require.ErrorAs(t, err, &termErr)
