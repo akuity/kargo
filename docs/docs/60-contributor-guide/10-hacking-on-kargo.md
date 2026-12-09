@@ -576,9 +576,8 @@ with them waits, for up to `DATABASE_CONNECT_TIMEOUT`, for the database to
 accept connections and for the schema to reach the version it expects, since
 the migrations usually run alongside it; it refuses to serve against an older
 schema. A controller without `API_SERVER_ADDRESS` (the
-chart leaves it unset when the API server is disabled) reports a Stage that
-selects Targets as `Stalled` instead of promoting to it, and a Promotion that
-names a Target fails.
+chart leaves it unset when the API server is disabled) fails with
+"API_SERVER_ADDRESS is required".
 
 Targets are created, replaced and deleted through `POST`, `PUT` and
 `DELETE` on the same path, with a `Target` resource as the body; the generic

@@ -23,6 +23,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/controller"
 	"github.com/akuity/kargo/pkg/controller/metrics"
@@ -62,6 +63,7 @@ func (c ReconcilerConfig) Name() string {
 // reconciler reconciles Warehouse resources.
 type reconciler struct {
 	client             client.Client
+	freightClient      freightclient.FreightClient
 	credentialsDB      credentials.Database
 	subscriberRegistry subscription.SubscriberRegistry
 	cfg                ReconcilerConfig
@@ -81,7 +83,7 @@ type reconciler struct {
 
 	buildFreightFromLatestArtifactsFn func(string, *kargoapi.DiscoveredArtifacts) (*kargoapi.Freight, error)
 
-	createFreightFn func(context.Context, client.Object, ...client.CreateOption) error
+	createFreightFn func(context.Context, *kargoapi.Freight) (*kargoapi.Freight, error)
 
 	patchStatusFn func(context.Context, *kargoapi.Warehouse, func(*kargoapi.WarehouseStatus)) error
 }
@@ -95,6 +97,7 @@ func SetupReconcilerWithManager(
 	subscriberRegistry subscription.SubscriberRegistry,
 	cfg ReconcilerConfig,
 	eventSender kargoEvent.Sender,
+	freightClient freightclient.FreightClient,
 ) error {
 	if err := ctrl.NewControllerManagedBy(mgr).
 		For(&kargoapi.Warehouse{}).
@@ -116,6 +119,7 @@ func SetupReconcilerWithManager(
 			subscriberRegistry,
 			cfg,
 			eventSender,
+			freightClient,
 		)); err != nil {
 		return fmt.Errorf("error building Warehouse reconciler: %w", err)
 	}
@@ -134,9 +138,11 @@ func newReconciler(
 	subscriberRegistry subscription.SubscriberRegistry,
 	cfg ReconcilerConfig,
 	eventSender kargoEvent.Sender,
+	freightClient freightclient.FreightClient,
 ) *reconciler {
 	r := &reconciler{
 		client:             kubeClient,
+		freightClient:      freightClient,
 		credentialsDB:      credentialsDB,
 		subscriberRegistry: subscriberRegistry,
 		cfg:                cfg,
@@ -506,7 +512,8 @@ func (r *reconciler) syncWarehouse(
 				"Create Freight",
 				createOpts...,
 			)
-			err = r.createFreightFn(createCtx, freight)
+			// Attempt to create the Freight.
+			createdFreight, err := r.createFreightFn(ctx, freight)
 			createSpan.SetAttributes(telemetry.FreightCreatedKey.Bool(err == nil))
 			if !apierrors.IsAlreadyExists(err) {
 				telemetry.RecordErrorCtx(createCtx, createSpan, err)
@@ -562,8 +569,8 @@ func (r *reconciler) syncWarehouse(
 				}
 				logger.Debug(
 					"created Freight",
-					"freight", freight.Name,
-					"namespace", freight.Namespace,
+					"freight", createdFreight.Name,
+					"namespace", createdFreight.Namespace,
 				)
 				conditions.Set(
 					&status,
@@ -580,14 +587,14 @@ func (r *reconciler) syncWarehouse(
 					evt, err := kargoEvent.NewFreightCreated(
 						"Freight created from discovered artifacts",
 						api.FormatEventControllerActor(r.cfg.Name()),
-						freight,
+						createdFreight,
 					)
 					if err == nil {
 						err = r.eventSender.Send(ctx, evt)
 					}
 					if err != nil {
 						logger.Error(err, "failed to send FreightCreated event",
-							"freight", freight.Name)
+							"freight", createdFreight.Name)
 					}
 				}
 			}
@@ -884,28 +891,26 @@ func (r *reconciler) buildFreightFromLatestArtifacts(
 	return freight, nil
 }
 
-// createFreightIfAbsent returns AlreadyExists without an API call when the
-// cache holds the Freight; otherwise it creates it.
-// Freight deleted but still cached is re-created on the next poll.
+// createFreightIfAbsent creates a freight if the same name freight doesn't exist yet
+// Returns AlreadyExists if it does.
+// TODO: this could be backed by a separate API
 func (r *reconciler) createFreightIfAbsent(
 	ctx context.Context,
-	obj client.Object,
-	opts ...client.CreateOption,
-) error {
-	err := r.client.Get(ctx, client.ObjectKeyFromObject(obj), &kargoapi.Freight{})
-	if err == nil {
-		return apierrors.NewAlreadyExists(
+	freight *kargoapi.Freight,
+) (*kargoapi.Freight, error) {
+
+	newFreight, isCreated, err := r.freightClient.CreateFreight(ctx, freight)
+	if err != nil {
+		return nil, err
+	}
+	// CreateFreight is an idempotent create, isCreated is set to false if it already exists
+	if !isCreated {
+		return nil, apierrors.NewAlreadyExists(
 			kargoapi.GroupVersion.WithResource("freights").GroupResource(),
-			obj.GetName(),
+			freight.Name,
 		)
 	}
-	if !apierrors.IsNotFound(err) {
-		logging.LoggerFromContext(ctx).Error(
-			err, "error checking cache for Freight; creating it",
-			"freight", obj.GetName(),
-		)
-	}
-	return r.client.Create(ctx, obj, opts...)
+	return newFreight, nil
 }
 
 func (r *reconciler) patchStatus(

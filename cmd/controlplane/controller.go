@@ -26,6 +26,7 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	libargocd "github.com/akuity/kargo/pkg/argocd"
 	"github.com/akuity/kargo/pkg/client/apiserver"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/controller"
 	argocd "github.com/akuity/kargo/pkg/controller/argocd/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/controller/promotions"
@@ -200,20 +201,14 @@ func (o *controllerOptions) run(ctx context.Context) error {
 		credsdb.DatabaseConfigFromEnv(),
 	)
 
-	// Targets live in the control plane's database and are served by the API
-	// server. The controller may run far from both, so it reads Targets
-	// through the API server, acting as the ServiceAccount of the control
-	// plane that its credential for the control plane resolves to, with
-	// tokens it obtains for that ServiceAccount. Without an API server,
-	// Stages that select Targets cannot be promoted and Promotions that name
-	// a Target fail.
-	var targetClient *apiserver.Client
-	if o.APIServer.Address != "" {
-		if targetClient, err = apiserver.NewClient(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
-			return fmt.Errorf("error configuring access to Targets: %w", err)
-		}
-	} else {
-		o.Logger.Info("API_SERVER_ADDRESS is not set; promotion to Targets is unavailable")
+	// Api client gets access to kargo resources from the database via api server.
+	// Client connects to the api server acting as the ServiceAccount of the control plane.
+	var apiCLient *apiserver.Client
+	if o.APIServer.Address == "" {
+		return fmt.Errorf("API_SERVER_ADDRESS is required")
+	}
+	if apiCLient, err = apiserver.NewClient(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
+		return fmt.Errorf("error configuring api client: %w", err)
 	}
 
 	if err := o.setupReconcilers(
@@ -222,7 +217,7 @@ func (o *controllerOptions) run(ctx context.Context) error {
 		argocdMgr,
 		credentialsDB,
 		stagesReconcilerCfg,
-		targetClient,
+		apiCLient,
 		eventSender,
 		eventSubscriber,
 	); err != nil {
@@ -500,7 +495,7 @@ func (o *controllerOptions) setupReconcilers(
 	kargoMgr, argocdMgr manager.Manager,
 	credentialsDB credentials.Database,
 	stagesReconcilerCfg stages.ReconcilerConfig,
-	targetClient *apiserver.Client,
+	apiClient *apiserver.Client,
 	eventSender event.Sender,
 	subscriber event.Subscriber,
 ) error {
@@ -509,16 +504,14 @@ func (o *controllerOptions) setupReconcilers(
 		argoCDClient = argocdMgr.GetClient()
 	}
 
-	// A nil client must reach the reconciler as a nil interface of its own
-	// type, which is what it tests for.
-	var targetGetter promotion.TargetGetter
-	// The FreightCollection a PromotionRollout recorded is read the same way,
-	// for the Promotions the rollout created.
-	var rolloutGetter api.RolloutFreightGetter
-	if targetClient != nil {
-		targetGetter = targetClient
-		rolloutGetter = targetClient
+	if apiClient == nil {
+		return errors.New("API client is required")
 	}
+
+	var targetGetter promotion.TargetGetter = apiClient
+	var rolloutGetter api.RolloutFreightGetter = apiClient
+
+	var freightClient freightclient.FreightClient = apiClient
 
 	healthCheckers.Initialize(argoCDClient)
 
@@ -539,11 +532,13 @@ func (o *controllerOptions) setupReconcilers(
 				promotion.GitUserFromEnv(),
 			),
 			promotion.DefaultExprDataCacheFn,
+			apiClient,
 		),
 		promotionsReconcilerCfg,
 		targetGetter,
 		rolloutGetter,
 		event.NewDefaultingSender(eventSender, promotionsReconcilerCfg.Name()),
+		freightClient,
 	); err != nil {
 		return fmt.Errorf("error setting up Promotions reconciler: %w", err)
 	}
@@ -557,6 +552,7 @@ func (o *controllerOptions) setupReconcilers(
 		stagesReconcilerCfg,
 		credentialsDB,
 		health.NewAggregatingChecker(),
+		freightClient,
 	).SetupWithManager(
 		ctx,
 		kargoMgr,
@@ -568,7 +564,7 @@ func (o *controllerOptions) setupReconcilers(
 		return fmt.Errorf("error setting up regular Stages reconciler: %w", err)
 	}
 
-	if err := stages.NewControlFlowStageReconciler(stagesReconcilerCfg).SetupWithManager(
+	if err := stages.NewControlFlowStageReconciler(stagesReconcilerCfg, freightClient).SetupWithManager(
 		ctx,
 		kargoMgr,
 		sharedIndexer,
@@ -586,6 +582,7 @@ func (o *controllerOptions) setupReconcilers(
 		subscription.DefaultSubscriberRegistry,
 		warehousesReconcilerCfg,
 		event.NewDefaultingSender(eventSender, warehousesReconcilerCfg.Name()),
+		freightClient,
 	); err != nil {
 		return fmt.Errorf("error setting up Warehouses reconciler: %w", err)
 	}
