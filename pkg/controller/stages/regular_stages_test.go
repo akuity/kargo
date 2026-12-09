@@ -2781,9 +2781,13 @@ func TestRegularStageReconciler_syncFreight(t *testing.T) {
 			stage:           newStage(false),
 			freightNotFound: true,
 			assertions: func(t *testing.T, markCalls []markCall, markVerifiedCalls []markVerifiedCall, err error) {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), "not found in namespace")
-				require.Empty(t, markCalls)
+				// Error is not propagated
+				require.NoError(t, err)
+
+				// Cleanup call
+				require.Len(t, markCalls, 1)
+				require.Len(t, markCalls[0].freight, 0)
+
 				require.Empty(t, markVerifiedCalls)
 			},
 		},

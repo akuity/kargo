@@ -422,25 +422,9 @@ func (r *RegularStageReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, fmt.Errorf("failed to update Stage status: %w", err)
 	}
 
-	// Sync Freight status only after the Stage status has been patched, so each
-	// Freight's currentlyIn/verifiedIn reflects the Stage's just-persisted state.
-	// PatchStageStatus has already merged newStatus into stage. It runs
-	// regardless of the sub-reconcilers' outcome -- even when one errored -- so
-	// that, for example, a verification that could not run does not keep Freight
-	// out of currentlyIn.
-	syncErr := r.syncFreight(ctx, stage)
-	if syncErr != nil {
-		logger.Error(syncErr, "failed to sync Freight")
-	}
-
 	// Return the reconcile error if it exists.
 	if reconcileErr != nil {
 		return ctrl.Result{}, reconcileErr
-	}
-	// A failure to sync Freight is surfaced after the reconcile error so the
-	// Stage is requeued and the sync retried.
-	if syncErr != nil {
-		return ctrl.Result{}, syncErr
 	}
 	// Immediate requeue if needed.
 	if needsRequeue {
@@ -541,6 +525,11 @@ func (r *RegularStageReconciler) reconcile(
 				if err != nil {
 					err = fmt.Errorf("failed to verify Stage Freight: %w", err)
 				}
+				// The pass ends here, so sync Freight now: a verification that
+				// cannot run must not keep the Freight out of currentlyIn.
+				if syncErr := r.syncFreight(ctx, working); syncErr != nil {
+					logger.Error(syncErr, "failed to sync Freight")
+				}
 				// If we have a non-terminal verification for the current Freight,
 				// then we should rely on the watcher to requeue the Stage when the
 				// verification completes.
@@ -549,6 +538,16 @@ func (r *RegularStageReconciler) reconcile(
 					requestRequeue = false
 				}
 				return status, err
+			},
+		},
+		{
+			// Runs after verification
+			name: "syncing Freight",
+			reconcile: func() (kargoapi.StageStatus, error) {
+				if err := r.syncFreight(ctx, working); err != nil {
+					return working.Status, fmt.Errorf("failed to sync Freight: %w", err)
+				}
+				return working.Status, nil
 			},
 		},
 		{
@@ -1073,8 +1072,7 @@ func SyncFreight(
 			)
 		}
 		if freight == nil {
-			// nolint:staticcheck
-			return fmt.Errorf("Freight %q not found in namespace %q", fr.Name, stage.Namespace)
+			continue
 		}
 		currentFreightNames = append(currentFreightNames, freight.Name)
 		if verified {

@@ -321,48 +321,49 @@ func (r *ControlFlowStageReconciler) reconcile(
 
 	// If there is new Freight to verify, do so.
 	if len(freight) > 0 {
-		newlyVerified, err := r.markFreightVerifiedForStage(ctx, stage, freight, startTime, time.Now())
+		newlyVerified, markErr := r.markFreightVerifiedForStage(ctx, stage, freight, startTime, time.Now())
 		if newlyVerified > 0 {
 			logger.Debug("verified Freight", "count", newlyVerified)
 		}
-		if err != nil {
+		if markErr != nil {
 			conditions.Set(
 				&newStatus,
 				&metav1.Condition{
 					Type:    kargoapi.ConditionTypeReconciling,
 					Status:  metav1.ConditionTrue,
 					Reason:  "RetryAfterVerificationFailed",
-					Message: err.Error(),
+					Message: markErr.Error(),
 				},
 				&metav1.Condition{
 					Type:    kargoapi.ConditionTypeReady,
 					Status:  metav1.ConditionFalse,
 					Reason:  "FreightVerificationFailed",
-					Message: err.Error(),
+					Message: markErr.Error(),
 				},
 			)
-			return newStatus, err
+			return newStatus, markErr
 		}
+	}
 
-		err = r.markFreightAsCurrentForStage(ctx, stage, freight)
-		if err != nil {
-			conditions.Set(
-				&newStatus,
-				&metav1.Condition{
-					Type:    kargoapi.ConditionTypeReconciling,
-					Status:  metav1.ConditionTrue,
-					Reason:  "RetryAfterMarkCurrentFailed",
-					Message: err.Error(),
-				},
-				&metav1.Condition{
-					Type:    kargoapi.ConditionTypeReady,
-					Status:  metav1.ConditionFalse,
-					Reason:  "FreightMarkCurrentFailed",
-					Message: err.Error(),
-				},
-			)
-			return newStatus, err
-		}
+	// Current can still be set to an empty list
+	err = r.markFreightAsCurrentForStage(ctx, stage, freight)
+	if err != nil {
+		conditions.Set(
+			&newStatus,
+			&metav1.Condition{
+				Type:    kargoapi.ConditionTypeReconciling,
+				Status:  metav1.ConditionTrue,
+				Reason:  "RetryAfterMarkCurrentFailed",
+				Message: err.Error(),
+			},
+			&metav1.Condition{
+				Type:    kargoapi.ConditionTypeReady,
+				Status:  metav1.ConditionFalse,
+				Reason:  "FreightMarkCurrentFailed",
+				Message: err.Error(),
+			},
+		)
+		return newStatus, err
 	}
 
 	// Mark the Stage as Ready and remove any reconciling condition.
@@ -492,6 +493,11 @@ func (r *ControlFlowStageReconciler) markFreightVerifiedForStage(
 		}
 		verifiedFreightNames = append(verifiedFreightNames, f.Name)
 		verifiedFreights[f.Name] = f
+	}
+
+	// Skip requests if there's no new freight
+	if len(verifiedFreightNames) == 0 {
+		return 0, nil
 	}
 
 	if err := r.freightClient.MarkFreightsVerifiedInStage(

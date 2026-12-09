@@ -449,8 +449,11 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 			) {
 				require.NoError(t, err)
 
-				// With nothing available, Freight status is left untouched.
-				require.Empty(t, markCalls)
+				// Skipping missing freight, cleanup mark call
+				require.Len(t, markCalls, 1)
+				require.Len(t, markCalls[0].freight, 0)
+
+				// No verified freight
 				require.Empty(t, markVerifiedCalls)
 
 				require.Len(t, status.Conditions, 1)

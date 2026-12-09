@@ -205,7 +205,7 @@ func (o *controllerOptions) run(ctx context.Context) error {
 	// Client connects to the api server acting as the ServiceAccount of the control plane.
 	var apiCLient *apiserver.Client
 	if o.APIServer.Address == "" {
-		return fmt.Errorf("API_SERVER_ADDRESS is not set; promotion to Targets is unavailable")
+		return fmt.Errorf("API_SERVER_ADDRESS is required")
 	}
 	if apiCLient, err = apiserver.NewClient(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
 		return fmt.Errorf("error configuring api client: %w", err)

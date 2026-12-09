@@ -139,6 +139,7 @@ func (c *Client) PatchFreightMetadata(
 	freightName string,
 	metadata map[string]apiextensionsv1.JSON,
 ) error {
+	// TODO: do not convert to map[string]any when switching to internal client
 	md := map[string]any{}
 	if err := convert(metadata, &md); err != nil {
 		return fmt.Errorf("error encoding Freight metadata for Project %q: %w", project, err)
