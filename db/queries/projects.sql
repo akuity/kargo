@@ -19,3 +19,6 @@ SELECT id, name, created_at, synced_at FROM projects ORDER BY name;
 
 -- name: DeleteProjectByName :exec
 DELETE FROM projects WHERE name = $1;
+
+-- name: GetProject :one
+SELECT * FROM projects WHERE name = sqlc.arg(name);

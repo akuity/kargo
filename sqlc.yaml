@@ -21,6 +21,10 @@ sql:
         promotion_rollout_freight: PromotionRolloutFreightRow
         analysis_run_batch: AnalysisRunBatchRow
         analysis_run_batch_target: AnalysisRunBatchTargetRow
+        freight: FreightRow
+        freight_current_stage: FreightCurrentStageRow
+        freight_verified_stage: FreightVerifiedStageRow
+        freight_approved_stage: FreightApprovedStageRow
       overrides:
       # Labels are a string map and params an object of opaque JSON values,
       # both enforced by the schema. pgx encodes and decodes JSONB through
@@ -29,6 +33,10 @@ sql:
         go_type:
           type: map[string]string
       - column: targets.params
+        go_type:
+          import: encoding/json
+          type: RawMessage
+      - column: freight.metadata
         go_type:
           import: encoding/json
           type: RawMessage
@@ -70,4 +78,14 @@ sql:
         nullable: true
         go_type:
           type: int64
+          pointer: true
+      - db_type: pg_catalog.interval
+        go_type:
+          import: time
+          type: Duration
+      - db_type: pg_catalog.interval
+        nullable: true
+        go_type:
+          import: time
+          type: Duration
           pointer: true
