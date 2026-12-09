@@ -395,6 +395,18 @@ func (ver Verifier) startVerification(
 		newVI.PromotionName = lastPromoName
 		return newVI, err
 	}
+	// Without a message there is nothing to record: the verification history
+	// is left as it is, and the error has the caller try again.
+	if err != nil {
+		return nil, err
+	}
+	if run == nil {
+		return nil, fmt.Errorf(
+			"analysis runner returned no AnalysisRun for Stage %q in namespace %q",
+			stage.Name,
+			stage.Namespace,
+		)
+	}
 
 	// Mark the verification as pending.
 	newVI.FinishTime = ptr.To(run.CreationTimestamp)
