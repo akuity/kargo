@@ -9,6 +9,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // @id GetStage
@@ -59,19 +60,20 @@ func (s *server) watchStage(c *gin.Context, project, name string) {
 		return
 	}
 
-	watcher, err := s.watchK8sResources[*kargoapi.Stage](
+	resourceWatcher, err := watcher.WatchK8sResources[*kargoapi.Stage](
 		ctx,
+		s.client,
 		&kargoapi.StageList{},
 		client.InNamespace(project),
 		client.MatchingFields{"metadata.name": name},
 	)
 	if err != nil {
-		if SendSSEWatchStartError(c, err) {
+		if watcher.SendSSEWatchStartError(c, err) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
 		_ = c.Error(fmt.Errorf("watch stage: %w", err))
 		return
 	}
-	s.watchResources(c, watcher, nil)
+	watcher.WatchResources(c, resourceWatcher, nil)
 }

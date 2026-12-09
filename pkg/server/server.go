@@ -44,11 +44,25 @@ import (
 //go:embed all:ui
 var ui embed.FS
 
+type freightWatcher interface {
+	ListFreightWatch(
+		ctx context.Context,
+		project string,
+		continueToken string,
+	) ([]freightstore.FreightDBWatchEvent, string, error)
+
+	ListFreightForWatchSeed(
+		ctx context.Context,
+		project string,
+	) ([]kargoapi.Freight, string, error)
+}
+
 // freightStorage captures everything the server needs from the Freight
 // storage backend: the FreightClient shared with other components, plus the
 // operations only the API server performs.
 type freightStorage interface {
 	freightclient.FreightClient
+	freightWatcher
 
 	// DeleteFreight deletes the Freight with the given name or alias.
 	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
@@ -185,7 +199,15 @@ func NewServer(
 
 // Serve implements Server.
 func (s *server) Serve(ctx context.Context, public, internal net.Listener) error {
-	s.storageClient = freightstore.NewFreightStore(s.client, s.sender)
+	// Assertion in case of regression or malformed test case.
+	if s.db == nil {
+		return fmt.Errorf("database is required for server operation")
+	}
+	nameGenerator, err := freightstore.NewFreightNameGenerator()
+	if err != nil {
+		return err
+	}
+	s.storageClient = freightstore.NewFreightStore(s.client, s.sender, s.db, nameGenerator)
 
 	mux := http.NewServeMux()
 
