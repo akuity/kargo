@@ -33,7 +33,7 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: mounts the chart-generated API server CA
+  - it: mounts the chart's CA when it issued the API server's internal cert
     template: templates/controller/deployment.yaml
     asserts:
       - contains:
@@ -53,15 +53,26 @@ tests:
           content:
             name: api-ca
             secret:
-              secretName: kargo-api-cert
+              secretName: kargo-api-internal-cert
               items:
               - key: ca.crt
                 path: ca.crt
 
-  - it: mounts no API server CA when the API server serves plain HTTP
+  - it: mounts the chart's CA when only the API server's public port serves plain HTTP
     template: templates/controller/deployment.yaml
     set:
       api.tls.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: api-ca
+          any: true
+
+  - it: mounts no API server CA when the API server's internal port serves plain HTTP
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.enabled: false
     asserts:
       - notContains:
           path: spec.template.spec.containers[0].volumeMounts
@@ -171,32 +182,54 @@ tests:
       - notExists:
           path: data.API_SERVER_BASE_URL
 
-  - it: reaches the API server through its Service, trusting the chart's certificate
+  - it: reaches the API server's internal port, trusting the chart's certificate
     asserts:
       - equal:
           path: data.API_SERVER_ADDRESS
-          value: https://kargo-api.NAMESPACE.svc
+          value: https://kargo-api-internal.NAMESPACE.svc
       - equal:
           path: data.API_SERVER_CA_CERT_PATH
           value: /etc/kargo/api-ca/ca.crt
 
-  - it: reaches the API server over plain HTTP when it serves none
+  - it: reaches the API server's internal port over plain HTTP when it serves no TLS
     set:
-      api.tls.enabled: false
+      api.internal.tls.enabled: false
     asserts:
       - equal:
           path: data.API_SERVER_ADDRESS
-          value: http://kargo-api.NAMESPACE.svc
+          value: http://kargo-api-internal.NAMESPACE.svc
       - notExists:
           path: data.API_SERVER_CA_CERT_PATH
 
-  - it: does not supply a CA for a certificate the chart did not generate
+  - it: is unaffected by the API server's public TLS settings
     set:
-      api.tls.selfSignedCert: false
+      api.tls.enabled: true
+      api.tls.existingSecret: my-api-cert
     asserts:
       - equal:
           path: data.API_SERVER_ADDRESS
-          value: https://kargo-api.NAMESPACE.svc
+          value: https://kargo-api-internal.NAMESPACE.svc
+      - equal:
+          path: data.API_SERVER_CA_CERT_PATH
+          value: /etc/kargo/api-ca.crt
+
+  - it: does not supply a CA when the internal port uses an existing Secret
+    set:
+      api.internal.tls.existingSecret: my-internal-cert
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo-api-internal.NAMESPACE.svc
+      - notExists:
+          path: data.API_SERVER_CA_CERT_PATH
+
+  - it: does not supply a CA when the internal port's cert comes from another issuer
+    set:
+      api.internal.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo-api-internal.NAMESPACE.svc
       - notExists:
           path: data.API_SERVER_CA_CERT_PATH
 

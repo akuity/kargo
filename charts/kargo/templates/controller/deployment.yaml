@@ -169,7 +169,7 @@ spec:
       {{- if (include "kargo.controller.mountsAPIServerCA" .) }}
       - name: api-ca
         secret:
-          secretName: {{ .Values.api.tls.secretName }}
+          secretName: kargo-api-internal-cert
           items:
           - key: ca.crt
             path: ca.crt

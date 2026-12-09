@@ -166,7 +166,7 @@ spec:
             {{- end }}
             {{- if .Values.externalWebhooksServer.tls.enabled }}
             - secret:
-                name: {{ .Values.externalWebhooksServer.tls.secretName }}
+                name: {{ .Values.externalWebhooksServer.tls.existingSecret | default "kargo-external-webhooks-server-cert" }}
                 items:
                 - key: tls.crt
                   path: tls.crt

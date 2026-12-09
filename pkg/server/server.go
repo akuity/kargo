@@ -160,7 +160,12 @@ type server struct {
 }
 
 type Server interface {
-	Serve(ctx context.Context, l net.Listener) error
+	// Serve serves the API until ctx is canceled or either listener fails:
+	// on public, which clients outside the cluster reach, and on internal,
+	// which components inside the cluster reach. Each listener has its own
+	// TLS settings, the server configuration's TLSConfig and
+	// InternalTLSConfig respectively, and serves plain HTTP without them.
+	Serve(ctx context.Context, public, internal net.Listener) error
 }
 
 // NewServer returns a Server. The db may be nil, in which case the resources
@@ -210,8 +215,8 @@ func NewServer(
 	return s
 }
 
-func (s *server) Serve(ctx context.Context, l net.Listener) error {
-	logger := logging.LoggerFromContext(ctx)
+// Serve implements Server.
+func (s *server) Serve(ctx context.Context, public, internal net.Listener) error {
 	mux := http.NewServeMux()
 
 	mux.Handle("/healthz", newHealthHandler())
@@ -266,6 +271,19 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 		}).Handler(handler)
 	}
 
+	return s.serveHTTP(ctx, handler, public, internal)
+}
+
+// serveHTTP serves handler on both listeners, each with its own TLS settings,
+// until ctx is canceled or either listener fails, which stops the other.
+func (s *server) serveHTTP(
+	ctx context.Context,
+	handler http.Handler,
+	public net.Listener,
+	internal net.Listener,
+) error {
+	logger := logging.LoggerFromContext(ctx)
+
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetHTTP2(true)
@@ -277,23 +295,16 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 		Protocols:         protocols,
 	}
 
-	errCh := make(chan error)
-	go func() {
-		if s.cfg.TLSConfig != nil {
-			errCh <- srv.ServeTLS(
-				l,
-				s.cfg.TLSConfig.CertPath,
-				s.cfg.TLSConfig.KeyPath,
-			)
-		} else {
-			errCh <- srv.Serve(l)
-		}
-	}()
+	errCh := make(chan error, 2)
+	go func() { errCh <- serveListener(srv, public, s.cfg.TLSConfig) }()
+	go func() { errCh <- serveListener(srv, internal, s.cfg.InternalTLSConfig) }()
 
 	logger.Info(
 		"Server is listening",
 		"tls", s.cfg.TLSConfig != nil,
-		"address", l.Addr().String(),
+		"address", public.Addr().String(),
+		"internalTLS", s.cfg.InternalTLSConfig != nil,
+		"internalAddress", internal.Addr().String(),
 	)
 
 	select {
@@ -305,7 +316,13 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
-		return err
+		closeErr := srv.Close()
+		// Closing srv stops the other listener; wait for it. It may have
+		// failed on its own, too.
+		if otherErr := <-errCh; !errors.Is(otherErr, http.ErrServerClosed) {
+			err = errors.Join(err, otherErr)
+		}
+		return errors.Join(err, closeErr)
 	}
 }
 
@@ -477,4 +494,16 @@ func (s *server) targetStatusStore() targetstatusstore.Store {
 		return nil
 	}
 	return targetstatusstore.New(s.db)
+}
+
+// serveListener serves srv on l, over TLS when tlsCfg is non-nil.
+func serveListener(
+	srv *http.Server,
+	l net.Listener,
+	tlsCfg *config.TLSConfig,
+) error {
+	if tlsCfg != nil {
+		return srv.ServeTLS(l, tlsCfg.CertPath, tlsCfg.KeyPath)
+	}
+	return srv.Serve(l)
 }

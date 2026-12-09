@@ -118,30 +118,90 @@ Generate the base URL for the API service.
 
 {{/*
 Generate the address at which the controller reaches the API server, from
-which it reads Targets: the operator's, else the API server's in-cluster
-Service when the chart installs one. Empty when there is neither.
+which it reads Targets: the operator's, else the API server's internal Service
+when the chart installs one. Empty when there is neither.
 */}}
 {{- define "kargo.controller.apiServerAddress" -}}
 {{- if .Values.controller.apiServer.address -}}
 {{- .Values.controller.apiServer.address -}}
 {{- else if .Values.api.enabled -}}
-{{- if .Values.api.tls.enabled -}}
-{{- printf "https://kargo-api.%s.svc" .Release.Namespace -}}
+{{- if .Values.api.internal.tls.enabled -}}
+{{- printf "https://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- else -}}
-{{- printf "http://kargo-api.%s.svc" .Release.Namespace -}}
+{{- printf "http://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Whether the controller must be given the API server's self-signed CA to reach
-it in-cluster: it does when it uses the in-cluster address and the chart
-generated the certificate.
+Whether the controller must be given the chart's own CA to reach the API
+server: it does when it uses the API server's internal Service and the chart's
+own CA issued the internal port's certificate.
 */}}
 {{- define "kargo.controller.mountsAPIServerCA" -}}
-{{- if and (not .Values.controller.apiServer.address) .Values.api.enabled .Values.api.tls.enabled .Values.api.tls.selfSignedCert -}}
+{{- if and (not .Values.controller.apiServer.address) .Values.api.enabled .Values.api.internal.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.internal.tls) -}}
 true
 {{- end -}}
+{{- end -}}
+
+{{/*
+kargo.tls.usesChartCA returns the string "true" when the passed TLS settings
+leave both the cert and its issuer to the chart, so that the chart's own
+self-signed CA issues the cert; empty string otherwise.
+
+Usage:
+  {{- if (include "kargo.tls.usesChartCA" .Values.api.tls) }}
+*/}}
+{{- define "kargo.tls.usesChartCA" -}}
+{{- if and (not .existingSecret) (empty .certManager.issuerRef) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+kargo.tls.issuerRef renders the issuerRef of a chart-generated Certificate: the
+passed issuerRef when it is set, otherwise a reference to the chart's own CA
+Issuer.
+
+Usage:
+  issuerRef:
+    {{- include "kargo.tls.issuerRef" .Values.api.tls.certManager.issuerRef | nindent 4 }}
+*/}}
+{{- define "kargo.tls.issuerRef" -}}
+{{- if . -}}
+{{- toYaml . -}}
+{{- else -}}
+group: cert-manager.io
+kind: Issuer
+name: kargo-ca
+{{- end -}}
+{{- end -}}
+
+{{/*
+kargo.tls.validateNoLegacyValues fails the render if any server's TLS settings
+still contain selfSignedCert or secretName. Both were part of Kargo 1.x's TLS
+configuration, which changed in 2.0. This check is out of an abundance of
+caution, so that anyone who upgrades without realizing their old configuration
+is incompatible is not silently harmed. Without it, the chart would ignore those
+settings, and its own Certificate could overwrite a cert Secret they provided.
+
+Usage:
+  {{- include "kargo.tls.validateNoLegacyValues" . }}
+*/}}
+{{- define "kargo.tls.validateNoLegacyValues" -}}
+{{- $settings := dict
+      "api.tls" .Values.api.tls
+      "api.ingress.tls" .Values.api.ingress.tls
+      "api.oidc.dex.tls" .Values.api.oidc.dex.tls
+      "externalWebhooksServer.tls" .Values.externalWebhooksServer.tls
+      "externalWebhooksServer.ingress.tls" .Values.externalWebhooksServer.ingress.tls
+      "webhooksServer.tls" .Values.webhooksServer.tls
+}}
+{{- range $path, $tls := $settings }}
+{{- if or (hasKey $tls "selfSignedCert") (hasKey $tls "secretName") }}
+{{- fail (printf "%[1]s.selfSignedCert and %[1]s.secretName are no longer supported. Remove them from your values. To use a cert Secret you provide, set %[1]s.existingSecret to its name." $path) }}
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{/*
