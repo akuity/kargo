@@ -133,9 +133,11 @@ export const FreightContentItem = (props: {
             </span>
           )}
           {fullContentVisibility && (
+            // Break between words, and inside a word only when it would overflow:
+            // unlike break-anywhere, that doesn't let the name shrink to one letter.
             <SubscriptionName
               name={subscriptionName}
-              className='text-[10px] max-w-48 break-normal'
+              className='text-[10px] max-w-48 [word-break:normal] break-words'
             />
           )}
         </div>
