@@ -226,6 +226,73 @@ func TestStoreIntegration(t *testing.T) {
 			},
 		},
 		{
+			name: "a mirrored row that is another Stage's is refused and nothing is written",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "stale", "us-east")
+				seedStage(t, "stale", "prod", "stale-old-uid")
+				_, err := store.Create(
+					ctx, "stale", newRollout("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
+				)
+				require.NoError(t, err)
+				// The Stage was deleted and created again, and the mirror
+				// still holds the old Stage's row. A verification of the new
+				// Stage attached to it would be deleted with it.
+				recreated := newRollout("prod", "prod.01B.abc")
+				recreated.StageID = "stale-new-uid"
+				_, err = store.Create(ctx, "stale", recreated, []uuid.UUID{ids["us-east"]})
+				require.ErrorIs(t, err, database.ErrNotMirrored)
+				require.ErrorContains(t, err, `Stage "prod"`)
+				_, err = store.Get(ctx, "stale", "prod.01B.abc")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				// Nor was the old Stage's open one asked to abort.
+				older, err := store.Get(ctx, "stale", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, "Pending", older.StatusPhase)
+				require.Nil(t, older.AbortRequestedAt)
+				require.Len(t, forProject(t, events, "stale"), 1)
+				// The UID of the Stage the row mirrors is accepted.
+				matching := newRollout("prod", "prod.01C.abc")
+				matching.StageID = "stale-old-uid"
+				created, err := store.Create(ctx, "stale", matching, []uuid.UUID{ids["us-east"]})
+				require.NoError(t, err)
+				require.Equal(t, "stale-old-uid", created.StageID)
+			},
+		},
+		{
+			name: "the newest is the one created last, whenever its transaction began",
+			run: func(t *testing.T) {
+				seedStage(t, "ordered", "prod", "ordered/prod")
+				tx, err := pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { _ = tx.Rollback(ctx) }()
+				// The transaction's own clock stops here, before the first
+				// VerificationRollout exists.
+				_, err = tx.Exec(ctx, "SELECT CURRENT_TIMESTAMP")
+				require.NoError(t, err)
+				first, err := store.Create(ctx, "ordered", newRollout("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+				second, err := New(queries.WithTx(tx), nil).Create(
+					ctx, "ordered", newRollout("prod", "prod.01B.abc"), nil,
+				)
+				require.NoError(t, err)
+				require.NoError(t, tx.Commit(ctx))
+				require.True(t, second.CreatedAt.After(first.CreatedAt))
+				require.True(t, second.CreatedAt.Equal(second.UpdatedAt))
+				// The second superseded the first, so it must also be the one
+				// a Stage finds as its latest.
+				superseded, err := store.Get(ctx, "ordered", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, "Aborted", superseded.StatusPhase)
+				latest, err := store.List(ctx, "ordered", ListOptions{
+					Stage:             "prod",
+					FreightCollection: "collection-1",
+					Limit:             1,
+				})
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01B.abc"}, rolloutNames(latest))
+			},
+		},
+		{
 			name: "one created with no Targets has none",
 			run: func(t *testing.T) {
 				_, err := store.Create(ctx, "empty", newRollout("prod", "prod.01A.abc"), nil)
