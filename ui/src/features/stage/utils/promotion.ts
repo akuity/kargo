@@ -67,11 +67,13 @@ export const getProgressStepIndex = (promotion: Promotion): number | undefined =
   // currentStep is no use here: after a failure the backend runs on through
   // the remaining steps, skipping them, and leaves currentStep on the last.
   // The backend takes the phase from the first step to end in it, passing
-  // over steps that continue on error, and an abort marks the running step
-  // Aborted, so that step is the one that stopped the Promotion. None does
-  // when it stopped before any step ran.
+  // over steps that continue on error. An abort marks the running step
+  // Aborted, whether or not it continues on error, so that step is the one
+  // that stopped the Promotion. None did when it stopped before any step ran.
   const index = (promotion.status?.stepExecutionMetadata ?? []).findIndex(
-    (meta, i) => meta.status === phase && !promotion.spec?.steps?.[i]?.continueOnError
+    (meta, i) =>
+      meta.status === phase &&
+      (phase === PromotionStatusPhase.ABORTED || !promotion.spec?.steps?.[i]?.continueOnError)
   );
 
   return index === -1 ? undefined : index;

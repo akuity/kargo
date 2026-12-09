@@ -275,6 +275,18 @@ describe('getProgressStepIndex', () => {
       expected: 1
     },
     {
+      name: 'an aborted Promotion points at the step it was aborted in, even one that continues on error',
+      promotion: {
+        spec: { steps: [{ uses: 'a' }, { uses: 'b', continueOnError: true }, { uses: 'c' }] },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [{ status: 'Succeeded' }, { status: 'Aborted' }]
+        }
+      },
+      expected: 1
+    },
+    {
       name: 'a Promotion aborted before any step ran points at no step',
       promotion: { spec: { steps }, status: { phase: 'Aborted' } },
       expected: undefined
