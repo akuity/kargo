@@ -386,6 +386,43 @@ func TestListFreightFromWarehouse(t *testing.T) {
 			},
 		},
 		{
+			name: "success with AvailabilityStrategy All, ApprovedFor, and no VerifiedIn returns only approved Freight",
+			opts: &ListWarehouseFreightOptions{
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
+				ApprovedFor:          testStage,
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{ // This should be returned
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: testProject,
+						Name:      "fake-freight-1",
+					},
+					Origin: kargoapi.FreightOrigin{
+						Kind: kargoapi.FreightOriginKindWarehouse,
+						Name: testWarehouse,
+					},
+					Status: kargoapi.FreightStatus{
+						ApprovedFor: map[string]kargoapi.ApprovedStage{testStage: {}},
+					},
+				},
+				&kargoapi.Freight{ // This should not be returned
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: testProject,
+						Name:      "fake-freight-2",
+					},
+					Origin: kargoapi.FreightOrigin{
+						Kind: kargoapi.FreightOriginKindWarehouse,
+						Name: testWarehouse,
+					},
+				},
+			},
+			assertions: func(t *testing.T, freight []kargoapi.Freight, err error) {
+				require.NoError(t, err)
+				require.Len(t, freight, 1)
+				require.Equal(t, "fake-freight-1", freight[0].Name)
+			},
+		},
+		{
 			name: "soak time elapsed in an unrelated Stage does not count",
 			opts: &ListWarehouseFreightOptions{
 				VerifiedIn:       []string{testUpstreamStage},

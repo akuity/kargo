@@ -143,6 +143,11 @@ func ListFreightFromWarehouse(
 	// semantics.
 	switch opts.AvailabilityStrategy {
 	case kargoapi.FreightAvailabilityStrategyAll:
+		if len(opts.VerifiedIn) == 0 {
+			// Without any VerifiedIn stages, the selector below would match
+			// every Freight from the Warehouse.
+			break
+		}
 		// Query for Freight that is verified in ALL the VerifiedIn stages.
 		sels := make([]fields.Selector, 1, len(opts.VerifiedIn)+2)
 		sels[0] = warehouseSelector
