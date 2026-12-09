@@ -15,12 +15,13 @@ import (
 	"strings"
 
 	"github.com/xeipuuv/gojsonschema"
-	"helm.sh/helm/v3/pkg/action"
-	"helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/chartutil"
-	"helm.sh/helm/v3/pkg/cli/values"
-	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v4/pkg/action"
+	helmchart "helm.sh/helm/v4/pkg/chart"
+	"helm.sh/helm/v4/pkg/chart/common"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
+	"helm.sh/helm/v4/pkg/cli/values"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	libyaml "sigs.k8s.io/yaml"
 
@@ -173,10 +174,15 @@ func (h *helmTemplateRunner) run(
 			fmt.Errorf("failed to initialize Helm action config: %w", err)
 	}
 
-	rls, err := install.RunWithContext(ctx, chartRequested, composedValues)
+	releaser, err := install.RunWithContext(ctx, chartRequested, composedValues)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("failed to render chart: %w", err)
+	}
+	rls, ok := releaser.(*release.Release)
+	if !ok {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
+			fmt.Errorf("unexpected Helm release type %T", releaser)
 	}
 
 	if err = h.writeOutput(stepCtx.Root, cfg, rls, outPath); err != nil {
@@ -254,10 +260,8 @@ func (h *helmTemplateRunner) newInstallAction(
 ) (*action.Install, error) {
 	client := action.NewInstall(&action.Configuration{})
 
-	client.DryRun = true
-	client.DryRunOption = "client"
+	client.DryRunStrategy = action.DryRunClient
 	client.Replace = true
-	client.ClientOnly = true
 	client.ReleaseName = defaultValue(cfg.ReleaseName, "release-name")
 	client.UseReleaseName = cfg.UseReleaseName
 	client.Namespace = defaultValue(cfg.Namespace, project)
@@ -272,7 +276,7 @@ func (h *helmTemplateRunner) newInstallAction(
 	}
 
 	if cfg.KubeVersion != "" {
-		kubeVersion, err := chartutil.ParseKubeVersion(cfg.KubeVersion)
+		kubeVersion, err := common.ParseKubeVersion(cfg.KubeVersion)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse Kubernetes version %q: %w", cfg.KubeVersion, err)
 		}
@@ -284,12 +288,17 @@ func (h *helmTemplateRunner) newInstallAction(
 
 // checkDependencies checks if the chart has all its dependencies.
 func (h *helmTemplateRunner) checkDependencies(chartRequested *chart.Chart) error {
-	if req := chartRequested.Metadata.Dependencies; req != nil {
-		if err := action.CheckDependencies(chartRequested, req); err != nil {
-			return err
-		}
+	deps := chartRequested.Metadata.Dependencies
+	if len(deps) == 0 {
+		return nil
 	}
-	return nil
+	// Helm v4 takes the dependencies of any chart API version, as untyped
+	// values.
+	reqs := make([]helmchart.Dependency, len(deps))
+	for i, dep := range deps {
+		reqs[i] = dep
+	}
+	return action.CheckDependencies(chartRequested, reqs)
 }
 
 // writeOutput writes the rendered manifest to outPath, which is relative to

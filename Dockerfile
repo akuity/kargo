@@ -87,9 +87,9 @@ WORKDIR /kargo/bin
 # Scanners key on exactly that, so an advisory filed against Helm itself is
 # matched here just as it would be against an upstream binary.
 #
-# The Helm version is intentionally ahead of the helm.sh/helm/v3 library in
-# go.mod: the standalone binary carries no k8s dependency cascade, so we track
-# the latest Helm 3 minor for CVE coverage.
+# This binary stays on Helm 3 even though the library in go.mod is on Helm 4:
+# the Kustomize version Kargo pins refuses any helm binary but Helm 3. We track
+# the latest Helm 3 release for CVE coverage until Kustomize is upgraded.
 #
 # Source comes from the Go module proxy, so it is checksum-verified against
 # sum.golang.org rather than trusted from a tarball download.

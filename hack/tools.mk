@@ -12,7 +12,7 @@
 ################################################################################
 
 HACK_DIR        ?= $(shell dirname $(abspath $(lastword $(MAKEFILE_LIST))))
-GO_MOD_FILE     := $(HACK_DIR)/../go.mod
+DOCKERFILE      := $(HACK_DIR)/../Dockerfile
 BIN_DIR			?= $(HACK_DIR)/bin
 
 # Detect OS and architecture
@@ -29,8 +29,10 @@ ARCH	:= $(shell uname -m)
 # It is bumped manually as new lints surface, so the version is pinned here.
 GOLANGCI_LINT_VERSION	?= v2.14.0
 # Helm is distributed as a prebuilt binary, but we keep its version in sync with
-# the helm.sh/helm/v3 module pinned in the main go.mod.
-HELM_VERSION            ?= $(shell grep -m 1 -E '^[[:space:]]+helm.sh/helm/v3 v' $(GO_MOD_FILE) | awk '{print $$2}')
+# the helm binary the Kargo image ships, which Kustomize runs to inflate charts.
+# That binary stays on Helm 3 until Kustomize is upgraded, even though the Go
+# library in go.mod is already on Helm 4.
+HELM_VERSION            ?= $(shell grep -m 1 -E '^ARG HELM_VERSION=' $(DOCKERFILE) | cut -d= -f2)
 QUILL_VERSION			?= v0.5.1
 TILT_VERSION			?= v0.36.3
 K3D_VERSION				?= v5.8.3
