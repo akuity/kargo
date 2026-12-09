@@ -221,13 +221,14 @@ func checkStage(stage *kargoapi.Stage, freightCollectionID string) error {
 			fmt.Sprintf("Stage %q defines no verification", stage.Name),
 			http.StatusBadRequest,
 		)
-	case stage.Spec.Targets.Verification == nil ||
-		stage.Spec.Targets.Verification.VerificationRunMode != kargoapi.VerificationRunModePerTarget:
+	case !stage.VerifiesPerTarget():
+		// Per Target is the default, so a Stage that does not verify that
+		// way says so.
 		return libhttp.ErrorStr(
 			fmt.Sprintf(
 				"Stage %q does not verify its Freight per Target; "+
-					"its spec.targets.verification.runMode is not %s",
-				stage.Name, kargoapi.VerificationRunModePerTarget,
+					"its spec.targets.verification.runMode is %s",
+				stage.Name, stage.Spec.Targets.Verification.VerificationRunMode,
 			),
 			http.StatusBadRequest,
 		)

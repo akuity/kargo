@@ -10057,7 +10057,7 @@
       "type": "object",
       "properties": {
         "runMode": {
-          "description": "VerificationRunMode controls whether verifications run per-target or per-stage\n+optional",
+          "description": "VerificationRunMode controls whether the Stage's Freight is verified on\neach Target the Stage governs (PerTarget) or once for the whole Stage\n(PerStage). Defaults to PerTarget.\n+optional",
           "type": "string"
         },
         "updateStrategy": {

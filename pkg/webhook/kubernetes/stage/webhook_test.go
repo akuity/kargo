@@ -808,7 +808,7 @@ func Test_webhook_Default(t *testing.T) {
 			},
 		},
 		{
-			name: "target-aware stage defaults empty verification run mode to PerStage",
+			name: "target-aware stage defaults empty verification run mode to PerTarget",
 			webhook: &webhook{
 				admissionRequestFromContextFn: admission.RequestFromContext,
 				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
@@ -831,7 +831,7 @@ func Test_webhook_Default(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(
 					t,
-					kargoapi.VerificationRunMode(kargoapi.VerificationRunModePerStage),
+					kargoapi.VerificationRunMode(kargoapi.VerificationRunModePerTarget),
 					stage.Spec.Targets.Verification.VerificationRunMode,
 				)
 			},
@@ -856,7 +856,7 @@ func Test_webhook_Default(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Targets: &kargoapi.StageTargets{
 						Verification: &kargoapi.TargetVerificaitonSpec{
-							VerificationRunMode: kargoapi.VerificationRunModePerTarget,
+							VerificationRunMode: kargoapi.VerificationRunModePerStage,
 						},
 					},
 				},
@@ -865,7 +865,7 @@ func Test_webhook_Default(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(
 					t,
-					kargoapi.VerificationRunMode(kargoapi.VerificationRunModePerTarget),
+					kargoapi.VerificationRunMode(kargoapi.VerificationRunModePerStage),
 					stage.Spec.Targets.Verification.VerificationRunMode,
 				)
 			},

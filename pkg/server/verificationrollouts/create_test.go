@@ -214,11 +214,7 @@ func TestCreate(t *testing.T) {
 		),
 		refused(
 			"the Stage verifies per Stage",
-			"per-stage", http.StatusBadRequest, "does not verify its Freight per Target",
-		),
-		refused(
-			"the Stage says nothing of how it verifies",
-			"unset", http.StatusBadRequest, "does not verify its Freight per Target",
+			"per-stage", http.StatusBadRequest, "its spec.targets.verification.runMode is PerStage",
 		),
 		refused(
 			"the Stage holds no Freight",
@@ -287,6 +283,19 @@ func TestCreate(t *testing.T) {
 			body:    request("prod"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusServiceUnavailable, w.Code)
+			},
+		},
+		{
+			name:    "a Stage that says nothing of how it verifies does so per Target",
+			store:   newStore(),
+			targets: projectTargets,
+			objects: objects,
+			method:  http.MethodPost,
+			url:     collectionURL(""),
+			body:    request("unset"),
+			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+				require.Contains(t, w.Body.String(), `"unset.`)
 			},
 		},
 		{
@@ -387,14 +396,18 @@ func TestCheckStage(t *testing.T) {
 	require.ErrorAs(t, checkStage(stage, "abc"), &httpErr)
 	require.Equal(t, http.StatusBadRequest, httpErr.Code())
 
-	stage.Spec.Targets = &kargoapi.StageTargets{
-		Verification: &kargoapi.TargetVerificaitonSpec{
-			VerificationRunMode: kargoapi.VerificationRunModePerTarget,
-		},
-	}
+	// A Stage that says nothing of how it verifies does so per Target.
+	stage.Spec.Targets = &kargoapi.StageTargets{}
 	stage.Spec.Verification = &kargoapi.Verification{}
 	require.ErrorAs(t, checkStage(stage, "abc"), &httpErr)
 	require.Equal(t, http.StatusConflict, httpErr.Code())
+
+	stage.Spec.Targets.Verification = &kargoapi.TargetVerificaitonSpec{
+		VerificationRunMode: kargoapi.VerificationRunModePerStage,
+	}
+	require.ErrorAs(t, checkStage(stage, "abc"), &httpErr)
+	require.Equal(t, http.StatusBadRequest, httpErr.Code())
+	stage.Spec.Targets.Verification.VerificationRunMode = kargoapi.VerificationRunModePerTarget
 
 	stage.Status.FreightHistory = kargoapi.FreightHistory{{ID: "abc"}}
 	require.NoError(t, checkStage(stage, "abc"))
