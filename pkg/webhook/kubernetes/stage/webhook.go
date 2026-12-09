@@ -165,9 +165,11 @@ func (w *webhook) Default(ctx context.Context, stage *kargoapi.Stage) error {
 }
 
 func (w *webhook) targetAwareDefaults(stage *kargoapi.Stage) {
-	// Set verification mode to PerStage
+	// A target-aware Stage verifies its Freight per Target unless it says
+	// otherwise; see Stage.VerifiesPerTarget, which reads a Stage with no
+	// verification block the same way.
 	if stage.Spec.Targets.Verification != nil && stage.Spec.Targets.Verification.VerificationRunMode == "" {
-		stage.Spec.Targets.Verification.VerificationRunMode = kargoapi.VerificationRunModePerStage
+		stage.Spec.Targets.Verification.VerificationRunMode = kargoapi.VerificationRunModePerTarget
 	}
 }
 

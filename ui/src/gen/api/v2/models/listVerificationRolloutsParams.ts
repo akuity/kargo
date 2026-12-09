@@ -16,7 +16,7 @@ export type ListVerificationRolloutsParams = {
    */
   freightCollection?: string;
   /**
-   * Previous page's metadata.continue
+   * Name of the last VerificationRollout of the previous page
    */
   continue?: string;
   /**

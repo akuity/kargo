@@ -9,7 +9,9 @@ import type { TargetUpdateStrategy } from './targetUpdateStrategy';
 
 export interface TargetVerificaitonSpec {
   /**
-   * VerificationRunMode controls whether verifications run per-target or per-stage
+   * VerificationRunMode controls whether the Stage's Freight is verified on
+   * each Target the Stage governs (PerTarget) or once for the whole Stage
+   * (PerStage). Defaults to PerTarget.
    * +optional
    */
   runMode?: string;

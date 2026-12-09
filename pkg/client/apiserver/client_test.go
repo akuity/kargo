@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -29,6 +30,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/promotion"
 )
 
@@ -47,12 +49,15 @@ var (
 	_ interface {
 		ListVerificationRollouts(
 			context.Context, string, VerificationRolloutListOptions,
-		) (*kargoapi.VerificationRolloutList, error)
-		GetVerificationRollout(context.Context, string, string, bool) (*kargoapi.VerificationRollout, error)
+		) ([]database.VerificationRolloutRow, error)
+		GetVerificationRollout(context.Context, string, string) (*database.VerificationRolloutRow, error)
+		ListVerificationRolloutTargets(
+			context.Context, string, string,
+		) ([]database.VerificationRolloutTargetRow, error)
 		CreateVerificationRollout(
 			context.Context, string, string, string, VerificationRolloutCreateOptions,
-		) (*kargoapi.VerificationRollout, error)
-		AbortVerificationRollout(context.Context, string, string) (*kargoapi.VerificationRollout, error)
+		) (*database.VerificationRolloutRow, error)
+		AbortVerificationRollout(context.Context, string, string) (*database.VerificationRolloutRow, error)
 	} = (*Client)(nil)
 )
 
@@ -941,12 +946,14 @@ func TestClient(t *testing.T) {
 }
 
 // newVerificationRolloutServer serves the "demo" Project's
-// VerificationRollouts the way the API server does, recording the query
-// string and body of the last request. The "broken" Project answers as a
-// gateway in the API server's place would.
+// VerificationRollouts, and the Targets of each by its name, the way the API
+// server does: as the rows the database holds. It records the query string
+// and body of the last request. The "broken" Project answers as a gateway in
+// the API server's place would.
 func newVerificationRolloutServer(
 	t *testing.T,
-	rollouts []kargoapi.VerificationRollout,
+	rollouts []database.VerificationRolloutRow,
+	targets map[string][]database.VerificationRolloutTargetRow,
 	last *lastRequest,
 ) *httptest.Server {
 	t.Helper()
@@ -970,6 +977,14 @@ func newVerificationRolloutServer(
 		}
 		return false
 	}
+	find := func(name string) *database.VerificationRolloutRow {
+		for _, rollout := range rollouts {
+			if rollout.Name == name {
+				return &rollout
+			}
+		}
+		return nil
+	}
 	const collection = "/v1beta1/projects/{project}/verification-rollouts"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
@@ -977,59 +992,58 @@ func newVerificationRolloutServer(
 			return
 		}
 		// Never nil: the API server serves an empty list as [].
-		items := []kargoapi.VerificationRollout{}
+		rows := []database.VerificationRolloutRow{}
 		for _, rollout := range rollouts {
-			if stage := r.URL.Query().Get("stage"); stage == "" || rollout.Spec.Stage == stage {
-				rollout.Status.Targets = nil
-				items = append(items, rollout)
+			if stage := r.URL.Query().Get("stage"); stage == "" || rollout.StageName == stage {
+				rows = append(rows, rollout)
 			}
 		}
-		list := kargoapi.VerificationRolloutList{Items: items}
-		// A page read with a continue token has one more after it.
-		if r.URL.Query().Get("continue") != "" {
-			list.Continue = "next"
-		}
-		writeJSON(w, http.StatusOK, list)
+		writeJSON(w, http.StatusOK, rows)
 	})
 	mux.HandleFunc("GET "+collection+"/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
 			return
 		}
-		for _, rollout := range rollouts {
-			if rollout.Name != r.PathValue("name") {
-				continue
-			}
-			if r.URL.Query().Get("targets") != "true" {
-				rollout.Status.Targets = nil
-			}
-			writeJSON(w, http.StatusOK, rollout)
+		rollout := find(r.PathValue("name"))
+		if rollout == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		writeJSON(w, http.StatusOK, rollout)
+	})
+	mux.HandleFunc("GET "+collection+"/{name}/targets", func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		if find(r.PathValue("name")) == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		rows := targets[r.PathValue("name")]
+		if rows == nil {
+			rows = []database.VerificationRolloutTargetRow{}
+		}
+		writeJSON(w, http.StatusOK, rows)
 	})
 	mux.HandleFunc("POST "+collection+"/{name}/abort", func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
 			return
 		}
-		for _, rollout := range rollouts {
-			if rollout.Name != r.PathValue("name") {
-				continue
-			}
-			if rollout.Status.Phase.IsTerminal() {
-				writeJSON(w, http.StatusConflict, map[string]string{
-					"error": "the VerificationRollout has already finished as " + string(rollout.Status.Phase),
-				})
-				return
-			}
-			rollout.Status.Targets = nil
-			rollout.Status.AbortRequest = &kargoapi.VerificationRolloutAbortRequest{
-				RequestedAt: metav1.NewTime(time.Unix(1700000000, 0).UTC()),
-				RequestedBy: "shard-eu",
-			}
-			writeJSON(w, http.StatusOK, rollout)
+		rollout := find(r.PathValue("name"))
+		if rollout == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		if phase := kargoapi.VerificationPhase(rollout.StatusPhase); phase.IsTerminal() {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "the VerificationRollout has already finished as " + rollout.StatusPhase,
+			})
+			return
+		}
+		requestedAt := time.Unix(1700000000, 0).UTC()
+		rollout.AbortRequestedAt = &requestedAt
+		rollout.AbortRequestedBy = "shard-eu"
+		writeJSON(w, http.StatusOK, rollout)
 	})
 	mux.HandleFunc("POST "+collection, func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
@@ -1041,24 +1055,31 @@ func newVerificationRolloutServer(
 			return
 		}
 		last.body = string(body)
-		spec := kargoapi.VerificationRolloutSpec{}
-		if err = json.Unmarshal(body, &spec); err != nil {
+		var req struct {
+			Stage                        string `json:"stage"`
+			FreightCollection            string `json:"freightCollection"`
+			Promotion                    string `json:"promotion"`
+			RolloutsControllerInstanceID string `json:"rolloutsControllerInstanceID"`
+		}
+		if err = json.Unmarshal(body, &req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		if spec.FreightCollection == "stale" {
+		if req.FreightCollection == "stale" {
 			writeJSON(w, http.StatusConflict, map[string]string{
 				"error": "FreightCollection \"stale\" is not the one Stage \"prod\" holds",
 			})
 			return
 		}
-		writeJSON(w, http.StatusCreated, kargoapi.VerificationRollout{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: r.PathValue("project"),
-				Name:      spec.Stage + ".01X.abc",
-			},
-			Spec:   spec,
-			Status: kargoapi.VerificationRolloutStatus{Phase: kargoapi.VerificationPhasePending},
+		writeJSON(w, http.StatusCreated, database.VerificationRolloutRow{
+			ID:                           uuid.MustParse("0193a6b0-0000-7000-8000-0000000000aa"),
+			ProjectName:                  r.PathValue("project"),
+			Name:                         req.Stage + ".01X.abc",
+			StageName:                    req.Stage,
+			FreightCollectionID:          req.FreightCollection,
+			PromotionName:                req.Promotion,
+			RolloutsControllerInstanceID: req.RolloutsControllerInstanceID,
+			StatusPhase:                  string(kargoapi.VerificationPhasePending),
 		})
 	})
 	server := httptest.NewServer(mux)
@@ -1068,37 +1089,53 @@ func newVerificationRolloutServer(
 
 func TestClientVerificationRollouts(t *testing.T) {
 	t.Parallel()
-	prod := kargoapi.VerificationRollout{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "prod.01B.abc1234"},
-		Spec: kargoapi.VerificationRolloutSpec{
-			Stage:             "prod",
-			FreightCollection: "abc1234def",
-			Promotion:         "prod.01A.fff",
-			UpdateStrategy: kargoapi.VerificationRolloutUpdateStrategy{
-				MaxConcurrent: 2,
-				MaxFailures:   1,
-			},
-		},
-		Status: kargoapi.VerificationRolloutStatus{
-			Phase: kargoapi.VerificationPhaseRunning,
-			Targets: []kargoapi.VerificationRolloutTargetStatus{
-				{
-					Name:        "us-east",
-					AnalysisRun: "prod.us-east.1",
-					Phase:       kargoapi.VerificationPhaseSuccessful,
-				},
-				{Name: "us-west"},
-			},
-		},
+	// Times survive the trip as instants; UTC keeps them comparable as
+	// values too.
+	started := time.Date(2026, 12, 8, 19, 0, 0, 123456000, time.UTC)
+	targetID := uuid.MustParse("0193a6b0-0000-7000-8000-0000000000b1")
+	prod := database.VerificationRolloutRow{
+		ID:                  uuid.MustParse("0193a6b0-0000-7000-8000-0000000000a1"),
+		ProjectName:         "demo",
+		Name:                "prod.01B.abc1234",
+		StageID:             "4f6c2e3a-stage-uid",
+		StageName:           "prod",
+		FreightCollectionID: "abc1234def",
+		PromotionName:       "prod.01A.fff",
+		MaxConcurrent:       2,
+		MaxFailures:         1,
+		CreatedBy:           "shard-eu",
+		CreatedAt:           started.Add(-time.Minute),
+		UpdatedAt:           started,
+		StatusPhase:         string(kargoapi.VerificationPhaseRunning),
+		StatusStartedAt:     &started,
 	}
-	staging := kargoapi.VerificationRollout{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "demo", Name: "staging.01A.abc1234"},
-		Spec:       kargoapi.VerificationRolloutSpec{Stage: "staging", FreightCollection: "abc1234def"},
-		Status:     kargoapi.VerificationRolloutStatus{Phase: kargoapi.VerificationPhaseSuccessful},
+	staging := database.VerificationRolloutRow{
+		ID:                  uuid.MustParse("0193a6b0-0000-7000-8000-0000000000a2"),
+		ProjectName:         "demo",
+		Name:                "staging.01A.abc1234",
+		StageName:           "staging",
+		FreightCollectionID: "abc1234def",
+		CreatedAt:           started.Add(-time.Hour),
+		UpdatedAt:           started.Add(-time.Hour),
+		StatusPhase:         string(kargoapi.VerificationPhaseSuccessful),
+	}
+	prodTargets := []database.VerificationRolloutTargetRow{
+		{
+			VerificationRolloutID: prod.ID,
+			TargetName:            "us-east",
+			TargetID:              &targetID,
+			AnalysisRunName:       "prod.us-east.1",
+			Phase:                 string(kargoapi.VerificationPhaseSuccessful),
+			StartedAt:             &started,
+		},
+		{VerificationRolloutID: prod.ID, TargetName: "us-west"},
 	}
 	var last lastRequest
 	server := newVerificationRolloutServer(
-		t, []kargoapi.VerificationRollout{prod, staging}, &last,
+		t,
+		[]database.VerificationRolloutRow{prod, staging},
+		map[string][]database.VerificationRolloutTargetRow{prod.Name: prodTargets},
+		&last,
 	)
 	cp := newControlPlane(t, http.StatusOK)
 	c, err := NewClient(t.Context(), validConfig(server.URL), cp.config())
@@ -1107,20 +1144,16 @@ func TestClientVerificationRollouts(t *testing.T) {
 	// The subtests share the record of the last request, so they run one
 	// after another.
 	t.Run("lists every VerificationRollout in a Project", func(t *testing.T) {
-		list, err := c.ListVerificationRollouts(t.Context(), "demo", VerificationRolloutListOptions{})
+		rows, err := c.ListVerificationRollouts(t.Context(), "demo", VerificationRolloutListOptions{})
 		require.NoError(t, err)
-		require.Len(t, list.Items, 2)
-		require.Equal(t, "prod.01B.abc1234", list.Items[0].Name)
-		require.Equal(t, prod.Spec, list.Items[0].Spec)
-		require.Equal(t, kargoapi.VerificationPhaseRunning, list.Items[0].Status.Phase)
-		require.Nil(t, list.Items[0].Status.Targets)
+		// Every column survives the trip through the generated client.
+		require.Equal(t, []database.VerificationRolloutRow{prod, staging}, rows)
 		// No options were given, so none were sent.
 		require.Empty(t, last.query)
-		require.Empty(t, list.Continue)
 	})
 
-	t.Run("passes the options on and reads the continue token back", func(t *testing.T) {
-		list, err := c.ListVerificationRollouts(t.Context(), "demo", VerificationRolloutListOptions{
+	t.Run("passes the options on", func(t *testing.T) {
+		rows, err := c.ListVerificationRollouts(t.Context(), "demo", VerificationRolloutListOptions{
 			Stage:             "prod",
 			FreightCollection: "abc1234def",
 			Continue:          "prod.01C.abc1234",
@@ -1132,8 +1165,7 @@ func TestClientVerificationRollouts(t *testing.T) {
 			"continue=prod.01C.abc1234&freightCollection=abc1234def&limit=1&stage=prod",
 			last.query,
 		)
-		require.Len(t, list.Items, 1)
-		require.Equal(t, "next", list.Continue)
+		require.Len(t, rows, 1)
 	})
 
 	t.Run("list error carries the server's explanation", func(t *testing.T) {
@@ -1145,53 +1177,66 @@ func TestClientVerificationRollouts(t *testing.T) {
 		require.Equal(t, "project not found", apiErr.Message)
 	})
 
-	t.Run("gets a VerificationRollout without its Targets", func(t *testing.T) {
-		rollout, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01B.abc1234", false)
+	t.Run("gets a VerificationRollout", func(t *testing.T) {
+		row, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01B.abc1234")
 		require.NoError(t, err)
-		require.NotNil(t, rollout)
-		require.Equal(t, "demo", rollout.Namespace)
-		require.Equal(t, prod.Spec, rollout.Spec)
-		require.Equal(t, kargoapi.VerificationPhaseRunning, rollout.Status.Phase)
-		require.Nil(t, rollout.Status.Targets)
-		require.Empty(t, last.query)
-	})
-
-	t.Run("gets a VerificationRollout with its Targets", func(t *testing.T) {
-		rollout, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01B.abc1234", true)
-		require.NoError(t, err)
-		require.Equal(t, "targets=true", last.query)
-		require.Equal(t, prod.Status.Targets, rollout.Status.Targets)
+		require.NotNil(t, row)
+		require.Equal(t, prod, *row)
 	})
 
 	t.Run("a VerificationRollout that does not exist is nil", func(t *testing.T) {
-		rollout, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01Z.abc1234", false)
+		row, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01Z.abc1234")
 		require.NoError(t, err)
-		require.Nil(t, rollout)
+		require.Nil(t, row)
 	})
 
 	t.Run("a failed get can be retried", func(t *testing.T) {
-		_, err := c.GetVerificationRollout(t.Context(), "broken", "prod.01B.abc1234", false)
+		_, err := c.GetVerificationRollout(t.Context(), "broken", "prod.01B.abc1234")
 		require.ErrorContains(
 			t, err, `error getting VerificationRollout "prod.01B.abc1234" in Project "broken"`,
 		)
 		require.True(t, IsRetryable(err))
 	})
 
+	t.Run("lists a VerificationRollout's Targets", func(t *testing.T) {
+		rows, err := c.ListVerificationRolloutTargets(t.Context(), "demo", "prod.01B.abc1234")
+		require.NoError(t, err)
+		require.Equal(t, prodTargets, rows)
+	})
+
+	t.Run("one with no Targets has none", func(t *testing.T) {
+		rows, err := c.ListVerificationRolloutTargets(t.Context(), "demo", "staging.01A.abc1234")
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	})
+
+	t.Run("the Targets of one that does not exist are an error", func(t *testing.T) {
+		_, err := c.ListVerificationRolloutTargets(t.Context(), "demo", "prod.01Z.abc1234")
+		require.ErrorContains(
+			t,
+			err,
+			`error listing the Targets of VerificationRollout "prod.01Z.abc1234" in Project "demo"`,
+		)
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
+	})
+
 	t.Run("creates a VerificationRollout for a Stage's FreightCollection", func(t *testing.T) {
-		rollout, err := c.CreateVerificationRollout(
+		row, err := c.CreateVerificationRollout(
 			t.Context(), "demo", "prod", "abc1234def", VerificationRolloutCreateOptions{},
 		)
 		require.NoError(t, err)
 		require.JSONEq(t, `{"stage":"prod","freightCollection":"abc1234def"}`, last.body)
-		require.Equal(t, "demo", rollout.Namespace)
-		require.Equal(t, "prod.01X.abc", rollout.Name)
-		require.Equal(t, "prod", rollout.Spec.Stage)
-		require.Equal(t, "abc1234def", rollout.Spec.FreightCollection)
-		require.Equal(t, kargoapi.VerificationPhasePending, rollout.Status.Phase)
+		require.Equal(t, "demo", row.ProjectName)
+		require.Equal(t, "prod.01X.abc", row.Name)
+		require.Equal(t, "prod", row.StageName)
+		require.Equal(t, "abc1234def", row.FreightCollectionID)
+		require.Equal(t, string(kargoapi.VerificationPhasePending), row.StatusPhase)
 	})
 
 	t.Run("sends what the options add", func(t *testing.T) {
-		rollout, err := c.CreateVerificationRollout(
+		row, err := c.CreateVerificationRollout(
 			t.Context(), "demo", "prod", "abc1234def",
 			VerificationRolloutCreateOptions{
 				Promotion:                    "prod.01A.fff",
@@ -1209,8 +1254,8 @@ func TestClientVerificationRollouts(t *testing.T) {
 			}`,
 			last.body,
 		)
-		require.Equal(t, "prod.01A.fff", rollout.Spec.Promotion)
-		require.Equal(t, "shard-a", rollout.Spec.RolloutsControllerInstanceID)
+		require.Equal(t, "prod.01A.fff", row.PromotionName)
+		require.Equal(t, "shard-a", row.RolloutsControllerInstanceID)
 	})
 
 	t.Run("a refused create says why and is not retried", func(t *testing.T) {
@@ -1235,13 +1280,13 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("aborts a VerificationRollout", func(t *testing.T) {
-		rollout, err := c.AbortVerificationRollout(t.Context(), "demo", "prod.01B.abc1234")
+		row, err := c.AbortVerificationRollout(t.Context(), "demo", "prod.01B.abc1234")
 		require.NoError(t, err)
-		require.Equal(t, "prod.01B.abc1234", rollout.Name)
-		require.Equal(t, kargoapi.VerificationPhaseRunning, rollout.Status.Phase)
-		require.NotNil(t, rollout.Status.AbortRequest)
-		require.Equal(t, "shard-eu", rollout.Status.AbortRequest.RequestedBy)
-		require.Equal(t, int64(1700000000), rollout.Status.AbortRequest.RequestedAt.Unix())
+		require.Equal(t, "prod.01B.abc1234", row.Name)
+		require.Equal(t, string(kargoapi.VerificationPhaseRunning), row.StatusPhase)
+		require.NotNil(t, row.AbortRequestedAt)
+		require.Equal(t, int64(1700000000), row.AbortRequestedAt.Unix())
+		require.Equal(t, "shard-eu", row.AbortRequestedBy)
 	})
 
 	t.Run("aborting one that does not exist is not found", func(t *testing.T) {

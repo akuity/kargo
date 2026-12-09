@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 )
 
 func TestList(t *testing.T) {
@@ -26,19 +27,17 @@ func TestList(t *testing.T) {
 	forbiddenStore := newStore()
 	refusedStore := newStore()
 
-	// decode returns the names listed and the list's continue token.
-	decode := func(t *testing.T, w *httptest.ResponseRecorder) ([]string, string) {
+	// decode returns the names listed, in the order listed.
+	decode := func(t *testing.T, w *httptest.ResponseRecorder) []string {
 		t.Helper()
 		require.Equal(t, http.StatusOK, w.Code)
-		list := &kargoapi.VerificationRolloutList{}
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), list))
-		names := make([]string, len(list.Items))
-		for i, item := range list.Items {
-			names[i] = item.Name
-			// A list never serves status.targets.
-			require.Nil(t, item.Status.Targets)
+		var rows []database.VerificationRolloutRow
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+		names := make([]string, len(rows))
+		for i, row := range rows {
+			names[i] = row.Name
 		}
-		return names, list.Continue
+		return names
 	}
 
 	runTestCases(t, []testCase{
@@ -125,13 +124,11 @@ func TestList(t *testing.T) {
 			method: http.MethodGet,
 			url:    collectionURL(""),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, token := decode(t, w)
 				require.Equal(
 					t,
 					[]string{"prod.01C.abc", "prod.01B.def", "staging.01A.abc", "prod.01A.abc"},
-					names,
+					decode(t, w),
 				)
-				require.Empty(t, token)
 			},
 		},
 		{
@@ -140,32 +137,25 @@ func TestList(t *testing.T) {
 			method: http.MethodGet,
 			url:    collectionURL(""),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, token := decode(t, w)
-				require.Empty(t, names)
-				require.Empty(t, token)
-				require.Contains(t, w.Body.String(), `"items":[]`)
+				require.JSONEq(t, `[]`, w.Body.String())
 			},
 		},
 		{
-			name:   "a full page names where the next one starts",
+			name:   "a page is no longer than the limit",
 			store:  newStore(),
 			method: http.MethodGet,
 			url:    collectionURL("?limit=2"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, token := decode(t, w)
-				require.Equal(t, []string{"prod.01C.abc", "prod.01B.def"}, names)
-				require.Equal(t, "prod.01B.def", token)
+				require.Equal(t, []string{"prod.01C.abc", "prod.01B.def"}, decode(t, w))
 			},
 		},
 		{
-			name:   "a page continues from the token",
+			name:   "a page continues from the last name of the one before",
 			store:  newStore(),
 			method: http.MethodGet,
 			url:    collectionURL("?limit=3&continue=prod.01B.def"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, token := decode(t, w)
-				require.Equal(t, []string{"staging.01A.abc", "prod.01A.abc"}, names)
-				require.Empty(t, token)
+				require.Equal(t, []string{"staging.01A.abc", "prod.01A.abc"}, decode(t, w))
 			},
 		},
 		{
@@ -174,8 +164,11 @@ func TestList(t *testing.T) {
 			method: http.MethodGet,
 			url:    collectionURL("?stage=prod"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, _ := decode(t, w)
-				require.Equal(t, []string{"prod.01C.abc", "prod.01B.def", "prod.01A.abc"}, names)
+				require.Equal(
+					t,
+					[]string{"prod.01C.abc", "prod.01B.def", "prod.01A.abc"},
+					decode(t, w),
+				)
 			},
 		},
 		{
@@ -184,9 +177,7 @@ func TestList(t *testing.T) {
 			method: http.MethodGet,
 			url:    collectionURL("?stage=prod&freightCollection=abc&limit=1"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, token := decode(t, w)
-				require.Equal(t, []string{"prod.01C.abc"}, names)
-				require.Equal(t, "prod.01C.abc", token)
+				require.Equal(t, []string{"prod.01C.abc"}, decode(t, w))
 			},
 		},
 		{
@@ -195,9 +186,7 @@ func TestList(t *testing.T) {
 			method: http.MethodGet,
 			url:    collectionURL("?limit=100000"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				names, token := decode(t, w)
-				require.Len(t, names, 4)
-				require.Empty(t, token)
+				require.Len(t, decode(t, w), 4)
 			},
 		},
 	})
