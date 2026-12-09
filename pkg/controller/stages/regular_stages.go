@@ -531,6 +531,11 @@ func (r *RegularStageReconciler) reconcile(
 						logger.Error(syncErr, "failed to sync Freight")
 					}
 				}
+				// The pass ends here, so sync Freight now: a verification that
+				// cannot run must not keep the Freight out of currentlyIn.
+				if syncErr := r.syncFreight(ctx, working); syncErr != nil {
+					logger.Error(syncErr, "failed to sync Freight")
+				}
 				// If we have a non-terminal verification for the current Freight,
 				// then we should rely on the watcher to requeue the Stage when the
 				// verification completes.
