@@ -2,13 +2,16 @@ import { IconProp } from '@fortawesome/fontawesome-svg-core';
 import { faDocker, faGitAlt } from '@fortawesome/free-brands-svg-icons';
 import { faAnchor, faArrowDownShortWide } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { Table } from 'antd';
+import { Table, Tooltip, Typography } from 'antd';
 import classNames from 'classnames';
 import { useMemo } from 'react';
 
 import { SubscriptionName } from '@ui/features/common/subscription-name';
 import { ArtifactMetadata } from '@ui/features/freight/artifact-metadata';
-import { flattenFreightOrigin } from '@ui/features/freight/flatten-freight-origin-utils';
+import {
+  flattenFreightOrigin,
+  TableSource
+} from '@ui/features/freight/flatten-freight-origin-utils';
 import { Freight } from '@ui/gen/api/v2/models';
 
 type FreightTableProps = {
@@ -18,6 +21,10 @@ type FreightTableProps = {
 
 export const FreightTable = (props: FreightTableProps) => {
   const freightSource = useMemo(() => flattenFreightOrigin(props.freight), [props.freight]);
+  const showSubscriptionName = useMemo(
+    () => freightSource.some((source) => !!source.subscriptionName),
+    [freightSource]
+  );
 
   return (
     <>
@@ -25,11 +32,13 @@ export const FreightTable = (props: FreightTableProps) => {
         <Table
           className={classNames(props.className)}
           pagination={{ pageSize: 5, hideOnSinglePage: true }}
+          tableLayout='fixed'
           dataSource={freightSource}
           columns={[
             {
               title: 'Type',
-              width: '10%',
+              width: 90,
+              className: 'break-words',
               render: (_, record) => {
                 if (record.type === 'other') {
                   return record.artifactType || '-';
@@ -53,7 +62,7 @@ export const FreightTable = (props: FreightTableProps) => {
             },
             {
               title: 'Repo / Name',
-              width: '30%',
+              width: '25%',
               render: (_, record) => {
                 if (record.type === 'other') {
                   return '-';
@@ -62,18 +71,34 @@ export const FreightTable = (props: FreightTableProps) => {
                 return <span className='break-all'>{record.repoURL}</span>;
               }
             },
-            {
-              title: 'Subscription Name',
-              width: '15%',
-              render: (_, record) =>
-                record.subscriptionName ? <SubscriptionName name={record.subscriptionName} /> : '-'
-            },
+            ...(showSubscriptionName
+              ? [
+                  {
+                    title: 'Subscription Name',
+                    width: '15%',
+                    render: (_: unknown, record: TableSource) =>
+                      record.subscriptionName ? (
+                        <SubscriptionName name={record.subscriptionName} />
+                      ) : (
+                        '-'
+                      )
+                  }
+                ]
+              : []),
             {
               title: 'Version',
+              width: '15%',
+              className: 'break-all',
               render: (_, record) => {
                 switch (record.type) {
                   case 'git':
-                    return record.id;
+                    return (
+                      <Typography.Text copyable={{ text: record.id }}>
+                        <Tooltip title={record.id}>
+                          <span className='font-mono'>{record.id.slice(0, 7)}</span>
+                        </Tooltip>
+                      </Typography.Text>
+                    );
                   case 'helm':
                     return record.version;
                   case 'image':
@@ -84,8 +109,8 @@ export const FreightTable = (props: FreightTableProps) => {
               }
             },
             {
+              // No width: Metadata takes whatever the other columns leave.
               title: 'Metadata',
-              width: '600px',
               render: (_, record) => {
                 return <ArtifactMetadata {...record} />;
               }
