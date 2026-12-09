@@ -58,7 +58,9 @@ func Test_gitTreeOverwriter_run(t *testing.T) {
 	// This is the URL of the "remote" repository
 	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
 
-	workDir := t.TempDir()
+	workDir := newTestWorkspace(t)
+	storageDir, err := gitStorageDir(workDir)
+	require.NoError(t, err)
 
 	// Finagle a local bare repo and working tree into place the way that
 	// gitCloner might have so we can verify gitPusher's ability to reload the
@@ -68,7 +70,7 @@ func Test_gitTreeOverwriter_run(t *testing.T) {
 		testRepoURL,
 		nil,
 		&git.BareCloneOptions{
-			BaseDir: workDir,
+			BaseDir: storageDir,
 		},
 	)
 	require.NoError(t, err)
@@ -100,6 +102,7 @@ func Test_gitTreeOverwriter_run(t *testing.T) {
 			Project: "fake-project",
 			Stage:   "fake-stage",
 			WorkDir: workDir,
+			Root:    newTestRoot(t, workDir),
 		},
 		builtin.GitClearConfig{
 			Path: "master",
@@ -115,4 +118,83 @@ func Test_gitTreeOverwriter_run(t *testing.T) {
 	// Make sure the .git directory is still there
 	_, err = os.Stat(filepath.Join(workTree.Dir(), ".git"))
 	require.NoError(t, err)
+
+	t.Run("refuses a nested .git directory", func(t *testing.T) {
+		require.NoError(t, os.MkdirAll(
+			filepath.Join(workTree.Dir(), "vendor", ".git"), 0o700,
+		))
+		res, err := runner.run(
+			t.Context(),
+			newTestStepContext(t, workDir),
+			builtin.GitClearConfig{Path: "master"},
+		)
+		require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+		var termErr *promotion.TerminalError
+		require.ErrorAs(t, err, &termErr)
+		require.ErrorContains(t, err, "vendor/.git")
+	})
+}
+
+func Test_gitTreeClearer_run_subdirectory(t *testing.T) {
+	service := gitkit.New(gitkit.Config{Dir: t.TempDir(), AutoCreate: true})
+	require.NoError(t, service.Setup())
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+
+	workDir := newTestWorkspace(t)
+	storageDir, err := gitStorageDir(workDir)
+	require.NoError(t, err)
+	repo, err := git.CloneBare(
+		t.Context(),
+		fmt.Sprintf("%s/test.git", server.URL),
+		nil,
+		&git.BareCloneOptions{BaseDir: storageDir},
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = repo.Close(t.Context())
+	})
+	workTree, err := repo.AddWorkTree(
+		t.Context(),
+		filepath.Join(workDir, "master"),
+		&git.AddWorkTreeOptions{Orphan: true},
+	)
+	require.NoError(t, err)
+	devDir := filepath.Join(workTree.Dir(), "env", "dev")
+	require.NoError(t, os.MkdirAll(devDir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(devDir, "app.yaml"),
+		[]byte("dev"),
+		0o600,
+	))
+	prodDir := filepath.Join(workTree.Dir(), "env", "prod")
+	require.NoError(t, os.MkdirAll(prodDir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(prodDir, "app.yaml"),
+		[]byte("prod"),
+		0o600,
+	))
+	require.NoError(t, workTree.AddAllAndCommit(t.Context(), "Initial commit", nil))
+
+	res, err := (&gitTreeClearer{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.GitClearConfig{Path: "master/env/dev"},
+	)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	require.NoFileExists(t, filepath.Join(devDir, "app.yaml"))
+	require.FileExists(t, filepath.Join(prodDir, "app.yaml"))
+	require.FileExists(t, filepath.Join(workTree.Dir(), ".git"))
+}
+
+func Test_gitTreeClearer_run_escapingSymlink(t *testing.T) {
+	workDir, _ := escapingWorkspace(t)
+	res, err := (&gitTreeClearer{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.GitClearConfig{Path: "out/repo"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
 }

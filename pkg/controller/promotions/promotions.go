@@ -9,7 +9,7 @@ import (
 
 	"github.com/kelseyhightower/envconfig"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/attribute"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -281,16 +281,18 @@ var tracer = otel.Tracer("github.com/akuity/kargo/pkg/controller/promotions")
 func (r *reconciler) Reconcile(
 	ctx context.Context,
 	req ctrl.Request,
-) (ctrl.Result, error) {
-	ctx, span := tracer.Start(
+) (_ ctrl.Result, err error) {
+	ctx = telemetry.ContextWithAttributes(
 		ctx,
-		"Reconcile Promotion",
-		trace.WithAttributes(
-			telemetry.ProjectKey.String(req.Namespace),
-			telemetry.PromotionKey.String(req.Name),
-		),
+		telemetry.ProjectKey.String(req.Namespace),
+		telemetry.PromotionKey.String(req.Name),
 	)
-	defer span.End()
+	ctx, span := telemetry.StartSpan(ctx, tracer, "Reconcile Promotion")
+	defer func() {
+		telemetry.RecordError(span, err)
+		span.End()
+	}()
+	ctx = telemetry.ContextWithLogValues(ctx)
 
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"namespace", req.Namespace,
@@ -304,6 +306,15 @@ func (r *reconciler) Reconcile(
 	cachedPromo, err := api.GetPromotion(ctx, r.kargoClient, req.NamespacedName)
 	if err != nil {
 		return ctrl.Result{}, err
+	}
+	if cachedPromo != nil && telemetry.Enabled() {
+		// Spans under this one carry the Promotion's Stage and Freight.
+		attrs := []attribute.KeyValue{
+			telemetry.StageKey.String(cachedPromo.Spec.Stage),
+			telemetry.FreightKey.String(cachedPromo.Spec.Freight),
+		}
+		span.SetAttributes(attrs...)
+		ctx = telemetry.ContextWithAttributes(ctx, attrs...)
 	}
 	if cachedPromo == nil || cachedPromo.Status.Phase.IsTerminal() {
 		// Ignore if not found or already finished. cachedPromo might be nil if
@@ -356,6 +367,12 @@ func (r *reconciler) Reconcile(
 		"stage", promo.Spec.Stage,
 		"freight", promo.Spec.Freight,
 	)
+	if freight != nil && telemetry.Enabled() {
+		// The Freight's name is already on the span.
+		attrs := telemetry.FreightDetailAttributes(freight)
+		span.SetAttributes(attrs...)
+		ctx = telemetry.ContextWithAttributes(ctx, attrs...)
+	}
 
 	// Terminate the Promotion if requested by the user.
 	if req, ok := api.AbortPromotionAnnotationValue(
@@ -649,6 +666,9 @@ func (r *reconciler) promote(
 		promotion.WithUIBaseURL(r.cfg.APIServerBaseURL),
 		promotion.WithWorkDir(promotionWorkDir(workingPromo.UID)),
 	)
+	if err := os.MkdirAll(promotionGitDir(workingPromo.UID), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("error creating promotion directory: %w", err)
+	}
 	if err := os.Mkdir(promoCtx.WorkDir, 0o700); err == nil {
 		// If we're working with a fresh directory, we should start the promotion
 		// process again from the beginning, but we DON'T clear shared state. This
@@ -856,20 +876,34 @@ func extractDeletedObject(obj any) (client.Object, error) {
 	return o, nil
 }
 
-// promotionWorkDir returns the path to the temporary working directory for a
-// Promotion, based on its UID.
-func promotionWorkDir(promoUID types.UID) string {
+// promotionDir returns the path to the temporary directory that holds all of a
+// Promotion's on-disk state, based on its UID. It contains the working
+// directory that promotion steps operate in and a sibling directory for
+// storage that is managed by Kargo itself.
+func promotionDir(promoUID types.UID) string {
 	return filepath.Join(os.TempDir(), "promotion-"+string(promoUID))
 }
 
-// cleanupWorkDir removes the temporary working directory for a Promotion.
-// This is safe to call even if the directory does not exist.
+// promotionGitDir returns the path to the directory, beside a Promotion's
+// working directory, in which Kargo stores Git repositories.
+func promotionGitDir(promoUID types.UID) string {
+	return filepath.Join(promotionDir(promoUID), promotion.GitStorageDirName)
+}
+
+// promotionWorkDir returns the path to the temporary working directory for a
+// Promotion, based on its UID.
+func promotionWorkDir(promoUID types.UID) string {
+	return filepath.Join(promotionDir(promoUID), promotion.WorkDirName)
+}
+
+// cleanupWorkDir removes the temporary directory for a Promotion, including its
+// working directory. This is safe to call even if the directory does not exist.
 func (r *reconciler) cleanupWorkDir(ctx context.Context, promoUID types.UID) {
-	workDir := promotionWorkDir(promoUID)
+	dir := promotionDir(promoUID)
 	logger := logging.LoggerFromContext(ctx)
-	logger.Debug("removing promotion working directory", "path", workDir)
-	if err := os.RemoveAll(workDir); err != nil {
-		logger.Error(err, "could not remove working directory", "path", workDir)
+	logger.Debug("removing promotion directory", "path", dir)
+	if err := os.RemoveAll(dir); err != nil {
+		logger.Error(err, "could not remove promotion directory", "path", dir)
 	}
 }
 

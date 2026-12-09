@@ -16,6 +16,11 @@ description: Extracts the contents of a tar (or gzipped tar) file to a specified
 | `stripComponents` | `integer` | N | Number of leading path components to strip from file names in the archive. Similar to the `--strip-components` option in the tar command. |
 | `ignore` | `string` | N | A multiline string of glob patterns to ignore when extracting files. It accepts the same syntax as `.gitignore` files. |
 
+:::note
+`.git` is ignored by default. Because user-supplied `ignore` patterns are
+evaluated after that default, a negation such as `!.git/` re-includes it.
+:::
+
 ## Examples
 
 ### Basic Usage

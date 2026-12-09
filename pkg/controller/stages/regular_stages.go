@@ -386,16 +386,24 @@ func (r *RegularStageReconciler) SetupWithManager(
 // recorded.
 var tracer = otel.Tracer("github.com/akuity/kargo/pkg/controller/stages")
 
-func (r *RegularStageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	ctx, span := tracer.Start(
+// startReconcileSpan starts a Stage reconcile's span, with the Stage on ctx
+// for child spans, and the span's IDs on log lines.
+func startReconcileSpan(ctx context.Context, req ctrl.Request) (context.Context, trace.Span) {
+	ctx = telemetry.ContextWithAttributes(
 		ctx,
-		"Reconcile Stage",
-		trace.WithAttributes(
-			telemetry.ProjectKey.String(req.Namespace),
-			telemetry.StageKey.String(req.Name),
-		),
+		telemetry.ProjectKey.String(req.Namespace),
+		telemetry.StageKey.String(req.Name),
 	)
-	defer span.End()
+	ctx, span := telemetry.StartSpan(ctx, tracer, "Reconcile Stage")
+	return telemetry.ContextWithLogValues(ctx), span
+}
+
+func (r *RegularStageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, err error) {
+	ctx, span := startReconcileSpan(ctx, req)
+	defer func() {
+		telemetry.RecordError(span, err)
+		span.End()
+	}()
 
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"namespace", req.Namespace,
@@ -1351,12 +1359,34 @@ func (r *RegularStageReconciler) assessHealth(ctx context.Context, stage *kargoa
 // syncFreight ensures that all Freight statuses accurately reflect whether they
 // are currently in use by, and verified in, the Stage. Each Freight the Stage
 // uses gets at most one write that carries both, which is why this runs after
-// verification. Freight the Stage no longer uses is updated last, so the write
-// that downstream Stages wait on is not queued behind it.
+// verification. Freight the Stage no longer uses is updated first, so a
+// downstream Stage enqueued by the incoming Freight's write sees only it as
+// current.
 func (r *RegularStageReconciler) syncFreight(ctx context.Context, stage *kargoapi.Stage) error {
 	// Get the Stage's current FreightCollection.
 	curFreight := stage.Status.FreightHistory.Current()
 	verifiedAt, verified := freightVerifiedAt(stage)
+	// Find all Freight that think they're currently in use by this Stage.
+	freight, err := api.ListFreightByCurrentStage(ctx, r.client, stage)
+	if err != nil {
+		return err
+	}
+	// Step through all the Freight that think they're currently used by this
+	// Stage and, if they're not, patch their status to accurately reflect that.
+	for _, f := range freight {
+		if !curFreight.Includes(f.Name) {
+			newStatus := f.Status.DeepCopy()
+			newStatus.RemoveCurrentStage(stage.Name)
+			if err = kubeclient.PatchStatus(ctx, r.client, &f, func(status *kargoapi.FreightStatus) {
+				*status = *newStatus
+			}); err != nil {
+				return fmt.Errorf(
+					"error patching status of Freight %q in namespace %q: %w",
+					f.Name, f.Namespace, err,
+				)
+			}
+		}
+	}
 	// Iterate over every piece of Freight that the Stage is actually using to
 	// make sure that their status accurately reflects that.
 	//
@@ -1403,27 +1433,6 @@ func (r *RegularStageReconciler) syncFreight(ctx context.Context, stage *kargoap
 				"error patching status of Freight %q in namespace %q: %w",
 				f.Name, f.Namespace, err,
 			)
-		}
-	}
-	// Find all Freight that think they're currently in use by this Stage.
-	freight, err := api.ListFreightByCurrentStage(ctx, r.client, stage)
-	if err != nil {
-		return err
-	}
-	// Step through all the Freight that think they're currently used by this
-	// Stage and, if they're not, patch their status to accurately reflect that.
-	for _, f := range freight {
-		if !curFreight.Includes(f.Name) {
-			newStatus := f.Status.DeepCopy()
-			newStatus.RemoveCurrentStage(stage.Name)
-			if err := kubeclient.PatchStatus(ctx, r.client, &f, func(status *kargoapi.FreightStatus) {
-				*status = *newStatus
-			}); err != nil {
-				return fmt.Errorf(
-					"error patching status of Freight %q in namespace %q: %w",
-					f.Name, f.Namespace, err,
-				)
-			}
 		}
 	}
 	return nil

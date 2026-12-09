@@ -85,7 +85,9 @@ func Test_gitCommitter_run(t *testing.T) {
 	// This is the URL of the "remote" repository
 	testRepoURL := fmt.Sprintf("%s/test.git", server.URL)
 
-	workDir := t.TempDir()
+	workDir := newTestWorkspace(t)
+	storageDir, err := gitStorageDir(workDir)
+	require.NoError(t, err)
 
 	// Finagle a local bare repo and working tree into place the way that the
 	// gitCloner might have so we can verify gitCommitter's ability to reload the
@@ -95,7 +97,7 @@ func Test_gitCommitter_run(t *testing.T) {
 		testRepoURL,
 		nil,
 		&git.BareCloneOptions{
-			BaseDir: workDir,
+			BaseDir: storageDir,
 		},
 	)
 	require.NoError(t, err)
@@ -126,9 +128,7 @@ func Test_gitCommitter_run(t *testing.T) {
 	runner, ok := r.(*gitCommitter)
 	require.True(t, ok)
 
-	stepCtx := &promotion.StepContext{
-		WorkDir: workDir,
-	}
+	stepCtx := newTestStepContext(t, workDir)
 
 	res, err := runner.run(
 		t.Context(),
@@ -167,4 +167,33 @@ func Test_gitCommitter_run(t *testing.T) {
 	actualCommit, ok = res.Output[stateKeyCommit]
 	require.True(t, ok)
 	require.Equal(t, expectedCommit, actualCommit)
+
+	t.Run("refuses a nested .git directory", func(t *testing.T) {
+		require.NoError(t, os.MkdirAll(
+			filepath.Join(workTree.Dir(), "vendor", ".git"), 0o700,
+		))
+		res, err := runner.run(
+			t.Context(),
+			newTestStepContext(t, workDir),
+			builtin.GitCommitConfig{
+				Path:    "master",
+				Message: "Vendored commit",
+			},
+		)
+		require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+		var termErr *promotion.TerminalError
+		require.ErrorAs(t, err, &termErr)
+		require.ErrorContains(t, err, "vendor/.git")
+	})
+}
+
+func Test_gitCommitter_run_escapingSymlink(t *testing.T) {
+	workDir, _ := escapingWorkspace(t)
+	res, err := (&gitCommitter{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		builtin.GitCommitConfig{Path: "out/repo", Message: "msg"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
 }
