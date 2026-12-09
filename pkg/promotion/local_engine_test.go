@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -183,9 +185,14 @@ func TestSimpleEngine_setupWorkDir(t *testing.T) {
 				assert.NoError(t, err)
 				assert.DirExists(t, dir)
 				t.Cleanup(func() {
-					_ = os.RemoveAll(dir)
+					_ = os.RemoveAll(filepath.Dir(dir))
 				})
-				assert.Contains(t, dir, "run-")
+				assert.Equal(t, WorkDirName, filepath.Base(dir))
+				assert.DirExists(t, filepath.Join(filepath.Dir(dir), GitStorageDirName))
+				assert.True(
+					t,
+					strings.HasPrefix(filepath.Base(filepath.Dir(dir)), "run-"),
+				)
 			},
 		},
 	}

@@ -3935,8 +3935,8 @@ func TestRegularStageReconciler_syncFreight(t *testing.T) {
 }
 
 // TestRegularStageReconciler_syncFreight_writesPerPromotion counts Freight
-// status writes for one promotion: one to the Freight coming into the Stage,
-// carrying both currentlyIn and verifiedIn, then one to the Freight leaving it.
+// status writes for one promotion: one to the Freight leaving the Stage, then
+// one to the Freight coming into it, carrying both currentlyIn and verifiedIn.
 func TestRegularStageReconciler_syncFreight_writesPerPromotion(t *testing.T) {
 	const project = "fake-project"
 	finished := metav1.NewTime(time.Now().Add(-time.Minute).Truncate(time.Second))
@@ -4014,8 +4014,8 @@ func TestRegularStageReconciler_syncFreight_writesPerPromotion(t *testing.T) {
 		r := &RegularStageReconciler{client: c}
 
 		require.NoError(t, r.syncFreight(t.Context(), newStage(kargoapi.HealthStateHealthy)))
-		// The Freight downstream Stages wait on is written first.
-		require.Equal(t, []string{"new-freight", "old-freight"}, patched)
+		// The Freight leaving the Stage is written first.
+		require.Equal(t, []string{"old-freight", "new-freight"}, patched)
 
 		f := getFreight(t, c, "new-freight")
 		require.Contains(t, f.Status.CurrentlyIn, "fake-stage")
@@ -4035,7 +4035,7 @@ func TestRegularStageReconciler_syncFreight_writesPerPromotion(t *testing.T) {
 		r := &RegularStageReconciler{client: c}
 
 		require.NoError(t, r.syncFreight(t.Context(), newStage(kargoapi.HealthStateProgressing)))
-		require.Equal(t, []string{"new-freight", "old-freight"}, patched)
+		require.Equal(t, []string{"old-freight", "new-freight"}, patched)
 		f := getFreight(t, c, "new-freight")
 		require.Contains(t, f.Status.CurrentlyIn, "fake-stage")
 		require.NotContains(t, f.Status.VerifiedIn, "fake-stage")

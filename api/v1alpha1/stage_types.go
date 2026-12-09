@@ -187,6 +187,12 @@ func (s *Stage) IsFreightAvailable(freight *Freight) bool {
 		if req.Sources.Direct {
 			return true
 		}
+		if len(req.Sources.Stages) == 0 {
+			// This is the only request for the Freight's origin, and it names
+			// neither the origin nor any upstream Stages as a source. Only an
+			// approval, checked above, could have made the Freight available.
+			return false
+		}
 		if req.Sources.AvailabilityStrategy == FreightAvailabilityStrategyAll {
 			// Make sure Freight is verified and soaked in all upstream Stages
 			for _, upstream := range req.Sources.Stages {

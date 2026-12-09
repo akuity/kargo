@@ -72,6 +72,38 @@ func Test_LsRemote_removesHomeDirOnSetupFailure(t *testing.T) {
 	require.Empty(t, entries)
 }
 
+func Test_LsRemote_rejectsUnsupportedURL(t *testing.T) {
+	// With an empty PATH, the error is from validation only if validation
+	// precedes running git. setupDirs would create a home directory under
+	// os.TempDir().
+	tmpDir := t.TempDir()
+	t.Setenv("TMPDIR", tmpDir)
+	t.Setenv("PATH", "")
+	localPath := t.TempDir()
+	testCases := []struct {
+		name    string
+		repoURL string
+	}{
+		{
+			name:    "local path",
+			repoURL: localPath,
+		},
+		{
+			name:    "file URL",
+			repoURL: "file://" + localPath,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := LsRemote(t.Context(), testCase.repoURL, nil)
+			require.ErrorContains(t, err, "unsupported repository URL")
+			entries, err := os.ReadDir(tmpDir)
+			require.NoError(t, err)
+			require.Empty(t, entries)
+		})
+	}
+}
+
 func Test_parseLsRemoteOutput(t *testing.T) {
 	testCases := []struct {
 		name       string
