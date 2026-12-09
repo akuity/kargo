@@ -3,7 +3,6 @@ import { describe, expect, it, test } from 'vitest';
 import { Freight, FreightReference, Stage } from '../../gen/api/v2/models';
 
 import {
-  ALIAS_LABEL_KEY,
   getCurrentFreightByWarehouse,
   getCurrentFreightForComparison,
   getShortFreightLabel
