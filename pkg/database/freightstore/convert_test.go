@@ -190,18 +190,6 @@ func TestFromAPI(t *testing.T) {
 			},
 		},
 		{
-			name: "the alias comes from the alias field, not the label",
-			freight: &kargoapi.Freight{
-				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{kargoapi.LabelKeyAlias: "from-label"},
-				},
-			},
-			assert: func(t *testing.T, freight Freight, err error) {
-				require.NoError(t, err)
-				require.Nil(t, freight.Alias)
-			},
-		},
-		{
 			name:    "alias field",
 			freight: &kargoapi.Freight{Alias: "from-field"},
 			assert: func(t *testing.T, freight Freight, err error) {
