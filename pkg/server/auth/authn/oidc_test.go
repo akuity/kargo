@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/require"
@@ -15,11 +16,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/akuity/kargo/pkg/http/tlstest"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/dex"
 	libOIDC "github.com/akuity/kargo/pkg/server/oidc"
 	"github.com/akuity/kargo/pkg/server/user"
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
 // This is self-signed and completely useless CA cert just for testing purposes.
@@ -147,8 +148,9 @@ func TestGetKeySet(t *testing.T) {
 				)
 				cfg := config.ServerConfig{
 					DexProxyConfig: &dex.ProxyConfig{
-						ServerAddr: srv.URL,
-						CACertPath: filepath.Join(t.TempDir(), "ca.crt"),
+						ServerAddr:           srv.URL,
+						CACertPath:           filepath.Join(t.TempDir(), "ca.crt"),
+						CACertReloadInterval: time.Hour,
 					},
 					OIDCConfig: &libOIDC.Config{
 						IssuerURL: issuerURL,
@@ -194,12 +196,14 @@ func TestGetKeySetCACertReload(t *testing.T) {
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
 	tlstest.ReplaceFile(t, caCertPath, certPEM)
 
+	const reloadInterval = 10 * time.Millisecond
 	keyset, err := getKeySet(
 		t.Context(),
 		config.ServerConfig{
 			DexProxyConfig: &dex.ProxyConfig{
-				ServerAddr: dexSrv.URL,
-				CACertPath: caCertPath,
+				ServerAddr:           dexSrv.URL,
+				CACertPath:           caCertPath,
+				CACertReloadInterval: reloadInterval,
 			},
 			OIDCConfig: &libOIDC.Config{IssuerURL: issuerURL},
 		},
@@ -213,9 +217,17 @@ func TestGetKeySetCACertReload(t *testing.T) {
 	// cert-manager reissues Dex's cert and the kubelet updates the mounted
 	// CA cert file.
 	tlstest.ReplaceFile(t, caCertPath, dexSrv.Rotate(t))
-	_, err = keyset.VerifySignature(t.Context(), jws)
-	// Keys were fetched over a trusted connection; only the signature failed.
-	require.EqualError(t, err, "failed to verify id token signature")
+	// Once keys are fetched over a trusted connection, only the signature
+	// fails.
+	require.Eventually(
+		t,
+		func() bool {
+			_, err = keyset.VerifySignature(t.Context(), jws)
+			return err != nil && err.Error() == "failed to verify id token signature"
+		},
+		5*time.Second,
+		reloadInterval,
+	)
 }
 
 func TestGetKeySet_UnreadableDexCACert(t *testing.T) {
@@ -224,8 +236,9 @@ func TestGetKeySet_UnreadableDexCACert(t *testing.T) {
 		t.Context(),
 		config.ServerConfig{
 			DexProxyConfig: &dex.ProxyConfig{
-				ServerAddr: "https://kargo-dex-server.kargo.svc",
-				CACertPath: filepath.Join(t.TempDir(), "missing.crt"),
+				ServerAddr:           "https://kargo-dex-server.kargo.svc",
+				CACertPath:           filepath.Join(t.TempDir(), "missing.crt"),
+				CACertReloadInterval: time.Hour,
 			},
 			OIDCConfig: &libOIDC.Config{
 				IssuerURL: "https://kargo.example.com/dex",

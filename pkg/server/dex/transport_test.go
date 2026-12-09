@@ -4,10 +4,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/akuity/kargo/pkg/http/tlstest"
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
 func TestNewTransport(t *testing.T) {
@@ -15,7 +16,13 @@ func TestNewTransport(t *testing.T) {
 	srv, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
 	tlstest.ReplaceFile(t, caCertPath, certPEM)
-	rt, err := NewTransport(ProxyConfig{CACertPath: caCertPath})
+	rt, err := NewTransport(
+		t.Context(),
+		ProxyConfig{
+			CACertPath:           caCertPath,
+			CACertReloadInterval: time.Hour,
+		},
+	)
 	require.NoError(t, err)
 
 	req, err := http.NewRequestWithContext(

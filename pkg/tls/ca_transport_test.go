@@ -1,6 +1,7 @@
-package http
+package tls
 
 import (
+	"context"
 	"crypto/x509"
 	"net/http"
 	"os"
@@ -11,14 +12,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/akuity/kargo/pkg/http/tlstest"
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
-func TestNewCAReloadingTransport(t *testing.T) {
+func TestNewCATransport(t *testing.T) {
+	t.Parallel()
 	testCases := []struct {
-		name   string
-		setup  func(*testing.T) string
-		assert func(*testing.T, http.RoundTripper, error)
+		name            string
+		setup           func(*testing.T) string
+		refreshInterval time.Duration
+		assert          func(*testing.T, http.RoundTripper, error)
 	}{
 		{
 			name:  "no CA cert file specified",
@@ -29,8 +32,17 @@ func TestNewCAReloadingTransport(t *testing.T) {
 			},
 		},
 		{
-			name:  "CA cert file does not exist",
-			setup: func(*testing.T) string { return "/bogus/path" },
+			name:            "refresh interval not positive",
+			setup:           func(*testing.T) string { return "/bogus/path" },
+			refreshInterval: 0,
+			assert: func(t *testing.T, _ http.RoundTripper, err error) {
+				require.ErrorContains(t, err, "invalid CA cert refresh interval")
+			},
+		},
+		{
+			name:            "CA cert file does not exist",
+			setup:           func(*testing.T) string { return "/bogus/path" },
+			refreshInterval: time.Hour,
 			assert: func(t *testing.T, _ http.RoundTripper, err error) {
 				require.ErrorContains(t, err, "error reading CA cert file")
 				require.ErrorContains(t, err, "/bogus/path")
@@ -40,9 +52,10 @@ func TestNewCAReloadingTransport(t *testing.T) {
 			name: "CA cert file has invalid contents",
 			setup: func(t *testing.T) string {
 				path := filepath.Join(t.TempDir(), "ca.crt")
-				require.NoError(t, os.WriteFile(path, []byte("invalid"), 0o600))
+				tlstest.ReplaceFile(t, path, []byte("invalid"))
 				return path
 			},
+			refreshInterval: time.Hour,
 			assert: func(t *testing.T, _ http.RoundTripper, err error) {
 				require.ErrorContains(t, err, "error building CA cert pool")
 				require.ErrorContains(t, err, "invalid CA cert data")
@@ -53,9 +66,10 @@ func TestNewCAReloadingTransport(t *testing.T) {
 			setup: func(t *testing.T) string {
 				_, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 				path := filepath.Join(t.TempDir(), "ca.crt")
-				require.NoError(t, os.WriteFile(path, certPEM, 0o600))
+				tlstest.ReplaceFile(t, path, certPEM)
 				return path
 			},
+			refreshInterval: time.Hour,
 			assert: func(t *testing.T, rt http.RoundTripper, err error) {
 				require.NoError(t, err)
 				require.NotNil(t, rt)
@@ -65,20 +79,26 @@ func TestNewCAReloadingTransport(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			rt, err := NewCAReloadingTransport(testCase.setup(t), 0)
+			rt, err := NewCATransport(
+				t.Context(),
+				testCase.setup(t),
+				testCase.refreshInterval,
+			)
 			testCase.assert(t, rt, err)
 		})
 	}
 }
 
-func TestCAReloadingTransportReload(t *testing.T) {
+func TestCATransportRefresh(t *testing.T) {
+	t.Parallel()
+	const refreshInterval = 10 * time.Millisecond
 	testCases := []struct {
-		name     string
-		interval time.Duration
+		name string
 		// run receives a server whose current certificate is already trusted
 		// via the CA cert file at caCertPath, and a transport built from it.
 		run func(
 			t *testing.T,
+			cancel context.CancelFunc,
 			srv *tlstest.RotatingTLSServer,
 			caCertPath string,
 			rt http.RoundTripper,
@@ -88,6 +108,7 @@ func TestCAReloadingTransportReload(t *testing.T) {
 			name: "trusts the server's new cert once the CA cert file is updated",
 			run: func(
 				t *testing.T,
+				_ context.CancelFunc,
 				srv *tlstest.RotatingTLSServer,
 				caCertPath string,
 				rt http.RoundTripper,
@@ -95,51 +116,69 @@ func TestCAReloadingTransportReload(t *testing.T) {
 				newCertPEM := srv.Rotate(t)
 				requireUnknownAuthority(t, get(t, rt, srv.URL))
 				tlstest.ReplaceFile(t, caCertPath, newCertPEM)
-				require.NoError(t, get(t, rt, srv.URL))
-			},
-		},
-		{
-			name:     "rereads the CA cert file only once the interval elapses",
-			interval: time.Hour,
-			run: func(
-				t *testing.T,
-				srv *tlstest.RotatingTLSServer,
-				caCertPath string,
-				rt http.RoundTripper,
-			) {
-				tlstest.ReplaceFile(t, caCertPath, srv.Rotate(t))
-				requireUnknownAuthority(t, get(t, rt, srv.URL))
-				// Let the interval elapse without sleeping through it.
-				reloadingTransport, ok := rt.(*caReloadingTransport)
-				require.True(t, ok)
-				reloadingTransport.mu.Lock()
-				reloadingTransport.lastChecked = time.Now().Add(-time.Hour)
-				reloadingTransport.mu.Unlock()
-				require.NoError(t, get(t, rt, srv.URL))
+				require.Eventually(
+					t,
+					func() bool { return get(t, rt, srv.URL) == nil },
+					5*time.Second,
+					refreshInterval,
+				)
 			},
 		},
 		{
 			name: "keeps the current CA cert when the file becomes invalid",
 			run: func(
 				t *testing.T,
+				_ context.CancelFunc,
 				srv *tlstest.RotatingTLSServer,
 				caCertPath string,
 				rt http.RoundTripper,
 			) {
 				tlstest.ReplaceFile(t, caCertPath, []byte("invalid"))
-				require.NoError(t, get(t, rt, srv.URL))
+				require.Never(
+					t,
+					func() bool { return get(t, rt, srv.URL) != nil },
+					20*refreshInterval,
+					refreshInterval,
+				)
 			},
 		},
 		{
 			name: "keeps the current CA cert when the file disappears",
 			run: func(
 				t *testing.T,
+				_ context.CancelFunc,
 				srv *tlstest.RotatingTLSServer,
 				caCertPath string,
 				rt http.RoundTripper,
 			) {
 				require.NoError(t, os.Remove(caCertPath))
-				require.NoError(t, get(t, rt, srv.URL))
+				require.Never(
+					t,
+					func() bool { return get(t, rt, srv.URL) != nil },
+					20*refreshInterval,
+					refreshInterval,
+				)
+			},
+		},
+		{
+			name: "stops refreshing when ctx is canceled",
+			run: func(
+				t *testing.T,
+				cancel context.CancelFunc,
+				srv *tlstest.RotatingTLSServer,
+				caCertPath string,
+				rt http.RoundTripper,
+			) {
+				cancel()
+				// Let a reread already under way when ctx was canceled finish.
+				time.Sleep(10 * refreshInterval)
+				tlstest.ReplaceFile(t, caCertPath, srv.Rotate(t))
+				require.Never(
+					t,
+					func() bool { return get(t, rt, srv.URL) == nil },
+					20*refreshInterval,
+					refreshInterval,
+				)
 			},
 		},
 	}
@@ -149,26 +188,28 @@ func TestCAReloadingTransportReload(t *testing.T) {
 			srv, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 			caCertPath := filepath.Join(t.TempDir(), "ca.crt")
 			tlstest.ReplaceFile(t, caCertPath, certPEM)
-			rt, err := NewCAReloadingTransport(caCertPath, testCase.interval)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			rt, err := NewCATransport(ctx, caCertPath, refreshInterval)
 			require.NoError(t, err)
 			require.NoError(t, get(t, rt, srv.URL))
-			testCase.run(t, srv, caCertPath, rt)
+			testCase.run(t, cancel, srv, caCertPath, rt)
 		})
 	}
 }
 
-func TestCAReloadingTransportConcurrentReload(t *testing.T) {
+func TestCATransportConcurrentRefresh(t *testing.T) {
 	t.Parallel()
-
 	const (
-		numGoroutines = 20
-		numRequests   = 10
-		numRotations  = 5
+		refreshInterval = time.Millisecond
+		numGoroutines   = 20
+		numRequests     = 10
+		numRotations    = 5
 	)
 	srv, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
 	tlstest.ReplaceFile(t, caCertPath, certPEM)
-	rt, err := NewCAReloadingTransport(caCertPath, 0)
+	rt, err := NewCATransport(t.Context(), caCertPath, refreshInterval)
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -194,43 +235,47 @@ func TestCAReloadingTransportConcurrentReload(t *testing.T) {
 			}
 		})
 	}
-	var lastCertPEM []byte
 	for range numRotations {
-		lastCertPEM = srv.Rotate(t)
-		tlstest.ReplaceFile(t, caCertPath, lastCertPEM)
+		tlstest.ReplaceFile(t, caCertPath, srv.Rotate(t))
+		time.Sleep(2 * refreshInterval)
 	}
 	wg.Wait()
 	close(errCh)
 
+	// A request may race a rotation and see a cert its CA does not trust yet,
+	// but nothing else may go wrong.
 	for reqErr := range errCh {
 		if reqErr != nil {
 			requireUnknownAuthority(t, reqErr)
 		}
 	}
-	require.NoError(t, get(t, rt, srv.URL))
+	require.Eventually(
+		t,
+		func() bool { return get(t, rt, srv.URL) == nil },
+		5*time.Second,
+		refreshInterval,
+	)
 }
 
 func TestBuildCACertPool(t *testing.T) {
 	t.Parallel()
-
 	_, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 	testCases := []struct {
 		name        string
 		caCertBytes []byte
-		assertions  func(*testing.T, *x509.CertPool, error)
+		assert      func(*testing.T, *x509.CertPool, error)
 	}{
 		{
 			name:        "invalid cert bytes provided",
 			caCertBytes: []byte("junk"),
-			assertions: func(t *testing.T, _ *x509.CertPool, err error) {
-				require.Error(t, err)
-				require.Equal(t, "invalid CA cert data", err.Error())
+			assert: func(t *testing.T, _ *x509.CertPool, err error) {
+				require.EqualError(t, err, "invalid CA cert data")
 			},
 		},
 		{
 			name:        "valid cert bytes provided",
 			caCertBytes: certPEM,
-			assertions: func(t *testing.T, caCertPool *x509.CertPool, err error) {
+			assert: func(t *testing.T, caCertPool *x509.CertPool, err error) {
 				require.NoError(t, err)
 				require.NotNil(t, caCertPool)
 			},
@@ -240,7 +285,7 @@ func TestBuildCACertPool(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			caCertPool, err := buildCACertPool(testCase.caCertBytes)
-			testCase.assertions(t, caCertPool, err)
+			testCase.assert(t, caCertPool, err)
 		})
 	}
 }

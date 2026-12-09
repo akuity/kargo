@@ -1,6 +1,7 @@
 package dex
 
 import (
+	"context"
 	"fmt"
 	"net/http/httputil"
 	"net/url"
@@ -16,9 +17,8 @@ type ProxyConfig struct {
 	// CACertPath optionally specifies the path to a CA cert file used for
 	// verifying the target Dex server's TLS certificate.
 	CACertPath string `envconfig:"DEX_CA_CERT_PATH"`
-	// CACertReloadInterval is the minimum time between checks of the file at
-	// CACertPath for a new CA cert. Zero means the file is checked before
-	// every request.
+	// CACertReloadInterval is how often the file at CACertPath is reread for
+	// a new CA cert. It must be positive.
 	CACertReloadInterval time.Duration `envconfig:"DEX_CA_CERT_RELOAD_INTERVAL" default:"30s"`
 }
 
@@ -31,13 +31,17 @@ func ProxyConfigFromEnv() ProxyConfig {
 }
 
 // NewProxy returns an *httputil.ReverseProxy that proxies requests to a Dex
-// server.
-func NewProxy(cfg ProxyConfig) (*httputil.ReverseProxy, error) {
+// server. If cfg specifies a CA cert file, the proxy rereads it until ctx is
+// canceled; see NewTransport.
+func NewProxy(
+	ctx context.Context,
+	cfg ProxyConfig,
+) (*httputil.ReverseProxy, error) {
 	target, err := url.Parse(cfg.ServerAddr)
 	if err != nil {
 		return nil, fmt.Errorf("error parsing URL %q: %w", cfg.ServerAddr, err)
 	}
-	transport, err := NewTransport(cfg)
+	transport, err := NewTransport(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

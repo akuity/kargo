@@ -29,8 +29,8 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/http/tlstest"
 	"github.com/akuity/kargo/pkg/promotion"
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
 // The client is what the controllers consume it as.
@@ -330,7 +330,11 @@ func (cp *controlPlane) requests() []string {
 // validConfig is a ClientConfig for the given API server address with the
 // token lifetime every client needs.
 func validConfig(address string) ClientConfig {
-	return ClientConfig{Address: address, TokenLifetime: time.Hour}
+	return ClientConfig{
+		Address:              address,
+		CACertReloadInterval: time.Hour,
+		TokenLifetime:        time.Hour,
+	}
 }
 
 func TestNewClient(t *testing.T) {
@@ -505,8 +509,10 @@ func TestNewAPIClientCACertReload(t *testing.T) {
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
 	tlstest.ReplaceFile(t, caCertPath, certPEM)
 
+	const reloadInterval = 10 * time.Millisecond
 	cfg := validConfig(srv.URL)
 	cfg.CACertPath = caCertPath
+	cfg.CACertReloadInterval = reloadInterval
 	api, err := NewAPIClient(t.Context(), cfg, newControlPlane(t, http.StatusOK).config())
 	require.NoError(t, err)
 	client := NewClientFromAPIClient(api)
@@ -523,15 +529,27 @@ func TestNewAPIClientCACertReload(t *testing.T) {
 
 	// The CA file is replaced and the same client trusts the new certificate.
 	tlstest.ReplaceFile(t, caCertPath, newCertPEM)
-	target, err = client.GetTarget(t.Context(), "demo", "us-east")
-	require.NoError(t, err)
-	require.NotNil(t, target)
+	require.Eventually(
+		t,
+		func() bool {
+			_, err = client.GetTarget(t.Context(), "demo", "us-east")
+			return err == nil
+		},
+		5*time.Second,
+		reloadInterval,
+	)
 
 	// A bad CA file does not break a client that has a good pool.
 	tlstest.ReplaceFile(t, caCertPath, []byte("invalid"))
-	target, err = client.GetTarget(t.Context(), "demo", "us-east")
-	require.NoError(t, err)
-	require.NotNil(t, target)
+	require.Never(
+		t,
+		func() bool {
+			_, err = client.GetTarget(t.Context(), "demo", "us-east")
+			return err != nil
+		},
+		20*reloadInterval,
+		reloadInterval,
+	)
 }
 
 func TestNewClientFromAPIClient(t *testing.T) {

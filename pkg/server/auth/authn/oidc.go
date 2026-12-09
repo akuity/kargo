@@ -133,7 +133,10 @@ func (a *oidcAuthenticator) verifier(ctx context.Context) (verifyFunc, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.verify == nil {
-		a.verify = newMultiClientVerifier(ctx, a.cfg)
+		// ctx belongs to the request being authenticated, but the verifier
+		// outlives it, and so must the key set's refreshing of the Dex CA
+		// cert. Keep ctx's values but not its cancellation.
+		a.verify = newMultiClientVerifier(context.WithoutCancel(ctx), a.cfg)
 	}
 	if a.verify == nil {
 		return nil, errors.New(
@@ -310,8 +313,12 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 		}
 		if cfg.DexProxyConfig.CACertPath != "" {
 			// The key set refetches keys for as long as the process runs, so
-			// it needs a transport that picks up a reissued Dex CA cert.
-			if httpClient.Transport, err = dex.NewTransport(*cfg.DexProxyConfig); err != nil {
+			// it needs a transport that picks up a reissued Dex CA cert. The
+			// transport rereads the CA cert until ctx is canceled.
+			if httpClient.Transport, err = dex.NewTransport(
+				ctx,
+				*cfg.DexProxyConfig,
+			); err != nil {
 				return nil, fmt.Errorf("error creating Dex transport: %w", err)
 			}
 		}

@@ -249,7 +249,7 @@ func (s *server) Serve(ctx context.Context, public, internal net.Listener) error
 	// the reverse proxy on an outer mux at the prefixed path so the basePath
 	// is preserved end-to-end rather than getting stripped before forwarding.
 	if s.cfg.DexProxyConfig != nil {
-		dexProxy, err := dex.NewProxy(dex.ProxyConfigFromEnv())
+		dexProxy, err := dex.NewProxy(ctx, dex.ProxyConfigFromEnv())
 		if err != nil {
 			return fmt.Errorf("error initializing dex proxy: %w", err)
 		}

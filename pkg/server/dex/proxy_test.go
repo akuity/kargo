@@ -9,10 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/akuity/kargo/pkg/http/tlstest"
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
 // This is self-signed and completely useless CA cert just for testing purposes.
@@ -100,7 +101,9 @@ func TestNewProxy(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			proxy, err := NewProxy(testCase.setup())
+			cfg := testCase.setup()
+			cfg.CACertReloadInterval = time.Hour
+			proxy, err := NewProxy(t.Context(), cfg)
 			testCase.assertions(t, proxy, err)
 		})
 	}
@@ -111,10 +114,15 @@ func TestNewProxyCACertReload(t *testing.T) {
 	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
 	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
 	tlstest.ReplaceFile(t, caCertPath, certPEM)
-	proxy, err := NewProxy(ProxyConfig{
-		ServerAddr: dexSrv.URL,
-		CACertPath: caCertPath,
-	})
+	const reloadInterval = 10 * time.Millisecond
+	proxy, err := NewProxy(
+		t.Context(),
+		ProxyConfig{
+			ServerAddr:           dexSrv.URL,
+			CACertPath:           caCertPath,
+			CACertReloadInterval: reloadInterval,
+		},
+	)
 	require.NoError(t, err)
 	proxy.ErrorLog = log.New(io.Discard, "", 0)
 
@@ -134,5 +142,10 @@ func TestNewProxyCACertReload(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, serve())
 	// The kubelet updates the mounted CA cert file.
 	tlstest.ReplaceFile(t, caCertPath, newCertPEM)
-	require.Equal(t, http.StatusOK, serve())
+	require.Eventually(
+		t,
+		func() bool { return serve() == http.StatusOK },
+		5*time.Second,
+		reloadInterval,
+	)
 }
