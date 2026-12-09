@@ -111,18 +111,30 @@ func (storage *Store) createFreight(
 		return nil, false, err
 	}
 
-	stored, err := FromAPI(freight)
-	if err != nil {
-		return nil, false, fmt.Errorf("create freight: %w", err)
-	}
 	// Metadata is the only status field read from the freight on create.
 	// TODO: freight API type needs to be updated to move metadata to the top level
 	metadata := freight.Status.Metadata
 	data := []byte("{}")
+	var err error
 	if len(metadata) > 0 {
 		if data, err = json.Marshal(metadata); err != nil {
 			return nil, false, fmt.Errorf("encode freight metadata: %w", err)
 		}
+	}
+
+	artifacts, err := json.Marshal(artifactsData{
+		Commits:   freight.Commits,
+		Images:    freight.Images,
+		Charts:    freight.Charts,
+		Artifacts: freight.Artifacts,
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("error encoding artifacts of Freight %q: %w", freight.Name, err)
+	}
+
+	var discoveredAt *time.Time
+	if freight.DiscoveredAt != nil {
+		discoveredAt = &freight.DiscoveredAt.Time
 	}
 
 	// TODO: The Warehouse is checked to exist by validateCreate only. It can
@@ -130,13 +142,13 @@ func (storage *Store) createFreight(
 	for attempt := 1; ; attempt++ {
 		var row database.FreightRow
 		row, err = storage.db.CreateFreight(ctx, database.CreateFreightParams{
-			ProjectName:   stored.ProjectName,
-			Name:          stored.Name,
-			Alias:         stored.Alias,
-			OriginKind:    stored.OriginKind,
-			OriginName:    stored.OriginName,
-			ArtifactsData: stored.ArtifactsData,
-			DiscoveredAt:  stored.DiscoveredAt,
+			ProjectName:   freight.Namespace,
+			Name:          freight.Name,
+			Alias:         &freight.Alias,
+			OriginKind:    string(freight.Origin.Kind),
+			OriginName:    freight.Origin.Name,
+			ArtifactsData: string(artifacts),
+			DiscoveredAt:  discoveredAt,
 			Metadata:      data,
 		})
 		var current *kargoapi.Freight
@@ -148,19 +160,19 @@ func (storage *Store) createFreight(
 			return current, true, nil
 		case isUniqueViolation(err, nameConstraint):
 			// The Freight already exists. It is returned as it is.
-			if current, err = storage.GetFreight(ctx, stored.ProjectName, stored.Name); err != nil {
+			if current, err = storage.GetFreight(ctx, freight.Namespace, freight.Name); err != nil {
 				return nil, false, fmt.Errorf("get freight: %w", err)
 			}
 			if current == nil {
-				return nil, false, fmt.Errorf("get freight: %w", apierrors.NewNotFound(freightGR, stored.Name))
+				return nil, false, fmt.Errorf("get freight: %w", apierrors.NewNotFound(freightGR, freight.Name))
 			}
 			return current, false, nil
 		case isUniqueViolation(err, aliasConstraint):
 			if !aliasGenerated {
-				return nil, false, apierrors.NewInvalid(freightGK, stored.Name, field.ErrorList{
+				return nil, false, apierrors.NewInvalid(freightGK, freight.Name, field.ErrorList{
 					field.Invalid(
 						field.NewPath("alias"),
-						stored.Alias,
+						freight.Alias,
 						"alias already used by another piece of Freight",
 					),
 				})
@@ -171,9 +183,9 @@ func (storage *Store) createFreight(
 					maxAliasAttempts,
 				)
 			}
-			stored.Alias = new(storage.aliasNamer.Name())
+			freight.Alias = storage.aliasNamer.Name()
 		case isForeignKeyViolation(err, projectConstraint):
-			return nil, false, projectNotFound(stored.ProjectName)
+			return nil, false, projectNotFound(freight.Namespace)
 		default:
 			return nil, false, fmt.Errorf("create freight: %w", err)
 		}
@@ -801,9 +813,14 @@ func (storage *Store) ListFreightWatch(
 		return nil, "", &ContinueTokenError{Token: continueToken, Err: err}
 	}
 
-	rows, err := storage.db.ListProjectFreightForWatch(ctx, database.ListProjectFreightForWatchParams{
-		ProjectName: project, ContinueTime: *continueTime,
-	})
+	var rows []database.FreightRow
+	if continueTime.IsZero() {
+		rows, err = storage.db.ListProjectFreight(ctx, project)
+	} else {
+		rows, err = storage.db.ListProjectFreightForWatch(ctx, database.ListProjectFreightForWatchParams{
+			ProjectName: project, ContinueTime: *continueTime,
+		})
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf(
 			"error listing Freight for Project %q: %w",

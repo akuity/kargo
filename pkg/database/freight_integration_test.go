@@ -18,7 +18,7 @@ import (
 
 func TestFreightIntegration(t *testing.T) {
 	t.Parallel()
-	discovered := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	discovered := new(time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC))
 	newFreight := func(project, name string) CreateFreightParams {
 		return CreateFreightParams{
 			ProjectName:   project,
@@ -49,7 +49,7 @@ func TestFreightIntegration(t *testing.T) {
 				// The rendering is kept exactly as written.
 				require.Equal(t, params.ArtifactsData, created.ArtifactsData)
 				require.JSONEq(t, `{"k":"v"}`, string(created.Metadata))
-				require.True(t, created.DiscoveredAt.Equal(discovered))
+				require.True(t, created.DiscoveredAt.Equal(*discovered))
 				got, err := queries.GetFreight(ctx, GetFreightParams{ProjectName: "demo", Name: "abc"})
 				require.NoError(t, err)
 				require.Equal(t, created.ID, got.ID)
@@ -146,7 +146,7 @@ func TestFreightIntegration(t *testing.T) {
 				ctx := context.Background()
 				older := newFreight("demo", "b")
 				newer := newFreight("demo", "a")
-				newer.DiscoveredAt = discovered.Add(time.Hour)
+				newer.DiscoveredAt = new(discovered.Add(time.Hour))
 				otherOrigin := newFreight("demo", "c")
 				otherOrigin.OriginName = "other-wh"
 				for _, params := range []CreateFreightParams{
@@ -375,7 +375,7 @@ func TestFreightIntegration(t *testing.T) {
 				require.NoError(t, queries.UpsertProject(context.Background(), UpsertProjectParams{
 					ID:        project,
 					Name:      project,
-					CreatedAt: discovered,
+					CreatedAt: *discovered,
 				}))
 			}
 			testCase.run(t, queries)

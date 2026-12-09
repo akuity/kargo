@@ -193,7 +193,7 @@ VALUES (
     $4::text,
     $5::text,
     $6::text,
-    $7::timestamptz,
+    COALESCE($7::timestamptz, CURRENT_TIMESTAMP),
     $8::jsonb
 )
 RETURNING id, project_name, name, alias, origin_kind, origin_name, artifacts_data, discovered_at, created_at, updated_at, deleted_at, metadata
@@ -206,7 +206,7 @@ type CreateFreightParams struct {
 	OriginKind    string
 	OriginName    string
 	ArtifactsData string
-	DiscoveredAt  time.Time
+	DiscoveredAt  *time.Time
 	Metadata      []byte
 }
 

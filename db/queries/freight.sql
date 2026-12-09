@@ -19,7 +19,7 @@ VALUES (
     sqlc.arg(origin_kind)::text,
     sqlc.arg(origin_name)::text,
     sqlc.arg(artifacts_data)::text,
-    sqlc.arg(discovered_at)::timestamptz,
+    COALESCE(sqlc.narg(discovered_at)::timestamptz, CURRENT_TIMESTAMP),
     sqlc.arg(metadata)::jsonb
 )
 RETURNING *;
