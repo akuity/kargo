@@ -441,6 +441,52 @@ func TestStage_IsFreightAvailable(t *testing.T) {
 	}
 }
 
+func TestStage_VerifiesPerTarget(t *testing.T) {
+	withTargets := func(verification *TargetVerificaitonSpec) *Stage {
+		return &Stage{Spec: StageSpec{Targets: &StageTargets{Verification: verification}}}
+	}
+	testCases := []struct {
+		name     string
+		stage    *Stage
+		expected bool
+	}{
+		{name: "nil Stage"},
+		{name: "Stage that is not target-aware", stage: &Stage{}},
+		{
+			name:     "target-aware Stage that says nothing of verification",
+			stage:    withTargets(nil),
+			expected: true,
+		},
+		{
+			name:     "target-aware Stage with no run mode",
+			stage:    withTargets(&TargetVerificaitonSpec{}),
+			expected: true,
+		},
+		{
+			name: "target-aware Stage that verifies per Target",
+			stage: withTargets(&TargetVerificaitonSpec{
+				VerificationRunMode: VerificationRunModePerTarget,
+			}),
+			expected: true,
+		},
+		{
+			name: "target-aware Stage that verifies per Stage",
+			stage: withTargets(&TargetVerificaitonSpec{
+				VerificationRunMode: VerificationRunModePerStage,
+			}),
+		},
+		{
+			name:  "target-aware Stage with a run mode nothing knows",
+			stage: withTargets(&TargetVerificaitonSpec{VerificationRunMode: "PerCluster"}),
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expected, testCase.stage.VerifiesPerTarget())
+		})
+	}
+}
+
 func TestStage_PromotionInProgress(t *testing.T) {
 	testCases := []struct {
 		name     string

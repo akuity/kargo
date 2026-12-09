@@ -45,6 +45,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
 )
 
@@ -533,10 +534,10 @@ func (c *Client) CreatePromotionRollout(
 
 // VerificationRolloutListOptions narrows and bounds a list of
 // VerificationRollouts, as the API's query parameters do. A list is one
-// page, newest first; the list's Continue names where the next page starts,
-// and is passed back as Continue to read it. FreightCollection narrows a
-// Stage's list to the verifications of one FreightCollection, and needs
-// Stage.
+// page, newest first. A page as long as Limit may have another after it,
+// read by passing the name of its last VerificationRollout as Continue.
+// FreightCollection narrows a Stage's list to the verifications of one
+// FreightCollection, and needs Stage.
 type VerificationRolloutListOptions struct {
 	Stage             string
 	FreightCollection string
@@ -556,14 +557,13 @@ type VerificationRolloutCreateOptions struct {
 }
 
 // ListVerificationRollouts returns one page of the Project's
-// VerificationRollouts, as the options narrow and bound it. The page's
-// metadata.continue is set when a further page may follow. No item carries
-// status.targets.
+// VerificationRollouts, as the options narrow and bound it. They are the
+// rows the database holds: the API server serves them as they are.
 func (c *Client) ListVerificationRollouts(
 	ctx context.Context,
 	project string,
 	opts VerificationRolloutListOptions,
-) (*kargoapi.VerificationRolloutList, error) {
+) ([]database.VerificationRolloutRow, error) {
 	req := c.api.CoreAPI.ListVerificationRollouts(ctx, project)
 	if opts.Stage != "" {
 		req = req.Stage(opts.Stage)
@@ -577,7 +577,7 @@ func (c *Client) ListVerificationRollouts(
 	if opts.Limit > 0 {
 		req = req.Limit(opts.Limit)
 	}
-	list, resp, err := req.Execute()
+	models, resp, err := req.Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -586,29 +586,23 @@ func (c *Client) ListVerificationRollouts(
 			"error listing VerificationRollouts in Project %q: %w", project, ResponseError(err, resp),
 		)
 	}
-	rollouts := &kargoapi.VerificationRolloutList{}
-	if err = convert(list, rollouts); err != nil {
+	rows := []database.VerificationRolloutRow{}
+	if err = convert(models, &rows); err != nil {
 		return nil, fmt.Errorf(
 			"error decoding VerificationRollouts in Project %q: %w", project, err,
 		)
 	}
-	return rollouts, nil
+	return rows, nil
 }
 
 // GetVerificationRollout returns the named VerificationRollout, or nil if
-// there is no such VerificationRollout. With targets, its status.targets
-// says where each Target's AnalysisRun stands; without, it is left out.
+// there is no such VerificationRollout.
 func (c *Client) GetVerificationRollout(
 	ctx context.Context,
 	project string,
 	name string,
-	targets bool,
-) (*kargoapi.VerificationRollout, error) {
-	req := c.api.CoreAPI.GetVerificationRollout(ctx, project, name)
-	if targets {
-		req = req.Targets(true)
-	}
-	model, resp, err := req.Execute()
+) (*database.VerificationRolloutRow, error) {
+	model, resp, err := c.api.CoreAPI.GetVerificationRollout(ctx, project, name).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -621,27 +615,55 @@ func (c *Client) GetVerificationRollout(
 			name, project, ResponseError(err, resp),
 		)
 	}
-	rollout := &kargoapi.VerificationRollout{}
-	if err = convert(model, rollout); err != nil {
+	row := &database.VerificationRolloutRow{}
+	if err = convert(model, row); err != nil {
 		return nil, fmt.Errorf(
 			"error decoding VerificationRollout %q in Project %q: %w", name, project, err,
 		)
 	}
-	return rollout, nil
+	return row, nil
+}
+
+// ListVerificationRolloutTargets returns the Targets the named
+// VerificationRollout verifies, by name, each with the AnalysisRun verifying
+// it, if one has been created, and that run's phase.
+func (c *Client) ListVerificationRolloutTargets(
+	ctx context.Context,
+	project string,
+	name string,
+) ([]database.VerificationRolloutTargetRow, error) {
+	models, resp, err := c.api.CoreAPI.ListVerificationRolloutTargets(ctx, project, name).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error listing the Targets of VerificationRollout %q in Project %q: %w",
+			name, project, ResponseError(err, resp),
+		)
+	}
+	rows := []database.VerificationRolloutTargetRow{}
+	if err = convert(models, &rows); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding the Targets of VerificationRollout %q in Project %q: %w",
+			name, project, err,
+		)
+	}
+	return rows, nil
 }
 
 // CreateVerificationRollout asks the API server to verify the
 // FreightCollection the Stage holds on each Target the Stage governs now,
 // and returns the VerificationRollout it created. The API server resolves
-// the Targets and the pace, and refuses a FreightCollection other than the
-// one the Stage holds.
+// the Targets and the limits, and refuses a FreightCollection other than
+// the one the Stage holds.
 func (c *Client) CreateVerificationRollout(
 	ctx context.Context,
 	project string,
 	stage string,
 	freightCollection string,
 	opts VerificationRolloutCreateOptions,
-) (*kargoapi.VerificationRollout, error) {
+) (*database.VerificationRolloutRow, error) {
 	body := kargogen.CreateVerificationRolloutRequest{
 		Stage:             &stage,
 		FreightCollection: &freightCollection,
@@ -662,18 +684,18 @@ func (c *Client) CreateVerificationRollout(
 			stage, project, ResponseError(err, resp),
 		)
 	}
-	rollout := &kargoapi.VerificationRollout{}
-	if err = convert(model, rollout); err != nil {
+	row := &database.VerificationRolloutRow{}
+	if err = convert(model, row); err != nil {
 		return nil, fmt.Errorf(
 			"error decoding VerificationRollout for Stage %q in Project %q: %w", stage, project, err,
 		)
 	}
-	return rollout, nil
+	return row, nil
 }
 
 // AbortVerificationRollout asks the API server to abort the named
 // VerificationRollout and returns it as it then stands: Aborted if it had
-// not started, and otherwise as it was, with status.abortRequest set, for
+// not started, and otherwise as it was, with AbortRequestedAt set, for
 // whatever carries it out to stop. Asking again is not an error. IsNotFound
 // says there is no such VerificationRollout, and IsConflict that it has
 // already finished; a caller that only wants it stopped can take either as
@@ -682,7 +704,7 @@ func (c *Client) AbortVerificationRollout(
 	ctx context.Context,
 	project string,
 	name string,
-) (*kargoapi.VerificationRollout, error) {
+) (*database.VerificationRolloutRow, error) {
 	model, resp, err := c.api.CoreAPI.AbortVerificationRollout(ctx, project, name).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -693,13 +715,13 @@ func (c *Client) AbortVerificationRollout(
 			name, project, ResponseError(err, resp),
 		)
 	}
-	rollout := &kargoapi.VerificationRollout{}
-	if err = convert(model, rollout); err != nil {
+	row := &database.VerificationRolloutRow{}
+	if err = convert(model, row); err != nil {
 		return nil, fmt.Errorf(
 			"error decoding VerificationRollout %q in Project %q: %w", name, project, err,
 		)
 	}
-	return rollout, nil
+	return row, nil
 }
 
 // convert re-encodes a model of the generated client as the API type it was

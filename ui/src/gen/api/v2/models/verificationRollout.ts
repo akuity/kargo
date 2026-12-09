@@ -5,20 +5,25 @@
  * REST API for Kargo
  * OpenAPI spec version: v1alpha1
  */
-import type { V1ObjectMeta } from './v1ObjectMeta';
-import type { VerificationRolloutSpec } from './verificationRolloutSpec';
-import type { VerificationRolloutStatus } from './verificationRolloutStatus';
 
 export interface VerificationRollout {
-  metadata?: V1ObjectMeta;
-  /**
-   * Spec describes the Stage and the Freight the VerificationRollout
-   * verifies.
-   */
-  spec?: VerificationRolloutSpec;
-  /**
-   * Status describes the per-Target progress and the aggregate result of
-   * the VerificationRollout's AnalysisRuns.
-   */
-  status?: VerificationRolloutStatus;
+  abortRequestedAt?: string;
+  abortRequestedBy?: string;
+  createdAt?: string;
+  createdBy?: string;
+  freightCollectionID?: string;
+  id?: string;
+  maxConcurrent?: number;
+  maxFailures?: number;
+  name?: string;
+  projectName?: string;
+  promotionName?: string;
+  rolloutsControllerInstanceID?: string;
+  stageID?: string;
+  stageName?: string;
+  statusFinishedAt?: string;
+  statusMessage?: string;
+  statusPhase?: string;
+  statusStartedAt?: string;
+  updatedAt?: string;
 }

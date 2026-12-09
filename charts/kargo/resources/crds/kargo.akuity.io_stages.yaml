@@ -486,8 +486,10 @@ spec:
                       verifications
                     properties:
                       runMode:
-                        description: VerificationRunMode controls whether verifications
-                          run per-target or per-stage
+                        description: |-
+                          VerificationRunMode controls whether the Stage's Freight is verified on
+                          each Target the Stage governs (PerTarget) or once for the whole Stage
+                          (PerStage). Defaults to PerTarget.
                         type: string
                       updateStrategy:
                         description: UpdateStrategy configures the pace of verification

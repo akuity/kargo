@@ -361,12 +361,7 @@ model_v1alpha3_workload_pod_group_scheduling_policy.go
 model_verification.go
 model_verification_info.go
 model_verification_rollout.go
-model_verification_rollout_abort_request.go
-model_verification_rollout_list.go
-model_verification_rollout_spec.go
-model_verification_rollout_status.go
-model_verification_rollout_target_status.go
-model_verification_rollout_update_strategy.go
+model_verification_rollout_target.go
 model_verified_stage.go
 model_version_info.go
 model_warehouse.go

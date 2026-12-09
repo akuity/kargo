@@ -33,7 +33,6 @@ import type {
   GetFreightLinksResponse,
   GetStageLinksResponse,
   GetTargetStatusSummaryParams,
-  GetVerificationRolloutParams,
   ListImages200,
   ListProjectsParams,
   ListProjectsResponse,
@@ -69,7 +68,7 @@ import type {
   V1ConfigMap,
   V1ConfigMapList,
   VerificationRollout,
-  VerificationRolloutList,
+  VerificationRolloutTarget,
   Warehouse,
   WarehouseList
 } from '../models';
@@ -5965,7 +5964,7 @@ export function useListTargetPromotions<
 }
 
 export type listVerificationRolloutsResponse200 = {
-  data: VerificationRolloutList;
+  data: VerificationRollout[];
   status: 200;
 };
 
@@ -5987,14 +5986,13 @@ export const getListVerificationRolloutsUrl = (
 
 /**
  * List a project's VerificationRollouts, one page at a time,
- * as a VerificationRolloutList resource. A Project or a Stage
- * may have had any number of them, so a list is never more
- * than one page, newest first: the Project's, or a Stage's, or
- * a Stage's verifications of one FreightCollection, the first
- * of which is the latest. When a page is full, the list's
- * metadata.continue names where the next page starts; pass it
- * as continue to read on. None is served with its
- * status.targets; retrieve one by name for those.
+ * each as it is stored. A Project or a Stage may have had any
+ * number of them, so a list is never more than one page, newest
+ * first: the Project's, or a Stage's, or a Stage's
+ * verifications of one FreightCollection, the first of which
+ * is the latest. A page as long as the limit may have another
+ * after it; pass the name of its last VerificationRollout as
+ * continue to read on.
  * @summary List VerificationRollouts
  */
 export const listVerificationRollouts = async (
@@ -6274,36 +6272,25 @@ export type getVerificationRolloutResponseSuccess = getVerificationRolloutRespon
 };
 export type getVerificationRolloutResponse = getVerificationRolloutResponseSuccess;
 
-export const getGetVerificationRolloutUrl = (
-  project: string,
-  verificationRollout: string,
-  params?: GetVerificationRolloutParams
-) => {
-  const stringifiedParams = serializeParams(params);
-
-  return stringifiedParams.length > 0
-    ? `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}?${stringifiedParams}`
-    : `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}`;
+export const getGetVerificationRolloutUrl = (project: string, verificationRollout: string) => {
+  return `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}`;
 };
 
 /**
  * Retrieve a VerificationRollout by name: the verification of
  * the Freight a Stage holds, rolled out across the Stage's
- * Targets as one AnalysisRun for each. Its status summarizes
- * those AnalysisRuns. With targets, status.targets also lists
- * every Target it verifies with the AnalysisRun verifying it
- * and that run's phase; there may be a great many, so they are
- * left out otherwise.
+ * Targets as one AnalysisRun for each. It is served as it is
+ * stored. Its status summarizes those AnalysisRuns; where each
+ * Target stands is listed separately.
  * @summary Retrieve a VerificationRollout
  */
 export const getVerificationRollout = async (
   project: string,
   verificationRollout: string,
-  params?: GetVerificationRolloutParams,
   options?: Parameters<typeof customFetch>[1]
 ): Promise<getVerificationRolloutResponse> => {
   return customFetch<getVerificationRolloutResponse>(
-    getGetVerificationRolloutUrl(project, verificationRollout, params),
+    getGetVerificationRolloutUrl(project, verificationRollout),
     {
       ...options,
       method: 'GET'
@@ -6311,15 +6298,8 @@ export const getVerificationRollout = async (
   );
 };
 
-export const getGetVerificationRolloutQueryKey = (
-  project: string,
-  verificationRollout: string,
-  params?: GetVerificationRolloutParams
-) => {
-  return [
-    `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}`,
-    ...(params ? [params] : [])
-  ] as const;
+export const getGetVerificationRolloutQueryKey = (project: string, verificationRollout: string) => {
+  return [`/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}`] as const;
 };
 
 export const getGetVerificationRolloutQueryOptions = <
@@ -6328,7 +6308,6 @@ export const getGetVerificationRolloutQueryOptions = <
 >(
   project: string,
   verificationRollout: string,
-  params?: GetVerificationRolloutParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
@@ -6339,11 +6318,10 @@ export const getGetVerificationRolloutQueryOptions = <
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ??
-    getGetVerificationRolloutQueryKey(project, verificationRollout, params);
+    queryOptions?.queryKey ?? getGetVerificationRolloutQueryKey(project, verificationRollout);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVerificationRollout>>> = () =>
-    getVerificationRollout(project, verificationRollout, params, requestOptions);
+    getVerificationRollout(project, verificationRollout, requestOptions);
 
   return {
     queryKey,
@@ -6370,7 +6348,6 @@ export function useGetVerificationRollout<
 >(
   project: string,
   verificationRollout: string,
-  params: undefined | GetVerificationRolloutParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
@@ -6393,7 +6370,6 @@ export function useGetVerificationRollout<
 >(
   project: string,
   verificationRollout: string,
-  params?: GetVerificationRolloutParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
@@ -6416,7 +6392,6 @@ export function useGetVerificationRollout<
 >(
   project: string,
   verificationRollout: string,
-  params?: GetVerificationRolloutParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
@@ -6435,7 +6410,6 @@ export function useGetVerificationRollout<
 >(
   project: string,
   verificationRollout: string,
-  params?: GetVerificationRolloutParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
@@ -6444,12 +6418,7 @@ export function useGetVerificationRollout<
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getGetVerificationRolloutQueryOptions(
-    project,
-    verificationRollout,
-    params,
-    options
-  );
+  const queryOptions = getGetVerificationRolloutQueryOptions(project, verificationRollout, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
@@ -6478,10 +6447,10 @@ export const getAbortVerificationRolloutUrl = (project: string, verificationRoll
  * is asked to stop: it creates no more AnalysisRuns, those still
  * running are terminated, and it ends as Aborted once they have
  * stopped. Until then the request is served as its
- * status.abortRequest. Asking again changes nothing. One that
- * has already finished cannot be aborted, and the response is a
- * 409. The response is the VerificationRollout as it now
- * stands, without status.targets.
+ * abortRequestedAt and abortRequestedBy. Asking again changes
+ * nothing. One that has already finished cannot be aborted,
+ * and the response is a 409. The response is the
+ * VerificationRollout as it now stands.
  * @summary Abort a VerificationRollout
  */
 export const abortVerificationRollout = async (
@@ -6568,6 +6537,187 @@ export const useAbortVerificationRollout = <TError = ErrorType<unknown>, TContex
 > => {
   return useMutation(getAbortVerificationRolloutMutationOptions(options), queryClient);
 };
+export type listVerificationRolloutTargetsResponse200 = {
+  data: VerificationRolloutTarget[];
+  status: 200;
+};
+
+export type listVerificationRolloutTargetsResponseSuccess =
+  listVerificationRolloutTargetsResponse200 & {
+    headers: Headers;
+  };
+export type listVerificationRolloutTargetsResponse = listVerificationRolloutTargetsResponseSuccess;
+
+export const getListVerificationRolloutTargetsUrl = (
+  project: string,
+  verificationRollout: string
+) => {
+  return `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}/targets`;
+};
+
+/**
+ * List the Targets a VerificationRollout verifies, by name:
+ * each with the AnalysisRun verifying it, if one has been
+ * created, and that run's phase. The Targets are the ones the
+ * Stage governed when the VerificationRollout was created, and
+ * one that has since been deleted is still listed.
+ * @summary List a VerificationRollout's Targets
+ */
+export const listVerificationRolloutTargets = async (
+  project: string,
+  verificationRollout: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<listVerificationRolloutTargetsResponse> => {
+  return customFetch<listVerificationRolloutTargetsResponse>(
+    getListVerificationRolloutTargetsUrl(project, verificationRollout),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getListVerificationRolloutTargetsQueryKey = (
+  project: string,
+  verificationRollout: string
+) => {
+  return [
+    `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}/targets`
+  ] as const;
+};
+
+export const getListVerificationRolloutTargetsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  verificationRollout: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListVerificationRolloutTargetsQueryKey(project, verificationRollout);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listVerificationRolloutTargets>>> = () =>
+    listVerificationRolloutTargets(project, verificationRollout, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      project !== null &&
+      project !== undefined &&
+      verificationRollout !== null &&
+      verificationRollout !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListVerificationRolloutTargetsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listVerificationRolloutTargets>>
+>;
+export type ListVerificationRolloutTargetsQueryError = ErrorType<unknown>;
+
+export function useListVerificationRolloutTargets<
+  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  verificationRollout: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+          TError,
+          Awaited<ReturnType<typeof listVerificationRolloutTargets>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListVerificationRolloutTargets<
+  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  verificationRollout: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+          TError,
+          Awaited<ReturnType<typeof listVerificationRolloutTargets>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListVerificationRolloutTargets<
+  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  verificationRollout: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary List a VerificationRollout's Targets
+ */
+
+export function useListVerificationRolloutTargets<
+  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  verificationRollout: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListVerificationRolloutTargetsQueryOptions(
+    project,
+    verificationRollout,
+    options
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export type listWarehousesResponse200 = {
   data: WarehouseList;
   status: 200;

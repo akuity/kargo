@@ -7,9 +7,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
 	libhttp "github.com/akuity/kargo/pkg/http"
@@ -30,23 +28,22 @@ const (
 // @id ListVerificationRollouts
 // @Summary List VerificationRollouts
 // @Description List a project's VerificationRollouts, one page at a time,
-// @Description as a VerificationRolloutList resource. A Project or a Stage
-// @Description may have had any number of them, so a list is never more
-// @Description than one page, newest first: the Project's, or a Stage's, or
-// @Description a Stage's verifications of one FreightCollection, the first
-// @Description of which is the latest. When a page is full, the list's
-// @Description metadata.continue names where the next page starts; pass it
-// @Description as continue to read on. None is served with its
-// @Description status.targets; retrieve one by name for those.
+// @Description each as it is stored. A Project or a Stage may have had any
+// @Description number of them, so a list is never more than one page, newest
+// @Description first: the Project's, or a Stage's, or a Stage's
+// @Description verifications of one FreightCollection, the first of which
+// @Description is the latest. A page as long as the limit may have another
+// @Description after it; pass the name of its last VerificationRollout as
+// @Description continue to read on.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Param project path string true "Project name"
 // @Param stage query string false "Only VerificationRollouts of this Stage"
 // @Param freightCollection query string false "Only those of the FreightCollection with this ID; requires stage"
-// @Param continue query string false "Previous page's metadata.continue"
+// @Param continue query string false "Name of the last VerificationRollout of the previous page"
 // @Param limit query int false "The page size, at most 500; 50 if omitted"
 // @Produce json
-// @Success 200 {object} kargoapi.VerificationRolloutList "VerificationRolloutList resource"
+// @Success 200 {array} database.VerificationRolloutRow "A page of VerificationRollouts"
 // @Router /v1beta1/projects/{project}/verification-rollouts [get]
 func (h *Handler) list(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -61,24 +58,17 @@ func (h *Handler) list(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	list := &kargoapi.VerificationRolloutList{
-		Items: make([]kargoapi.VerificationRollout, len(rows)),
+	if rows == nil {
+		// Served as [], not null.
+		rows = []database.VerificationRolloutRow{}
 	}
-	for i, row := range rows {
-		list.Items[i] = *verificationrolloutstore.ToAPI(row, nil)
-	}
-	// A full page may have more after it. The page is continued from its
-	// last VerificationRollout, which the token names; a short page is the
-	// last.
-	if len(rows) > 0 && len(rows) == int(opts.Limit) {
-		list.ListMeta = metav1.ListMeta{Continue: rows[len(rows)-1].Name}
-	}
-	c.JSON(http.StatusOK, list)
+	c.JSON(http.StatusOK, rows)
 }
 
 // listOptions reads a page's options from the request: which
-// VerificationRollouts, and from where. A continue token names the one the
-// previous page ended at, which is read back to find where this one starts;
+// VerificationRollouts, and from where. A continue token is the name of the
+// one the previous page ended at, which is read back to find where this one
+// starts;
 // the parameters are checked first, so that a request that is refused never
 // reads it.
 func (h *Handler) listOptions(c *gin.Context) (verificationrolloutstore.ListOptions, error) {
