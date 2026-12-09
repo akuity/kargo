@@ -3,10 +3,14 @@ package tls
 import (
 	"context"
 	"crypto/x509"
+	"encoding/pem"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -196,6 +200,39 @@ func TestCATransportRefresh(t *testing.T) {
 			testCase.run(t, cancel, srv, caCertPath, rt)
 		})
 	}
+}
+
+func TestCATransportClosesIdleConnectionsWhenCanceled(t *testing.T) {
+	t.Parallel()
+	// Unlike tlstest's server, this one keeps connections alive, so the
+	// transport has an idle connection to close.
+	var closed atomic.Bool
+	srv := httptest.NewUnstartedServer(okHandler())
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed.Store(true)
+		}
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
+	tlstest.ReplaceFile(
+		t,
+		caCertPath,
+		pem.EncodeToMemory(&pem.Block{
+			Type:  "CERTIFICATE",
+			Bytes: srv.Certificate().Raw,
+		}),
+	)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rt, err := NewCATransport(ctx, caCertPath, time.Hour)
+	require.NoError(t, err)
+	require.NoError(t, get(t, rt, srv.URL))
+	require.False(t, closed.Load())
+
+	cancel()
+	require.Eventually(t, closed.Load, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestCATransportConcurrentRefresh(t *testing.T) {

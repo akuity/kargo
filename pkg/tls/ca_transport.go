@@ -20,9 +20,10 @@ import (
 // NewCATransport returns an http.RoundTripper that trusts only the CA cert in
 // the file at caCertPath. It rereads the file every refreshInterval until ctx
 // is canceled, so a reissued CA cert (e.g. one renewed by cert-manager and
-// updated in a mounted Secret) is trusted without a restart. A failed reread
-// leaves the current CA cert in place. If caCertPath is empty, the returned
-// transport trusts the system roots and reads no file.
+// updated in a mounted Secret) is trusted without a restart, and then closes
+// its idle connections. A failed reread leaves the current CA cert in place.
+// If caCertPath is empty, the returned transport trusts the system roots and
+// reads no file.
 func NewCATransport(
 	ctx context.Context,
 	caCertPath string,
@@ -67,7 +68,7 @@ func (c *caTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // refresh rereads the CA cert file every refreshInterval until ctx is
-// canceled.
+// canceled, then closes the transport's idle connections.
 func (c *caTransport) refresh(ctx context.Context) {
 	logger := logging.LoggerFromContext(ctx).WithValues("path", c.caCertPath)
 	ticker := time.NewTicker(c.refreshInterval)
@@ -75,6 +76,10 @@ func (c *caTransport) refresh(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// Nothing will refresh this transport now, and an abandoned one
+			// would otherwise hold its idle connections open until they time
+			// out.
+			c.transport.Load().CloseIdleConnections()
 			return
 		case <-ticker.C:
 			changed, err := c.load()
