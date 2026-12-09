@@ -51,8 +51,8 @@ import (
 // ClientConfig locates the API server.
 type ClientConfig struct {
 	// Address is the URL at which the controller reaches the API server, for
-	// instance https://kargo-api.kargo.svc. Empty means the controller has
-	// no API server, and so no access to Targets.
+	// instance https://kargo-api-internal.kargo.svc. Empty means the controller
+	// has no API server, and so no access to Targets.
 	Address string `envconfig:"API_SERVER_ADDRESS"`
 	// CACertPath is a PEM file holding the CA that signed the API server's
 	// certificate, for one the controller would not otherwise trust.

@@ -123,6 +123,15 @@ const (
 	FreightAvailabilityStrategyOneOf FreightAvailabilityStrategy = "OneOf"
 )
 
+// OrDefault returns the FreightAvailabilityStrategy, or the default strategy
+// (FreightAvailabilityStrategyAll) if it is unspecified.
+func (f FreightAvailabilityStrategy) OrDefault() FreightAvailabilityStrategy {
+	if f == "" {
+		return FreightAvailabilityStrategyAll
+	}
+	return f
+}
+
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name=Shard,type=string,JSONPath=`.spec.shard`
@@ -218,7 +227,13 @@ func (s *Stage) IsFreightAvailable(freight *Freight) bool {
 		if req.Sources.Direct {
 			return true
 		}
-		if req.Sources.AvailabilityStrategy == FreightAvailabilityStrategyAll {
+		if len(req.Sources.Stages) == 0 {
+			// This is the only request for the Freight's origin, and it names
+			// neither the origin nor any upstream Stages as a source. Only an
+			// approval, checked above, could have made the Freight available.
+			return false
+		}
+		if req.Sources.AvailabilityStrategy.OrDefault() == FreightAvailabilityStrategyAll {
 			// Make sure Freight is verified and soaked in all upstream Stages
 			for _, upstream := range req.Sources.Stages {
 				if !freight.IsVerifiedIn(upstream) || !freight.HasSoakedIn(upstream, req.Sources.RequiredSoakTime) {
@@ -421,7 +436,7 @@ type FreightSources struct {
 	RequiredSoakTime *metav1.Duration `json:"requiredSoakTime,omitempty"`
 	// AvailabilityStrategy specifies the semantics for how requested Freight is
 	// made available to the Stage. This field is optional. When left unspecified,
-	// the field is implicitly treated as if its value were "OneOf".
+	// the field is implicitly treated as if its value were "All".
 	//
 	// Accepted Values:
 	//
@@ -429,7 +444,7 @@ type FreightSources struct {
 	//   upstream Stages to be considered available for promotion.
 	// - "OneOf": Freight must be verified and, if applicable, soaked in at least
 	//    one upstream Stage to be considered available for promotion.
-	// - "": Treated the same as "OneOf".
+	// - "": Treated the same as "All".
 	//
 	// +kubebuilder:validation:Optional
 	AvailabilityStrategy FreightAvailabilityStrategy `json:"availabilityStrategy,omitempty"`
