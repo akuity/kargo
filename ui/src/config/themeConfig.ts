@@ -37,36 +37,31 @@ export const token: Partial<AliasToken> = {
   ...sharedToken,
   ...statusTextToken,
   colorText: '#454545',
-  colorBgLayout: '#f7f8fa',
-  // Links in the deep blue a freight tile sets its artifacts in
-  // (freight-artifact.tsx), rather than AntD's bright #1677ff. AntD derives
-  // the hover and active steps from it.
+  colorBgLayout: '#f2f3f6',
+  // The freight tiles' artifact blue, instead of AntD's #1677ff.
   colorLink: '#1d39c4',
-  // The focus ring around fields. AntD tints it from colorPrimaryBg, the
-  // palette's palest step, but the navy is dark enough that its palest step is
-  // a mid grey, and the ring comes out a dark 37% halo. The navy at the 10%
-  // the ring takes from AntD's own blue.
+  // AntD derives a heavy dark halo from the navy, drawn under primary buttons
+  // and around focused radios; keep it faint.
   controlOutline: 'rgba(48, 71, 108, 0.1)'
 };
 
-// The shadow of what floats over a dark page. The dark algorithm tints its
-// shadows white at all but no alpha, and nothing dark shows on a dark page
-// either, so a floating surface blends into what it sits over. A faint inset
-// edge sets it apart on any surface, with a black shadow under it for depth.
-// app.less gives the same to the popups that cast a drop-shadow instead.
+// Dark popups blend into the page, so give them a faint edge and a shadow.
+// app.less mirrors this for popovers and tooltips: keep the two in step.
 const darkFloatingShadow =
   'inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 16px 0 rgba(0, 0, 0, 0.25)';
 
-// The border of a card on the dark page. The secondary border AntD derives from
-// the lifted colorBgBase is #444444, level with the controls' border, which
-// rules a card off too hard there. Only cards take the softer one, and only on
-// the page: on a drawer or modal (#333333) it all but vanishes, so app.less
-// gives cards there the #444444 back.
+// Softer card border on the dark page; app.less restores the regular one on
+// drawers and modals, where this one vanishes.
 const darkCardBorder = '#383838';
+
+const darkBorder = '#444444';
+const darkControlBorder = '#505050';
 
 // Dark overrides. The navy primary is too dark for the accents AntD derives from
 // it on dark surfaces, so lighten it; links are text and need to be brighter
-// still. colorBgBase lifts off pure black (page #141414, containers #282828).
+// still. colorPrimary and colorLink are seeds the dark algorithm regenerates:
+// they render as #476088 and #6b8bb9. colorBgBase lifts off pure black (page
+// #141414, containers #282828).
 const darkToken: Partial<AliasToken> = {
   ...sharedToken,
   colorPrimary: '#506d9c',
@@ -74,14 +69,9 @@ const darkToken: Partial<AliasToken> = {
   colorLink: '#7aa0d6',
   colorLinkHover: '#97b6e2',
   colorLinkActive: '#6690cc',
-  // Lifting colorBgBase lifts the borders derived from it too: colorBorder
-  // comes out #565656, which outlines buttons and inputs far brighter than the
-  // app's own borders. Bring it down to #444444. Disabled controls take it
-  // too, or they would be outlined brighter than enabled ones.
-  colorBorder: '#444444',
-  colorBorderDisabled: '#444444',
-  // Popups -- Dropdown and Select menus, date pickers, submenus -- cast the
-  // secondary shadow; notifications, messages and modals the primary one.
+  // The derived #565656 outlines controls too brightly.
+  colorBorder: darkControlBorder,
+  colorBorderDisabled: darkControlBorder,
   boxShadowSecondary: darkFloatingShadow,
   boxShadow: darkFloatingShadow,
   // The same statuses a step the other way, since the container they sit on is
@@ -100,13 +90,20 @@ const sharedComponents: ThemeConfig['components'] = {
   Menu: { itemHeight: 36, subMenuItemBg: 'transparent', subMenuItemSelectedColor: 'inherit' }
 };
 
+// Fields show focus by their border alone, without AntD's ring.
+const noFocusRing = { activeShadow: 'none' };
+
 const lightComponents: ThemeConfig['components'] = {
   ...sharedComponents,
+  Input: noFocusRing,
+  InputNumber: noFocusRing,
+  DatePicker: noFocusRing,
+  Select: { activeOutlineColor: 'transparent' },
   Menu: {
     ...sharedComponents.Menu,
-    itemActiveBg: '#ebedf1',
-    itemSelectedBg: '#ebedf1',
-    itemHoverBg: '#f8f9fb'
+    itemActiveBg: '#e3e6eb',
+    itemSelectedBg: '#e3e6eb',
+    itemHoverBg: token.colorBgLayout
   },
   Layout: {
     ...sharedComponents.Layout,
@@ -115,15 +112,18 @@ const lightComponents: ThemeConfig['components'] = {
 };
 
 // Neutral-control hover/active accents: white text (blue reads too dark), with a
-// softer translucent-white border (solid #fff looks harsh), a step up from the
-// #444444 resting one.
+// softer translucent-white border (solid #fff looks harsh).
 const darkAccentWhite = '#fff';
-const darkAccentBorder = 'rgba(255, 255, 255, 0.35)';
+const darkAccentBorder = 'rgba(255, 255, 255, 0.3)';
 
-// Fields outline on hover in colorPrimaryHover, a light blue (#687c99) that
-// jumps off the resting border as far as the buttons' used to. They take the
-// buttons' hover border instead, and keep the blue for focus.
-const darkFieldHover = { hoverBorderColor: darkAccentBorder };
+// Fields hover and focus in greys like buttons, not the blue primary; focus is
+// a step brighter than hover.
+const darkFieldFocusBorder = 'rgba(255, 255, 255, 0.45)';
+const darkField = {
+  ...noFocusRing,
+  hoverBorderColor: darkAccentBorder,
+  activeBorderColor: darkFieldFocusBorder
+};
 
 const darkRecessBg = 'rgba(0, 0, 0, 0.2)';
 
@@ -140,42 +140,35 @@ const darkComponents: ThemeConfig['components'] = {
     defaultActiveColor: darkAccentWhite,
     defaultActiveBorderColor: darkAccentBorder
   },
-  Input: darkFieldHover,
-  InputNumber: darkFieldHover,
-  Select: darkFieldHover,
-  DatePicker: darkFieldHover,
-  // Description labels and collapse headers sit on colorFillAlter, which shades
-  // them darker than their surface on light but lifts them lighter on dark.
-  // Shade them on dark too, so the keys recede as they do on light. On a
-  // drawer or modal (#333333) that lands near a container (#282828).
-  //
-  // Bordered descriptions rule themselves with colorSplit, a translucent white
-  // that comes out brighter than a card's border on a drawer and shifts over
-  // the shaded labels; rule them with the solid #444444 the cards there take.
+  Input: darkField,
+  InputNumber: darkField,
+  DatePicker: darkField,
+  // Select (and AutoComplete) takes the ring as a bare color.
+  Select: {
+    hoverBorderColor: darkAccentBorder,
+    activeBorderColor: darkFieldFocusBorder,
+    activeOutlineColor: 'transparent'
+  },
+  // Labels and headers shaded darker than their surface, as on light. The
+  // default translucent colorSplit is too bright on drawers.
   Descriptions: {
     labelBg: darkRecessBg,
-    colorSplit: '#444444'
+    colorSplit: darkBorder
   },
   Collapse: {
     headerBg: darkRecessBg
   },
-  // Table headers likewise, shaded down off the container (#282828) rather
-  // than lifted. Solid, as a sticky header covers the rows scrolling under it:
-  // the recess over the container.
+  // Solid, as sticky headers cover the rows scrolling under them.
   Table: {
     headerBg: '#202020'
   },
-  // Card titles too. A plain card's head is transparent and an inner card's
-  // takes colorFillAlter, the one place Card uses it.
   Card: {
     ...sharedComponents.Card,
     headerBg: darkRecessBg,
     colorFillAlter: darkRecessBg,
     colorBorderSecondary: darkCardBorder
   },
-  // Skeleton bars shimmer from colorFillContent to colorFill, white at 12% and
-  // 18%: on the page (#141414) that is #333333-#3f3f3f, brighter than the
-  // cards the content will arrive in. Keep them down near the page.
+  // The default shimmer is brighter than the cards it stands in for.
   Skeleton: {
     gradientFromColor: 'rgba(255, 255, 255, 0.05)',
     gradientToColor: 'rgba(255, 255, 255, 0.09)'
@@ -210,9 +203,7 @@ const darkComponents: ThemeConfig['components'] = {
   Segmented: {
     trackBg: darkChromeBg
   },
-  // Tooltips sit on colorBgSpotlight, #565656 on dark, a light grey slab next
-  // to the other popups. Put them on the elevated surface those use instead;
-  // app.less gives them the same edge.
+  // The default #565656 stands out from the other popups.
   Tooltip: {
     colorBgSpotlight: '#333333'
   }

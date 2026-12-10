@@ -5,7 +5,7 @@ import classNames from 'classnames';
 // stays legible. White in the light theme, the page background in the dark
 // one. Important, so that it overrides the background of an AntD Card.
 export const floatingSurfaceClassName = classNames(
-  '!bg-[color:color-mix(in_srgb,var(--kargo-color-bg-container)_40%,transparent)]',
+  '!bg-[color:color-mix(in_srgb,var(--kargo-color-bg-container)_50%,transparent)]',
   'dark:!bg-[color:color-mix(in_srgb,var(--kargo-color-bg-layout)_40%,transparent)]',
   'backdrop-blur-md'
 );
@@ -15,7 +15,7 @@ export const floatingSurfaceClassName = classNames(
 // surface takes over the bare graph canvas (bg-layout), so the mix is kept in
 // step with the one above; in the dark theme that is the canvas itself.
 export const solidSurfaceClassName = classNames(
-  'bg-[color:color-mix(in_srgb,var(--kargo-color-bg-container)_40%,var(--kargo-color-bg-layout))]',
+  'bg-[color:color-mix(in_srgb,var(--kargo-color-bg-container)_50%,var(--kargo-color-bg-layout))]',
   'dark:bg-[color:var(--kargo-color-bg-layout)]'
 );
 

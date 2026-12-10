@@ -43,6 +43,7 @@ export const FreightTimelineFilterButton = (props: Props) => {
     <Popover
       trigger='click'
       placement='bottomRight'
+      arrow={{ pointAtCenter: true }}
       title={label}
       content={
         <FreightTimelineFilters

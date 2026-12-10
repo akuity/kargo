@@ -63,13 +63,15 @@ body, html {
 }
 
 body {
-    background-color: var(--kargo-color-bg-layout, #f7f8fa);
+    background-color: var(--kargo-color-bg-layout, #f2f3f6);
     color: var(--kargo-color-text, #454545);
 }
 
 // Top-bar bg (AntD Layout header + bars matching it); mirror Layout.headerBg.
+// The well in Stage nodes and project tiles; lighter than the page on light.
 :root {
     --kargo-topbar-bg: #fff;
+    --kargo-well-bg: #f7f8fa;
 }
 
 // Dark vars: AntD-token mirrors go on :root at runtime via CssVarBridge, so we
@@ -77,6 +79,7 @@ body {
 :root[data-theme='dark'] {
     --kargo-color-bg-layout: #141414; // body FOUC; bridge overwrites on mount
     --kargo-color-text: rgba(255, 255, 255, 0.85);
+    --kargo-well-bg: var(--kargo-color-bg-layout);
     // Custom chrome (no AntD token); light fallbacks live at the use sites.
     --kargo-tile-hover-border: rgba(255, 255, 255, 0.28);
     --kargo-topbar-bg: #1f1f1f;
@@ -100,7 +103,7 @@ body {
 .react-flow.kargo-pipeline-graph,
 .kargo-pipeline-canvas {
     --kargo-graph-dot-color: var(--kargo-color-border, #d9d9d9);
-    background-color: var(--kargo-color-bg-layout, #f7f8fa);
+    background-color: var(--kargo-color-bg-layout, #f2f3f6);
     background-image: radial-gradient(
         circle,
         var(--kargo-graph-dot-color) 0.6px,
@@ -140,20 +143,20 @@ body {
     color: #fff;
 }
 
-// Popovers and tooltips blend into what they open over, like the other popups,
-// but take no boxShadowSecondary: they cast a drop-shadow filter instead. Give
-// their surface the edge and shadow that token gives the rest (themeConfig.ts).
-:root[data-theme='dark'] .ant-popover-container,
-:root[data-theme='dark'] .ant-tooltip-container {
-    box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-        0 6px 16px 0 rgba(0, 0, 0, 0.25);
+// darkFloatingShadow (themeConfig.ts) for popovers and tooltips, which ignore
+// boxShadowSecondary: keep the two in step. A filter on the root, so the arrow
+// gets the edge too; drop-shadow has no spread, hence four 1px offsets.
+:root[data-theme='dark'] :is(.ant-popover, .ant-tooltip) {
+    @edge: #474747;
+    filter:
+        drop-shadow(1px 0 0 @edge)
+        drop-shadow(-1px 0 0 @edge)
+        drop-shadow(0 1px 0 @edge)
+        drop-shadow(0 -1px 0 @edge)
+        drop-shadow(0 6px 16px rgba(0, 0, 0, 0.25));
 }
 
-// Cards take a softer border on dark (darkCardBorder in themeConfig.ts), which
-// holds on the page but all but vanishes on a drawer or modal (#333333). There
-// they keep the secondary border, as the descriptions and collapses beside them
-// do.
+// darkCardBorder (themeConfig.ts) vanishes on drawers and modals.
 :root[data-theme='dark'] :is(.ant-drawer, .ant-modal) .ant-card-bordered {
     border-color: var(--kargo-color-border-secondary);
 }

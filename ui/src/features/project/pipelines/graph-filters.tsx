@@ -68,10 +68,8 @@ export const GraphFilters = (props: GraphFiltersProps) => {
 
         <Segmented
           // The stock track is about the color of this translucent toolbar
-          // in both themes; darken it so the switch reads as one control. On
-          // the dark toolbar it goes near black, so the selected item stands
-          // well off it, with a faint edge to hold its shape -- inset, as a
-          // real border would make it taller than the Select and Input.
+          // in both themes; darken it so the switch reads as one control. The
+          // dark edge is inset so it adds no height.
           className={classNames(
             '!bg-black/[0.08] dark:!bg-black/70',
             'dark:ring-1 dark:ring-inset dark:ring-white/10'

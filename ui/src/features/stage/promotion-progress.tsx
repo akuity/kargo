@@ -39,8 +39,7 @@ export const PromotionProgress = ({
   return (
     <Card
       size='small'
-      // On light, the same faint fill as the steps below it; dark keeps the
-      // card's own surface. Important, over antd's card background.
+      // On light, the steps' fill; ! beats antd's card background.
       className={classNames(
         'mb-5',
         '!bg-[color:var(--kargo-color-fill-alter)]',

@@ -147,10 +147,7 @@ export const PromotionSteps = (props: PromotionStepsProps) => {
         <Collapse
           expandIconPlacement='end'
           bordered={false}
-          // A borderless collapse fills itself with the header color, which
-          // the task group around this one has already laid down; filling it
-          // again would shade the task's steps a step darker than the rest.
-          // Important, over antd's background.
+          // The parent collapse already shades this; don't shade it twice.
           className='[&_.ant-collapse-title]:min-w-0 !bg-transparent'
           items={stepItems}
           activeKey={activeKeys}
@@ -176,8 +173,7 @@ export const PromotionSteps = (props: PromotionStepsProps) => {
         bordered={false}
         // antd sizes the header text `flex: auto` with no min-width, so a long
         // step description can't truncate unless the wrapper may shrink.
-        // Borderless drops the outline as well as the boxed rows; outline it
-        // as the cards around it are. Important, over antd's `border: 0`.
+        // Borderless drops the outline too; restore it (! beats antd's border: 0).
         className={classNames(
           '[&_.ant-collapse-title]:min-w-0',
           '!border !border-solid !border-[color:var(--kargo-color-border-secondary)]'
