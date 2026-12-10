@@ -70,7 +70,7 @@ func TestRegularStageReconciler_Reconcile_statusPatchesPerPass(t *testing.T) {
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(stage, freight, promo).
-		WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}, &kargoapi.Promotion{}).
+		WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Promotion{}).
 		WithIndex(&kargoapi.Promotion{}, indexer.PromotionsByStageField, indexer.PromotionsByStage).
 		WithIndex(
 			&kargoapi.Promotion{},

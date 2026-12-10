@@ -229,8 +229,8 @@ func (s *server) queryFreight(c *gin.Context) {
 		// than a single watchable namespace list, so ResourceVersion is left
 		// empty and clients fall back to an unseeded watch for this view.
 
-		// TODO: we could fix that going to DB
 	} else {
+		// TODO: add filter field to filter by warehouses in the query
 		freight, resourceVersion, err = s.listFreightForWatchSeed(ctx, project)
 		if err != nil {
 			_ = c.Error(fmt.Errorf("list freight: %w", err))
@@ -286,11 +286,7 @@ func (s *server) watchFreight(c *gin.Context, project string, origins []string, 
 // filterFreightByOrigins returns Freight whose origin Warehouse is one of the
 // provided origins.
 //
-// Origin filtering is done in-process rather than via the FreightByWarehouse
-// field index because the watch-seed list goes through listForWatchSeed's
-// uncached reader, which cannot serve controller-runtime field indexes. This
-// over-fetches the whole namespace, but it matches the (also unfiltered)
-// follow-up watch and keeps the returned ResourceVersion watchable.
+// Temporary measure before we add filters to the query itself
 func filterFreightByOrigins(freight []kargoapi.Freight, origins []string) []kargoapi.Freight {
 	filtered := make([]kargoapi.Freight, 0, len(freight))
 	for _, f := range freight {
