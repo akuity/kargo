@@ -189,10 +189,10 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = clusterpromotiontask.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup ClusterPromotionTask webhook: %w", err)
 	}
+	freightFreightStore := freightstore.NewFreightStore(mgr.GetClient(), nil, db, nil)
 	if err = freight.SetupWebhookWithManager(
-		webhookCfg,
 		mgr,
-		event.NewDefaultingSender(eventSender, "freight-webhook"),
+		freightFreightStore,
 	); err != nil {
 		return fmt.Errorf("setup Freight webhook: %w", err)
 	}
@@ -203,12 +203,12 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 		return fmt.Errorf("setup ProjectConfig webhook: %w", err)
 	}
 	promoEventSender := event.NewDefaultingSender(eventSender, "promotion-webhook")
-	freightStore := freightstore.NewFreightStore(mgr.GetClient(), promoEventSender, db, nil)
+	promoFreightStore := freightstore.NewFreightStore(mgr.GetClient(), promoEventSender, db, nil)
 	if err = promotion.SetupWebhookWithManager(
 		webhookCfg,
 		mgr,
 		promoEventSender,
-		freightStore,
+		promoFreightStore,
 	); err != nil {
 		return fmt.Errorf("setup Promotion webhook: %w", err)
 	}

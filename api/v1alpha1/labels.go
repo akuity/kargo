@@ -1,9 +1,6 @@
 package v1alpha1
 
 const (
-	// DEPRECATED: thie label is deprecated and no longer appears in the freight labels
-	LabelKeyAlias = "kargo.akuity.io/alias"
-
 	// LabelKeyCredentialType is used to identify the type of credential
 	// a Secret contains. For example, a Git credential may be used to access a
 	// private repository, while a Helm credential may be used to access a
