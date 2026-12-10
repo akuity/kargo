@@ -2,15 +2,12 @@ package authn
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 
@@ -25,6 +22,7 @@ import (
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/server/config"
+	"github.com/akuity/kargo/pkg/server/dex"
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
@@ -135,7 +133,10 @@ func (a *oidcAuthenticator) verifier(ctx context.Context) (verifyFunc, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.verify == nil {
-		a.verify = newMultiClientVerifier(ctx, a.cfg)
+		// ctx belongs to the request being authenticated, but the verifier
+		// outlives it, and so must the key set's refreshing of the Dex CA
+		// cert. Keep ctx's values but not its cancellation.
+		a.verify = newMultiClientVerifier(context.WithoutCancel(ctx), a.cfg)
 	}
 	if a.verify == nil {
 		return nil, errors.New(
@@ -266,6 +267,24 @@ func newMultiClientVerifier(ctx context.Context, cfg config.ServerConfig) verify
 // This purposefully does not use oidc.NewProvider() and provider.Verifier()
 // because they are not flexible enough to handle the Dex proxy case.
 func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error) {
+	// A Dex transport rereads the Dex CA cert until its ctx is canceled. A key
+	// set keeps using it for as long as ctx lasts, but if this attempt fails,
+	// nothing will, and the caller may retry on every authentication attempt.
+	// Stop each failed attempt's transport so retries cannot pile them up.
+	attemptCtx, cancel := context.WithCancel(ctx)
+	keySet, err := newKeySet(attemptCtx, cfg)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	// The key set uses the transport until ctx is canceled, which cancels
+	// attemptCtx too.
+	context.AfterFunc(ctx, cancel)
+	return keySet, nil
+}
+
+// newKeySet does the work of getKeySet.
+func newKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error) {
 	httpClient := cleanhttp.DefaultClient()
 
 	var discoURL string
@@ -311,23 +330,15 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 			)
 		}
 		if cfg.DexProxyConfig.CACertPath != "" {
-			var caCertBytes []byte
-			// #nosec G703 -- Contextually, this was an operator-specified path;
-			// typically having been specified by the chart, and without even a
-			// an option for specifying an alternate path.
-			if caCertBytes, err = os.ReadFile(cfg.DexProxyConfig.CACertPath); err != nil {
-				return nil, fmt.Errorf("error reading CA cert file %q: %w", cfg.DexProxyConfig.CACertPath, err)
+			// The key set refetches keys for as long as the process runs, so
+			// it needs a transport that picks up a reissued Dex CA cert. The
+			// transport rereads the CA cert until ctx is canceled.
+			if httpClient.Transport, err = dex.NewTransport(
+				ctx,
+				*cfg.DexProxyConfig,
+			); err != nil {
+				return nil, fmt.Errorf("error creating Dex transport: %w", err)
 			}
-			caCertPool := x509.NewCertPool()
-			if ok := caCertPool.AppendCertsFromPEM(caCertBytes); !ok {
-				return nil, errors.New("invalid CA cert data")
-			}
-			transport := cleanhttp.DefaultTransport()
-			transport.TLSClientConfig = &tls.Config{
-				MinVersion: tls.VersionTLS12,
-				RootCAs:    caCertPool,
-			}
-			httpClient.Transport = transport
 		}
 	}
 

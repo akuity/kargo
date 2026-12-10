@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,7 @@ import (
 	"github.com/akuity/kargo/pkg/server/dex"
 	libOIDC "github.com/akuity/kargo/pkg/server/oidc"
 	"github.com/akuity/kargo/pkg/server/user"
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
 // This is self-signed and completely useless CA cert just for testing purposes.
@@ -146,8 +149,9 @@ func TestGetKeySet(t *testing.T) {
 				)
 				cfg := config.ServerConfig{
 					DexProxyConfig: &dex.ProxyConfig{
-						ServerAddr: srv.URL,
-						CACertPath: filepath.Join(t.TempDir(), "ca.crt"),
+						ServerAddr:           srv.URL,
+						CACertPath:           filepath.Join(t.TempDir(), "ca.crt"),
+						CACertReloadInterval: time.Hour,
 					},
 					OIDCConfig: &libOIDC.Config{
 						IssuerURL: issuerURL,
@@ -168,6 +172,120 @@ func TestGetKeySet(t *testing.T) {
 			require.NotNil(t, keyset)
 		})
 	}
+}
+
+func TestGetKeySetCACertReload(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, mux)
+	issuerURL := dexSrv.URL + "/dex"
+	mux.HandleFunc(
+		"/dex/.well-known/openid-configuration",
+		func(w http.ResponseWriter, _ *http.Request) {
+			_, err := w.Write([]byte(`{
+				"issuer": "` + issuerURL + `",
+				"jwks_uri": "` + issuerURL + `/keys"
+			}`))
+			require.NoError(t, err)
+		},
+	)
+	// No keys, so every verification refetches them.
+	mux.HandleFunc("/dex/keys", func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(`{"keys":[]}`))
+		require.NoError(t, err)
+	})
+	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
+
+	const reloadInterval = 10 * time.Millisecond
+	keyset, err := getKeySet(
+		t.Context(),
+		config.ServerConfig{
+			DexProxyConfig: &dex.ProxyConfig{
+				ServerAddr:           dexSrv.URL,
+				CACertPath:           caCertPath,
+				CACertReloadInterval: reloadInterval,
+			},
+			OIDCConfig: &libOIDC.Config{IssuerURL: issuerURL},
+		},
+	)
+	require.NoError(t, err)
+
+	// A well-formed JWS whose signature no key will verify. Verifying it
+	// makes the key set fetch keys from Dex.
+	const jws = "eyJhbGciOiJSUzI1NiJ9.e30.c2ln" // {"alg":"RS256"}.{}.sig
+
+	// cert-manager reissues Dex's cert and the kubelet updates the mounted
+	// CA cert file.
+	tlstest.ReplaceFile(t, caCertPath, dexSrv.Rotate(t))
+	// Once keys are fetched over a trusted connection, only the signature
+	// fails.
+	require.Eventually(
+		t,
+		func() bool {
+			_, err = keyset.VerifySignature(t.Context(), jws)
+			return err != nil && err.Error() == "failed to verify id token signature"
+		},
+		5*time.Second,
+		reloadInterval,
+	)
+}
+
+func TestGetKeySet_UnreadableDexCACert(t *testing.T) {
+	t.Parallel()
+	keyset, err := getKeySet(
+		t.Context(),
+		config.ServerConfig{
+			DexProxyConfig: &dex.ProxyConfig{
+				ServerAddr:           "https://kargo-dex-server.kargo.svc",
+				CACertPath:           filepath.Join(t.TempDir(), "missing.crt"),
+				CACertReloadInterval: time.Hour,
+			},
+			OIDCConfig: &libOIDC.Config{
+				IssuerURL: "https://kargo.example.com/dex",
+			},
+		},
+	)
+	require.Nil(t, keyset)
+	require.ErrorContains(t, err, "error creating Dex transport")
+	require.ErrorContains(t, err, "missing.crt")
+}
+
+// TestGetKeySet_FailedAttemptsStopDexTransport is not parallel, so other
+// tests' goroutines cannot skew its goroutine counts.
+func TestGetKeySet_FailedAttemptsStopDexTransport(t *testing.T) {
+	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+	))
+	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
+	cfg := config.ServerConfig{
+		DexProxyConfig: &dex.ProxyConfig{
+			ServerAddr:           dexSrv.URL,
+			CACertPath:           caCertPath,
+			CACertReloadInterval: time.Hour,
+		},
+		OIDCConfig: &libOIDC.Config{IssuerURL: dexSrv.URL + "/dex"},
+	}
+
+	const attempts = 20
+	before := runtime.NumGoroutine()
+	for range attempts {
+		// Discovery fails, as it would while Dex is starting up, and each
+		// authentication attempt would retry.
+		_, err := getKeySet(t.Context(), cfg)
+		require.ErrorContains(t, err, "unexpected status 503")
+	}
+	// Each attempt started a transport that rereads the CA cert. Had the
+	// failed ones kept running, there would be one more goroutine per attempt.
+	require.Eventually(
+		t,
+		func() bool { return runtime.NumGoroutine() < before+attempts/2 },
+		5*time.Second,
+		10*time.Millisecond,
+	)
 }
 
 func TestGetKeySet_UnusableDiscoveryResponse(t *testing.T) {

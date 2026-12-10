@@ -21,15 +21,12 @@ package apiserver
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +42,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	kargotls "github.com/akuity/kargo/pkg/tls"
 	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
 )
 
@@ -57,6 +55,10 @@ type ClientConfig struct {
 	// CACertPath is a PEM file holding the CA that signed the API server's
 	// certificate, for one the controller would not otherwise trust.
 	CACertPath string `envconfig:"API_SERVER_CA_CERT_PATH"`
+	// CACertReloadInterval is how often the file at CACertPath is reread for
+	// a new CA cert, for as long as the ctx the client was created with
+	// lasts. It must be positive.
+	CACertReloadInterval time.Duration `envconfig:"API_SERVER_CA_CERT_RELOAD_INTERVAL" default:"30s"`
 	// Timeout bounds each request to the API server, from connecting to
 	// reading the whole response, so that an API server that accepts a
 	// connection and then hangs cannot hold a reconcile open indefinitely.
@@ -139,19 +141,16 @@ func NewAPIClient(
 			cfg.TokenLifetime, minTokenLifetime,
 		)
 	}
-	base := cleanhttp.DefaultPooledTransport()
+	var base http.RoundTripper = cleanhttp.DefaultPooledTransport()
 	if cfg.CACertPath != "" {
-		pem, readErr := os.ReadFile(cfg.CACertPath)
-		if readErr != nil {
-			return nil, fmt.Errorf("error reading API server CA certificate: %w", readErr)
+		base, err = kargotls.NewCATransport(
+			ctx,
+			cfg.CACertPath,
+			cfg.CACertReloadInterval,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("error reading API server CA certificate: %w", err)
 		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf(
-				"no certificates found in API server CA certificate file %q", cfg.CACertPath,
-			)
-		}
-		base.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
 	kube, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {

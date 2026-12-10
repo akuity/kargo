@@ -1,13 +1,19 @@
 package dex
 
 import (
-	"crypto/x509"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/akuity/kargo/pkg/tls/tlstest"
 )
 
 // This is self-signed and completely useless CA cert just for testing purposes.
@@ -95,39 +101,51 @@ func TestNewProxy(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			proxy, err := NewProxy(testCase.setup())
+			cfg := testCase.setup()
+			cfg.CACertReloadInterval = time.Hour
+			proxy, err := NewProxy(t.Context(), cfg)
 			testCase.assertions(t, proxy, err)
 		})
 	}
 }
 
-func TestBuildCACertPool(t *testing.T) {
-	testCases := []struct {
-		name        string
-		caCertBytes []byte
-		assertions  func(*testing.T, *x509.CertPool, error)
-	}{
-		{
-			name:        "invalid cert bytes provided",
-			caCertBytes: []byte("junk"),
-			assertions: func(t *testing.T, _ *x509.CertPool, err error) {
-				require.Error(t, err)
-				require.Equal(t, "invalid CA cert data", err.Error())
-			},
+func TestNewProxyCACertReload(t *testing.T) {
+	t.Parallel()
+	dexSrv, certPEM := tlstest.NewRotatingTLSServer(t, okHandler())
+	caCertPath := filepath.Join(t.TempDir(), "ca.crt")
+	tlstest.ReplaceFile(t, caCertPath, certPEM)
+	const reloadInterval = 10 * time.Millisecond
+	proxy, err := NewProxy(
+		t.Context(),
+		ProxyConfig{
+			ServerAddr:           dexSrv.URL,
+			CACertPath:           caCertPath,
+			CACertReloadInterval: reloadInterval,
 		},
-		{
-			name:        "valid cert bytes provided",
-			caCertBytes: dummyCACertBytes,
-			assertions: func(t *testing.T, caCertPool *x509.CertPool, err error) {
-				require.NoError(t, err)
-				require.NotNil(t, caCertPool)
-			},
-		},
+	)
+	require.NoError(t, err)
+	proxy.ErrorLog = log.New(io.Discard, "", 0)
+
+	serve := func() int {
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(
+			rec,
+			httptest.NewRequest(http.MethodGet, "/dex/.well-known/openid-configuration", nil),
+		)
+		return rec.Code
 	}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			caCertPool, err := buildCACertPool(testCase.caCertBytes)
-			testCase.assertions(t, caCertPool, err)
-		})
-	}
+
+	require.Equal(t, http.StatusOK, serve())
+	// cert-manager reissues Dex's cert; the kubelet has not yet updated the
+	// mounted CA cert file.
+	newCertPEM := dexSrv.Rotate(t)
+	require.Equal(t, http.StatusBadGateway, serve())
+	// The kubelet updates the mounted CA cert file.
+	tlstest.ReplaceFile(t, caCertPath, newCertPEM)
+	require.Eventually(
+		t,
+		func() bool { return serve() == http.StatusOK },
+		5*time.Second,
+		reloadInterval,
+	)
 }
