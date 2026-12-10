@@ -40,7 +40,7 @@ var allowedFlags = map[string]map[string]struct{}{
 	"pull": toSet(
 		"--untar", "--untardir", "--repo", "--version", "--devel",
 	),
-	"version": toSet("-c", "--short"),
+	"version": toSet("--short"),
 }
 
 func toSet(items ...string) map[string]struct{} {

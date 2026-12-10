@@ -30,8 +30,6 @@ ARCH	:= $(shell uname -m)
 GOLANGCI_LINT_VERSION	?= v2.14.0
 # Helm is distributed as a prebuilt binary, but we keep its version in sync with
 # the helm binary the Kargo image ships, which Kustomize runs to inflate charts.
-# That binary stays on Helm 3 until Kustomize is upgraded, even though the Go
-# library in go.mod is already on Helm 4.
 HELM_VERSION            ?= $(shell grep -m 1 -E '^ARG HELM_VERSION=' $(DOCKERFILE) | cut -d= -f2)
 QUILL_VERSION			?= v0.5.1
 TILT_VERSION			?= v0.36.3
@@ -189,7 +187,7 @@ define install-helm
 	TMP_DIR=$$(mktemp -d) ;\
 	cd $$TMP_DIR ;\
 	echo "Installing helm $(2) to $(1)" ;\
-	curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 ;\
+	curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 ;\
 	chmod 0700 get_helm.sh ;\
 	PATH="$$TMP_DIR:$$PATH" HELM_INSTALL_DIR=$$TMP_DIR USE_SUDO="false" DESIRED_VERSION="$(2)" ./get_helm.sh ;\
 	mkdir -p $(dir $(1)) ;\

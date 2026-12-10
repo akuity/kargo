@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -256,20 +257,7 @@ metadata:
 		{
 			name: "successful build with HelmChartInflationGenerator",
 			setupFiles: func(t *testing.T, dir string) {
-				// Create a temporary HTTP server to serve the Helm chart.
-				httpRepositoryRoot := t.TempDir()
-				require.NoError(t, fs.CopyFile(
-					"../../../helm/testdata/charts/demo-0.1.0.tgz",
-					filepath.Join(httpRepositoryRoot, "demo-0.1.0.tgz"),
-				))
-				httpRepository := httptest.NewServer(http.FileServer(http.Dir(httpRepositoryRoot)))
-
-				repoIndex, err := repo.IndexDirectory(httpRepositoryRoot, httpRepository.URL)
-				require.NoError(t, err)
-				require.NoError(t, repoIndex.WriteFile(filepath.Join(httpRepositoryRoot, "index.yaml"), 0o600))
-				t.Cleanup(httpRepository.Close)
-
-				// Mock the further files.
+				repoURL := serveDemoChart(t)
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte(`
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -277,18 +265,7 @@ generators:
 - chart.yaml
 namespace: demo
 `), 0o600))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "chart.yaml"), []byte(fmt.Sprintf(`---
-apiVersion: builtin
-kind: HelmChartInflationGenerator
-metadata:
-  name: demo
-name: demo
-releaseName: demo
-repo: %s
-valuesFile: values.yaml
-`, httpRepository.URL)), 0o600))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(`---
-replicaCount: 3`), 0o600))
+				writeDemoChartGenerator(t, dir, repoURL)
 			},
 			config: stepconfig.KustomizeBuildConfig{
 				Path:    ".",
@@ -303,11 +280,51 @@ replicaCount: 3`), 0o600))
 				require.NoError(t, err)
 
 				// Should be inflated with (part of) the config set.
-				assert.Contains(t, string(b), "namespace: demo")
 				assert.Contains(t, string(b), "helm.sh/chart: demo-0.1.0")
+
+				// Since Kustomize 5.8, the Kustomization's namespace is no longer
+				// set on chart resources whose templates do not set one.
+				// See https://github.com/kubernetes-sigs/kustomize/issues/6058.
+				assert.NotContains(t, string(b), "namespace:")
 
 				// The value from the values file should be in the output.
 				assert.Contains(t, string(b), "replicas: 3")
+			},
+		},
+		{
+			name: "HelmChartInflationGenerator with namespace set by a patch",
+			setupFiles: func(t *testing.T, dir string) {
+				repoURL := serveDemoChart(t)
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte(`
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generators:
+- chart.yaml
+patches:
+- target:
+    labelSelector: app.kubernetes.io/instance=demo
+  patch: |-
+    - op: add
+      path: /metadata/namespace
+      value: demo
+`), 0o600))
+				writeDemoChartGenerator(t, dir, repoURL)
+			},
+			config: stepconfig.KustomizeBuildConfig{
+				Path:    ".",
+				OutPath: "output.yaml",
+			},
+			assertions: func(t *testing.T, dir string, result promotion.StepResult, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, promotion.StepResult{Status: kargoapi.PromotionStepStatusSucceeded}, result)
+
+				b, err := os.ReadFile(filepath.Join(dir, "output.yaml"))
+				require.NoError(t, err)
+
+				// Since Kustomize 5.8, NamespaceTransformer skips chart resources,
+				// but a patch still applies to them. This restores the namespace
+				// Kustomize set on them before 5.8.
+				assert.Equal(t, 4, strings.Count(string(b), "namespace: demo"))
 			},
 		},
 		{
@@ -745,4 +762,39 @@ func Test_kustomizeBuilder_run_helmInflationReview(t *testing.T) {
 		require.NoError(t, stepCtx.Root.WriteFile("generators.yaml", []byte(config), 0o600))
 		require.ErrorContains(t, build(t, stepCtx), "must be relative")
 	})
+}
+
+// serveDemoChart serves the demo chart from a Helm HTTP repository and returns
+// the repository's URL.
+func serveDemoChart(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	require.NoError(t, fs.CopyFile(
+		"../../../helm/testdata/charts/demo-0.1.0.tgz",
+		filepath.Join(root, "demo-0.1.0.tgz"),
+	))
+	srv := httptest.NewServer(http.FileServer(http.Dir(root)))
+	t.Cleanup(srv.Close)
+	index, err := repo.IndexDirectory(root, srv.URL)
+	require.NoError(t, err)
+	require.NoError(t, index.WriteFile(filepath.Join(root, "index.yaml"), 0o600))
+	return srv.URL
+}
+
+// writeDemoChartGenerator writes a HelmChartInflationGenerator for the demo
+// chart, as chart.yaml, and its values file to dir.
+func writeDemoChartGenerator(t *testing.T, dir, repoURL string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "chart.yaml"), []byte(fmt.Sprintf(`---
+apiVersion: builtin
+kind: HelmChartInflationGenerator
+metadata:
+  name: demo
+name: demo
+releaseName: demo
+repo: %s
+valuesFile: values.yaml
+`, repoURL)), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(`---
+replicaCount: 3`), 0o600))
 }

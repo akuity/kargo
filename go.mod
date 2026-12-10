@@ -5,10 +5,6 @@ go 1.27.0
 replace (
 	github.com/akuity/kargo/pkg/x/client => ./pkg/x/client
 	github.com/akuity/kargo/pkg/x/promotion/stepconfig => ./pkg/x/promotion/stepconfig
-
-	// NB(hidde): required because of https://github.com/kubernetes-sigs/kustomize/issues/6014
-	sigs.k8s.io/kustomize/api => sigs.k8s.io/kustomize/api v0.20.1
-	sigs.k8s.io/kustomize/kyaml => sigs.k8s.io/kustomize/kyaml v0.20.1
 )
 
 // The ctlptl tool transitively pulls in github.com/spf13/viper v1.4.0 (via

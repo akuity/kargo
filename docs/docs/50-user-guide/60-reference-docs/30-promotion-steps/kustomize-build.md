@@ -129,3 +129,30 @@ steps:
     outputFormat: kustomize
 # Commit, push, etc...
 ```
+
+### Setting the Namespace of Helm Chart Resources
+
+Kustomize's `namespace` field is not applied to resources rendered from Helm
+charts (`helmCharts` or a `HelmChartInflationGenerator`). A chart resource has a
+namespace only if the chart's templates set `metadata.namespace`, usually to
+`{{ .Release.Namespace }}`, which is the `namespace` of the `helmCharts` entry.
+
+For a chart whose templates do not set a namespace, add the namespace with a
+patch. Kustomize applies patches to chart resources even though it does not
+apply its `namespace` field to them. Target only the chart's namespaced
+resources, for example by the release's instance label:
+
+```yaml
+namespace: demo
+helmCharts:
+- name: demo
+  releaseName: demo
+  repo: https://charts.example.com
+patches:
+- target:
+    labelSelector: app.kubernetes.io/instance=demo
+  patch: |-
+    - op: add
+      path: /metadata/namespace
+      value: demo
+```

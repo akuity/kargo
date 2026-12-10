@@ -63,6 +63,8 @@ absolute minimum.__
 | SSH URLs and SSH private keys removed | v2.0.0 | Creating or updating a `Warehouse` that subscribes to an `ssh://` or SCP-style (`git@host:path`) URL is rejected, including refreshing it or changing its labels or annotations. It can still be deleted. Artifact discovery for a `Warehouse` already stored with such a URL fails. Promotion steps that are given such a URL fail. `Secret`s that contain only an `sshPrivateKey` yield no credentials. `argocd-update` no longer treats differently spelled SSH URLs (e.g. with and without `.git`) as the same repository. On clusters older than Kubernetes v1.30, which lack CRD validation ratcheting, status updates for a `Warehouse` whose last discovered artifacts came from an SSH URL may be rejected. | Switch `repoURL`s in `Warehouse`s, promotion steps, and credential `Secret`s to HTTP(S) URLs, and replace `sshPrivateKey` with `username` and `password` (e.g. a personal access token) or GitHub App credentials, before upgrading. |
 | `allowTags` and `ignoreTags` subscription fields removed | v2.0.0 | Creating a `Warehouse` that uses these fields, or changing the spec of one that does, is rejected. Artifact discovery for a `Warehouse` already stored with them runs without that tag filtering. | [Find affected `Warehouse`s](#finding-warehouses-that-use-allowtags-or-ignoretags) and migrate them to `allowTagsRegexes` and `ignoreTagsRegexes` before upgrading. |
 | Default freight availability strategy changed to `All` | v2.0.0 | A freight request that lists more than one upstream `Stage` and leaves `sources.availabilityStrategy` unset now makes `Freight` available only after it has been verified (and, if applicable, soaked) in _all_ of those `Stage`s, rather than in _any one_ of them. Freight requests with a single upstream `Stage` are unaffected. Promoting `Freight` downstream from a `Stage` is rejected if the `Freight` is not yet available to every `Stage` immediately downstream of it. `Promotion`s created before the upgrade that have not yet run may fail if their `Freight` is not yet available under the new default. | [Find affected `Stage`s](#finding-stages-that-rely-on-the-oneof-default) and set `availabilityStrategy: OneOf` on any freight request that should keep the previous behavior, before upgrading. |
+| `kustomize-build` no longer sets the `Kustomization`'s namespace on Helm chart resources | v2.0.0 | Kargo now uses Kustomize v5.8. When a `kustomization.yaml` inflates a Helm chart (`helmCharts` or a `HelmChartInflationGenerator`), its `namespace` field, including one set in an overlay, is no longer applied to resources rendered from the chart. Chart resources whose templates do not set `metadata.namespace` are rendered without a namespace. Promotions still succeed, so a GitOps agent will apply those resources to its own default namespace. | [Find affected `kustomization.yaml` files](#finding-kustomizations-that-rely-on-namespace-for-helm-charts) and set the namespace on chart resources another way, before upgrading. |
+| `helm-template` uses Helm 4 | v2.0.0 | When `kubeVersion` is unset, charts now see the Kubernetes version that matches Kargo's Kubernetes client (v1.37.0 for this release) as `.Capabilities.KubeVersion`, rather than v1.20.0. Charts that render differently by Kubernetes version may produce different manifests, and charts whose `kubeVersion` constraint excludes v1.20.0 now render instead of failing. With `outLayout: helm`, each rendered file now ends with an extra blank line. | Set `kubeVersion` to your cluster's Kubernetes version to keep rendering independent of Kargo's version. |
 | Global Credential Store Changes | [v1.0.0](./99-v1.0.0.md#breaking-changes) | Affects installations using `controller.globalCredentials.namespaces` | Manually create a `RoleBinding`s to permit controller access to "global" credential namespaces _or_ set `controller.serviceAccount.clusterWideSecretReadingEnabled` to `true` at install time (not recommended). [more info](./99-v1.0.0.md#breaking-changes) |
 
 ### Finding `Stage`s that rely on the `OneOf` default
@@ -83,3 +85,18 @@ For each one, decide whether `Freight` should become available after being
 verified in _any_ of its upstream `Stage`s. If so, set
 `availabilityStrategy: OneOf` on that freight request, in Git if the `Stage` is
 managed that way. Otherwise, no change is needed.
+
+### Finding kustomizations that rely on `namespace` for Helm charts
+
+Before upgrading to v2.0.0, search the Git repositories that `kustomize-build`
+steps read for `kustomization.yaml` files that inflate a Helm chart:
+
+```shell
+grep -rlE --include=kustomization.yaml 'helmCharts:|HelmChartInflationGenerator' .
+```
+
+For each one that also sets `namespace`, or is used by an overlay that does,
+check whether the chart's templates set `metadata.namespace`. If they do, set
+`namespace` on the `helmCharts` entry, which Helm passes to the chart as
+`.Release.Namespace`. If they do not, add the namespace with a patch, as shown
+in [Setting the Namespace of Helm Chart Resources](https://docs.kargo.io/user-guide/reference-docs/promotion-steps/kustomize-build#setting-the-namespace-of-helm-chart-resources).
