@@ -1103,7 +1103,8 @@ func SyncFreight(
 	if verified && verifiedAt.IsZero() {
 		verifiedAt = now
 	}
-	var newlyVerifiedFreight []*kargoapi.Freight
+	var currentFreight []*kargoapi.Freight
+	newlyVerifiedFreight := map[string]struct{}{}
 	for _, fr := range curFreight.References() {
 		f, err := api.GetFreight(
 			ctx,
@@ -1146,11 +1147,12 @@ func SyncFreight(
 		if newlyVerified {
 			observeVerificationLeadTime(f, verifiedAt)
 			emitFreightVerifiedInStage(ctx, eventSender, f, stage.Name)
-			newlyVerifiedFreight = append(newlyVerifiedFreight, f)
+			newlyVerifiedFreight[f.Name] = struct{}{}
 		}
+		currentFreight = append(currentFreight, f)
 	}
 	if len(newlyVerifiedFreight) > 0 {
-		setStageLeadTimes(stage, newlyVerifiedFreight, verifiedAt)
+		setStageLeadTimes(stage, currentFreight, newlyVerifiedFreight, verifiedAt)
 	}
 
 	return nil
@@ -1233,32 +1235,49 @@ func observeVerificationLeadTime(freight *kargoapi.Freight, verifiedAt time.Time
 	)
 }
 
-// setStageLeadTimes sets the Stage's per-Stage lead time gauges from the
-// Freight just verified in it. When several Freight were verified at once,
-// because the Stage requests Freight from more than one origin, each gauge is
-// set to the longest of their times. Each upstream gauge measures from the
-// Freight's verification in one of the Stages this Stage requests that
-// Freight's origin from; none is set for Freight reaching the Stage only
-// directly from its Warehouse or through a manual approval. Upstream series
-// of Freight not verified this time are kept, and those of Stages this Stage
-// no longer requests Freight from are deleted.
+// setStageLeadTimes sets the Stage's per-Stage lead time gauges after Freight
+// was newly verified in it.
+//
+// The verification lead time gauge is set from the newly verified Freight,
+// to the longest of their times when there are several, which happens when
+// the Stage requests Freight from more than one origin.
+//
+// The Stage's upstream series are deleted and then set again from all of its
+// current Freight, so an upstream Stage it no longer requests Freight from
+// leaves no series behind while those of a current Freight that was verified
+// earlier, from another origin, are kept. Each measures from the Freight's
+// verification in one of the Stages this Stage requests that Freight's origin
+// from until its verification in this Stage. For an upstream Stage reached by
+// several Freight, newly verified Freight take precedence, then the longest
+// time. None is set for Freight reaching the Stage only directly from its
+// Warehouse or through a manual approval.
 func setStageLeadTimes(
 	stage *kargoapi.Stage,
-	freight []*kargoapi.Freight,
+	currentFreight []*kargoapi.Freight,
+	newlyVerified map[string]struct{},
 	verifiedAt time.Time,
 ) {
-	upstreams := map[string]struct{}{}
-	for _, req := range stage.Spec.RequestedFreight {
-		for _, upstream := range req.Sources.Stages {
-			upstreams[upstream] = struct{}{}
-		}
+	type upstreamLeadTime struct {
+		seconds float64
+		newly   bool
 	}
 	var stageLeadTime float64
-	upstreamLeadTimes := map[string]float64{}
-	for i, f := range freight {
-		leadTime := verifiedAt.Sub(f.CreationTimestamp.Time).Seconds()
-		if i == 0 || leadTime > stageLeadTime {
-			stageLeadTime = leadTime
+	var stageLeadTimeSet bool
+	upstreamLeadTimes := map[string]upstreamLeadTime{}
+	for _, f := range currentFreight {
+		_, newly := newlyVerified[f.Name]
+		at := verifiedAt
+		if newly {
+			leadTime := at.Sub(f.CreationTimestamp.Time).Seconds()
+			if !stageLeadTimeSet || leadTime > stageLeadTime {
+				stageLeadTime, stageLeadTimeSet = leadTime, true
+			}
+		} else {
+			verifiedHere, ok := f.Status.VerifiedIn[stage.Name]
+			if !ok || verifiedHere.VerifiedAt == nil {
+				continue
+			}
+			at = verifiedHere.VerifiedAt.Time
 		}
 		for _, req := range stage.Spec.RequestedFreight {
 			if !req.Origin.Equals(&f.Origin) {
@@ -1269,18 +1288,21 @@ func setStageLeadTimes(
 				if !ok || upstreamVerified.VerifiedAt == nil {
 					continue
 				}
-				leadTime := verifiedAt.Sub(upstreamVerified.VerifiedAt.Time).Seconds()
-				if cur, ok := upstreamLeadTimes[upstream]; !ok || leadTime > cur {
-					upstreamLeadTimes[upstream] = leadTime
+				leadTime := at.Sub(upstreamVerified.VerifiedAt.Time).Seconds()
+				cur, ok := upstreamLeadTimes[upstream]
+				if !ok || (newly && !cur.newly) || (newly == cur.newly && leadTime > cur.seconds) {
+					upstreamLeadTimes[upstream] = upstreamLeadTime{seconds: leadTime, newly: newly}
 				}
 			}
 		}
 	}
 	m := metrics.NewFreightMetrics()
-	m.StageVerificationLeadTime.WithLabelValues(stage.Namespace, stage.Name).Set(stageLeadTime)
-	m.PruneStageUpstreamLeadTimes(stage.Namespace, stage.Name, upstreams)
+	if stageLeadTimeSet {
+		m.StageVerificationLeadTime.WithLabelValues(stage.Namespace, stage.Name).Set(stageLeadTime)
+	}
+	m.ResetStageUpstreamLeadTimes(stage.Namespace, stage.Name)
 	for upstream, leadTime := range upstreamLeadTimes {
-		m.StageUpstreamLeadTime.WithLabelValues(stage.Namespace, stage.Name, upstream).Set(leadTime)
+		m.StageUpstreamLeadTime.WithLabelValues(stage.Namespace, stage.Name, upstream).Set(leadTime.seconds)
 	}
 }
 

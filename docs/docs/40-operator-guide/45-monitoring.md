@@ -236,10 +236,12 @@ time from its verification in each upstream Stage the Stage requests it from
 to its verification in the Stage. It has no series for Freight that reached the
 Stage only directly from its Warehouse or through a manual approval. When a
 Stage requests Freight from more than one Warehouse and several Freight are
-verified in it at once, each gauge reports the longest of their times. An
-upstream series is kept until newer Freight is verified through that upstream
-Stage, and is deleted once the Stage no longer requests Freight from it. Every
-series of a Stage is deleted with the Stage.
+verified in it at once, each gauge reports the longest of their times. Each
+time Freight is verified in a Stage, its upstream series are deleted and set
+again from all of its current Freight, so an upstream Stage it no longer
+requests Freight from leaves no series behind, while Freight from another
+Warehouse that was verified earlier keeps its series. Every series of a Stage
+is deleted with the Stage.
 
 Both gauges are empty after the controller restarts until Freight is next
 verified in the Stage.

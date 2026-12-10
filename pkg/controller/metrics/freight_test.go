@@ -53,34 +53,23 @@ func gaugeSeries(t *testing.T, vec *prometheus.GaugeVec, project string) map[str
 	return series
 }
 
-func TestFreightMetrics_StageUpstreamLeadTimes(t *testing.T) {
+func TestFreightMetrics_ResetStageUpstreamLeadTimes(t *testing.T) {
 	t.Parallel()
 	// The gauges are process-wide; a unique Project isolates this test.
-	const project = "fake-project-stage-upstream-lead-times"
-	m := NewFreightMetrics()
-	m.StageUpstreamLeadTime.WithLabelValues(project, "uat", "test").Set(60)
-	m.StageUpstreamLeadTime.WithLabelValues(project, "uat", "qa").Set(30)
-	m.StageUpstreamLeadTime.WithLabelValues(project, "prod", "uat").Set(120)
-	m.StageUpstreamLeadTime.WithLabelValues(project+"-other", "uat", "test").Set(5)
-
-	require.Equal(t, map[string]float64{"test": 60, "qa": 30}, m.StageUpstreamLeadTimes(project, "uat"))
-	require.Empty(t, m.StageUpstreamLeadTimes(project, "test"))
-}
-
-func TestFreightMetrics_PruneStageUpstreamLeadTimes(t *testing.T) {
-	t.Parallel()
-	// The gauges are process-wide; a unique Project isolates this test.
-	const project = "fake-project-prune-upstream-lead-times"
+	const project = "fake-project-reset-upstream-lead-times"
 	m := NewFreightMetrics()
 	m.StageVerificationLeadTime.WithLabelValues(project, "uat").Set(90)
 	m.StageUpstreamLeadTime.WithLabelValues(project, "uat", "test").Set(60)
 	m.StageUpstreamLeadTime.WithLabelValues(project, "uat", "qa").Set(30)
-	m.StageUpstreamLeadTime.WithLabelValues(project, "prod", "qa").Set(120)
+	m.StageUpstreamLeadTime.WithLabelValues(project, "prod", "uat").Set(120)
 
-	m.PruneStageUpstreamLeadTimes(project, "uat", map[string]struct{}{"test": {}})
+	m.ResetStageUpstreamLeadTimes(project, "uat")
 
-	require.Equal(t, map[string]float64{"test": 60}, m.StageUpstreamLeadTimes(project, "uat"))
-	require.Equal(t, map[string]float64{"qa": 120}, m.StageUpstreamLeadTimes(project, "prod"))
+	require.Equal(
+		t,
+		map[string]float64{"prod/uat": 120},
+		gaugeSeries(t, m.StageUpstreamLeadTime, project),
+	)
 	require.Equal(
 		t,
 		map[string]float64{"uat": 90},

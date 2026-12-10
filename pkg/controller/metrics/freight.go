@@ -4,7 +4,6 @@ import (
 	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
-	dto "github.com/prometheus/client_model/go"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	"github.com/akuity/kargo/pkg/metrics"
@@ -93,44 +92,14 @@ func NewFreightMetrics() *FreightMetrics {
 	return freightMetrics
 }
 
-// StageUpstreamLeadTimes returns the upstream lead time series of the given
-// Stage, keyed by upstream Stage.
-func (m *FreightMetrics) StageUpstreamLeadTimes(project, stage string) map[string]float64 {
-	ch := make(chan prometheus.Metric)
-	go func() {
-		m.StageUpstreamLeadTime.Collect(ch)
-		close(ch)
-	}()
-	series := map[string]float64{}
-	for metric := range ch {
-		var d dto.Metric
-		if err := metric.Write(&d); err != nil {
-			continue
-		}
-		labels := make(map[string]string, len(d.GetLabel()))
-		for _, l := range d.GetLabel() {
-			labels[l.GetName()] = l.GetValue()
-		}
-		if labels[metrics.ProjectLabel] == project && labels[stageLabel] == stage {
-			series[labels[upstreamStageLabel]] = d.GetGauge().GetValue()
-		}
-	}
-	return series
-}
-
-// PruneStageUpstreamLeadTimes deletes the upstream lead time series of the
-// given Stage whose upstream Stage is not in upstreams, so an upstream Stage
+// ResetStageUpstreamLeadTimes deletes the upstream lead time series of the
+// given Stage. It is called before they are set again, so an upstream Stage
 // that is no longer one leaves no series behind.
-func (m *FreightMetrics) PruneStageUpstreamLeadTimes(
-	project string,
-	stage string,
-	upstreams map[string]struct{},
-) {
-	for upstream := range m.StageUpstreamLeadTimes(project, stage) {
-		if _, ok := upstreams[upstream]; !ok {
-			m.StageUpstreamLeadTime.DeleteLabelValues(project, stage, upstream)
-		}
-	}
+func (m *FreightMetrics) ResetStageUpstreamLeadTimes(project, stage string) {
+	m.StageUpstreamLeadTime.DeletePartialMatch(prometheus.Labels{
+		metrics.ProjectLabel: project,
+		stageLabel:           stage,
+	})
 }
 
 // DeleteStage deletes every per-Stage series of the given Stage, including
@@ -140,10 +109,7 @@ func (m *FreightMetrics) DeleteStage(project, stage string) {
 		metrics.ProjectLabel: project,
 		stageLabel:           stage,
 	})
-	m.StageUpstreamLeadTime.DeletePartialMatch(prometheus.Labels{
-		metrics.ProjectLabel: project,
-		stageLabel:           stage,
-	})
+	m.ResetStageUpstreamLeadTimes(project, stage)
 	m.StageUpstreamLeadTime.DeletePartialMatch(prometheus.Labels{
 		metrics.ProjectLabel: project,
 		upstreamStageLabel:   stage,
