@@ -9,6 +9,7 @@ import { paths } from '@ui/config/paths';
 import { ColorContext } from '@ui/context/colors';
 import { WarehouseExpanded } from '@ui/extend/types';
 import { BaseHeader } from '@ui/features/common/layout/base-header';
+import { useNow } from '@ui/features/common/use-now';
 import { IAction, useActionContext } from '@ui/features/project/pipelines/context/action-context';
 import { useDictionaryContext } from '@ui/features/project/pipelines/context/dictionary-context';
 import { useFreightTimelineControllerContext } from '@ui/features/project/pipelines/context/freight-timeline-controller-context';
@@ -48,6 +49,10 @@ const backButtonClassName =
 // One list for every card of freight no Stage holds, so that the memoized
 // cards see the same one each time.
 const noStages: Stage[] = [];
+
+// How often the cards' ages ("5 minutes") catch up with the time. They read to
+// the minute at best.
+const AGE_REFRESH_MS = 60_000;
 
 export const FreightTimeline = (props: {
   freights: Freight[];
@@ -89,6 +94,9 @@ export const FreightTimeline = (props: {
     usePromotionEligibleFreight(props.project);
 
   const soakTime = useSoakTime(props.freights);
+
+  // One clock for every card, so that their ages change together.
+  const now = useNow(AGE_REFRESH_MS);
 
   // From every piece of freight rather than the filtered ones, so filtering
   // the timeline does not change what a card's artifacts are compared with.
@@ -146,11 +154,13 @@ export const FreightTimeline = (props: {
 
   // From every piece of freight the page listed, keyed by the server-side
   // Warehouse filter it was listed with, rather than the filtered timeline:
-  // what the other filters hide, or paging reveals, has not arrived. Freight
-  // arriving while the strip is paged away lands out of sight, so it does not
-  // animate there.
+  // what the other filters hide, or paging reveals, has not arrived. The card
+  // that slides in is the newest the filtered timeline shows. Freight arriving
+  // while the strip is paged away lands out of sight, so it does not animate
+  // there.
   const arrivals = useFreightArrivals(
     props.freights,
+    filteredFreights,
     (preferredFilter.warehouses || []).join(','),
     props.freightsLoaded,
     offset === 0
@@ -211,6 +221,7 @@ export const FreightTimeline = (props: {
         showSubscriptionNames={showSubscriptionNames}
         subscriptions={subscriptionsByWarehouse.get(freight?.origin?.name || '')}
         arrival={getArrival(freight, arrivals)}
+        now={now}
       />
     );
   };

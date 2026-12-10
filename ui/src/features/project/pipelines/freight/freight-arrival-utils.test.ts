@@ -22,15 +22,20 @@ const c = freight('c', '2026-01-03T00:00:00Z');
 const d = freight('d', '2026-01-04T00:00:00Z');
 const other = freight('other', '2026-01-05T00:00:00Z', 'other');
 
-type Update = { freights: Freight[]; listedWith?: string };
+// `shown` is the timeline once filtered, all of `freights` unless given.
+type Update = {
+  freights: Freight[];
+  listedWith?: string;
+  shown?: (Freight & { count?: number })[];
+};
 
 // Feeds the updates through trackArrivals as the timeline would, and returns
 // what arrived at each, as how it is shown arriving by freight ID.
 const track = (updates: Update[]) => {
   let seen: SeenFreight | null = null;
 
-  return updates.map(({ freights, listedWith = '' }) => {
-    const tracked = trackArrivals(seen, freights, listedWith);
+  return updates.map(({ freights, listedWith = '', shown = freights }) => {
+    const tracked = trackArrivals(seen, freights, listedWith, shown);
     seen = tracked.seen;
     return Object.fromEntries(tracked.arrivals);
   });
@@ -76,6 +81,21 @@ describe('trackArrivals', () => {
       name: 'the newest of freight arriving together slides in, and all of it flashes',
       updates: [{ freights: [a] }, { freights: [a, b, d, c] }],
       expected: [{}, { 'uid-d': 'slide', 'uid-c': 'flash', 'uid-b': 'flash' }]
+    },
+    {
+      name: 'the newest arriving freight the timeline shows slides in, not one a filter hides',
+      updates: [{ freights: [a] }, { freights: [a, b, c, d], shown: [c, b, a] }],
+      expected: [{}, { 'uid-d': 'flash', 'uid-c': 'slide', 'uid-b': 'flash' }]
+    },
+    {
+      name: 'arriving freight counted by a "+N" tile does not slide',
+      updates: [{ freights: [a] }, { freights: [a, b, c], shown: [{ ...c, count: 2 }, a] }],
+      expected: [{}, { 'uid-c': 'flash', 'uid-b': 'flash' }]
+    },
+    {
+      name: 'nothing slides when a filter hides all the arriving freight',
+      updates: [{ freights: [a] }, { freights: [a, b, c], shown: [a] }],
+      expected: [{}, { 'uid-c': 'flash', 'uid-b': 'flash' }]
     },
     {
       name: 'widening the Warehouse filter lists freight without it arriving',

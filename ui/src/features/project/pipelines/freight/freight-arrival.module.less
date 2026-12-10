@@ -160,10 +160,11 @@
   }
 }
 
+// With reduced motion, nothing moves: arriving freight is in place at once and
+// the glow, which spreads, is off. The flash, a change of color, stays, so that
+// new freight still stands out. It starts at once, as nothing slides in first.
 @media (prefers-reduced-motion: reduce) {
   .slot,
-  .card,
-  .card.slide,
   .glow,
   .groupSlot,
   .header {
@@ -172,5 +173,10 @@
 
   .slot {
     overflow: visible;
+  }
+
+  .card,
+  .card.slide {
+    animation: arrival-flash @flash ease-in-out;
   }
 }

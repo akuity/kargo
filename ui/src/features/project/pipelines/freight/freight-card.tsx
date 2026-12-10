@@ -18,7 +18,6 @@ import { generatePath, useNavigate } from 'react-router-dom';
 import { paths } from '@ui/config/paths';
 import { RepoSubscription } from '@ui/extend/types';
 import { useModal } from '@ui/features/common/modal/use-modal';
-import { useNow } from '@ui/features/common/use-now';
 import { getShortFreightLabel } from '@ui/features/common/utils';
 import { useActionContext } from '@ui/features/project/pipelines/context/action-context';
 import { FreightTimelineControllerContextType } from '@ui/features/project/pipelines/context/freight-timeline-controller-context';
@@ -41,11 +40,6 @@ const HIGHLIGHT_COLOR = '#4f8cff';
 
 // Secondary text (age, grip), from the freightline design.
 const MUTED_TEXT_CLASS = 'text-[#8c8c8c]';
-
-// How often the card's age ("5 minutes") catches up with the time. It reads to
-// the minute at best, and the card, being memoized, does not re-render for the
-// timeline around it.
-const AGE_REFRESH_MS = 60_000;
 
 // Footer controls are squeezed into the card's 18px footer row.
 const footerButtonStyle: CSSProperties = {
@@ -79,6 +73,9 @@ type FreightCardProps = {
   subscriptions?: RepoSubscription[];
   // set while the freight is shown arriving
   arrival?: Arrival;
+  // the time the card's age ("5 minutes") is measured to, one for every card
+  // so that their ages change together
+  now: Date;
 };
 
 // Memoized, so that freight arriving re-renders only the cards it changes.
@@ -95,8 +92,6 @@ export const FreightCard = memo((props: FreightCardProps) => {
 
   const deleteFreightModal = useModal();
 
-  const now = useNow(AGE_REFRESH_MS);
-
   const creation = useMemo(() => {
     const creationDate = getFreightDiscoveredAt(props.freight);
 
@@ -105,12 +100,12 @@ export const FreightCard = memo((props: FreightCardProps) => {
     }
 
     return {
-      relative: formatDistance(creationDate, now, { addSuffix: false })
+      relative: formatDistance(creationDate, props.now, { addSuffix: false })
         ?.replace('about', '')
         .trim(),
       abs: creationDate
     };
-  }, [props.freight, now]);
+  }, [props.freight, props.now]);
 
   const isViewingFreight =
     props.viewingFreight?.metadata?.name === freightName ||
