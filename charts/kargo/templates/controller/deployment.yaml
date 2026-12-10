@@ -127,7 +127,7 @@ spec:
       {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName .Values.controller.initContainers }}
       initContainers:
       {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName }}
-      {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.controller.cabundle "context" .) | nindent 6 }}
+      {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.controller.cabundle "securityContext" (.Values.controller.securityContext | default .Values.global.securityContext) "context" .) | nindent 6 }}
       {{- end }}
       {{- with .Values.controller.initContainers }}
       {{- toYaml . | nindent 6 }}

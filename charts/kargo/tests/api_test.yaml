@@ -164,6 +164,47 @@ tests:
             seccompProfile:
               type: RuntimeDefault
 
+  - it: builds the trust store from api.cabundle without root
+    template: templates/api/deployment.yaml
+    set:
+      api.cabundle.configMapName: my-cas
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: update-ca-certificates
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+
+  - it: builds the trust store with the API server's own security context
+    template: templates/api/deployment.yaml
+    set:
+      api.cabundle.secretName: my-cas
+      api.securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+
   - it: points at the bundled PostgreSQL by default
     template: templates/api/deployment.yaml
     asserts:

@@ -606,45 +606,51 @@ Usage:
 
 {{/*
 kargo.cabundle.initContainer renders the `parse-cabundle` init container that
-unpacks the customer-supplied CA cert source (mounted at /tmp/source) into a
-writable trust bundle mounted at /tmp/target. Pair with kargo.cabundle.volumes
-which exposes the `cabundle` and `certs` volumes the init container expects.
-
-The init container uses the kargo image (which has `update-ca-certificates`).
+builds a trust store at /tmp/target from the kargo image's own and the
+operator-supplied CA certs mounted at /tmp/source. It copies the image's
+/etc/ssl/certs and appends every source file to its ca-certificates.crt, so it
+needs no root. Pair with kargo.cabundle.volumes which exposes the `cabundle`
+and `certs` volumes the init container expects.
 
 Args (dict):
-  cabundle — the per-component cabundle config (configMapName / secretName)
-  context  — the chart context whose .Values.image and .Chart back the kargo
-             image lookup. Templates inside this chart pass `.` (their chart
-             root). Templates in a parent chart that depends on this one as a
-             subchart pass `.Subcharts.kargo` to point at this chart's context.
+  cabundle        — the per-component cabundle config (configMapName /
+                    secretName)
+  securityContext — the security context of the component's own container,
+                    which the init container runs with too
+  context         — the chart context whose .Values.image and .Chart back the
+                    kargo image lookup. Templates inside this chart pass `.`
+                    (their chart root). Templates in a parent chart that
+                    depends on this one as a subchart pass `.Subcharts.kargo`
+                    to point at this chart's context.
 
 Empty when the passed cabundle dict has neither configMapName nor secretName.
 
 Usage:
   initContainers:
   ...
-  {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.api.cabundle "context" .) | nindent 6 }}
+  {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.api.cabundle "securityContext" (.Values.api.securityContext | default .Values.global.securityContext) "context" .) | nindent 6 }}
 */}}
 {{- define "kargo.cabundle.initContainer" -}}
 {{- if or .cabundle.configMapName .cabundle.secretName -}}
 - name: parse-cabundle
   image: {{ include "kargo.image" .context }}
   imagePullPolicy: {{ .context.Values.image.pullPolicy }}
+  {{- with .securityContext }}
   securityContext:
-    runAsUser: 0
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   command:
   - "/bin/sh"
   - "-c"
   args:
   - |
-    for file in /tmp/source/*; do
-      base_filename=$(basename "$file" .crt)
-      awk 'BEGIN {c=0;} /BEGIN CERT/{c++} { print > "/usr/local/share/ca-certificates/" base_filename "." c ".crt"}' base_filename="$base_filename" < $file
+    set -e
+    cp -P /etc/ssl/certs/* /tmp/target/
+    rm -f /tmp/target/ca-certificates.crt
+    awk 1 /etc/ssl/certs/ca-certificates.crt > /tmp/target/ca-certificates.crt
+    for f in /tmp/source/*; do
+      if [ -e "$f" ]; then awk 1 "$f" >> /tmp/target/ca-certificates.crt; fi
     done
-    /usr/sbin/update-ca-certificates
-    find /etc/ssl/certs -type l -exec cp --remove-destination {} /etc/ssl/certs/ \;
-    cp -r /etc/ssl/certs/* /tmp/target/
   volumeMounts:
   - name: cabundle
     mountPath: /tmp/source

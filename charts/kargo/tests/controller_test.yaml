@@ -91,6 +91,69 @@ tests:
             name: api-ca
           any: true
 
+  - it: builds no trust store by default
+    template: templates/controller/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: certs
+          any: true
+
+  - it: builds the trust store from controller.cabundle without root
+    template: templates/controller/deployment.yaml
+    set:
+      controller.cabundle.configMapName: my-cas
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: update-ca-certificates
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cabundle
+            configMap:
+              name: my-cas
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: certs
+            emptyDir: {}
+
+  - it: builds the trust store with the controller's own security context
+    template: templates/controller/deployment.yaml
+    set:
+      controller.cabundle.secretName: my-cas
+      controller.securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+
   - it: declares no metrics container port by default
     template: templates/controller/deployment.yaml
     asserts:

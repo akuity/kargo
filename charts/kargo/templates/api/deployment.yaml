@@ -162,7 +162,7 @@ spec:
       {{- if or .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.initContainers }}
       initContainers:
       {{- if or .Values.api.cabundle.configMapName .Values.api.cabundle.secretName }}
-      {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.api.cabundle "context" .) | nindent 6 }}
+      {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.api.cabundle "securityContext" (.Values.api.securityContext | default .Values.global.securityContext) "context" .) | nindent 6 }}
       {{- end }}
       {{- with .Values.api.initContainers }}
       {{- toYaml . | nindent 6 }}
