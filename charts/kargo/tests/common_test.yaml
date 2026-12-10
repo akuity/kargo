@@ -135,6 +135,12 @@ tests:
           path: kind
           value: Certificate
         equal:
+          path: spec.privateKey.rotationPolicy
+          value: Never
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
           path: spec.secretName
           value: kargo-ca
       - documentSelector:

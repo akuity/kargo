@@ -24,6 +24,10 @@ spec:
   isCA: true
   commonName: kargo-ca
   duration: 87600h
+  # The CA keeps its key when cert-manager renews it, so every copy of it that
+  # a client already holds keeps verifying the certs it issues.
+  privateKey:
+    rotationPolicy: Never
   issuerRef:
     group: cert-manager.io
     kind: Issuer
