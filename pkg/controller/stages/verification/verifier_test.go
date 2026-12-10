@@ -923,7 +923,7 @@ func TestVerifier_startVerification(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(tt.objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}, &rolloutsapi.AnalysisRun{}).
+				WithStatusSubresource(&kargoapi.Stage{}, &rolloutsapi.AnalysisRun{}).
 				Build()
 
 			ver := Verifier{
@@ -1263,7 +1263,7 @@ func TestVerifier_getVerificationResult(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(tt.objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}, &rolloutsapi.AnalysisRun{}).
+				WithStatusSubresource(&kargoapi.Stage{}, &rolloutsapi.AnalysisRun{}).
 				Build()
 
 			ver := Verifier{
@@ -1618,7 +1618,7 @@ func TestVerifier_abortVerification(t *testing.T) {
 			builder := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(tt.objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}, &rolloutsapi.AnalysisRun{})
+				WithStatusSubresource(&kargoapi.Stage{}, &rolloutsapi.AnalysisRun{})
 
 			if tt.interceptor.Patch != nil {
 				builder = builder.WithInterceptorFuncs(tt.interceptor)
