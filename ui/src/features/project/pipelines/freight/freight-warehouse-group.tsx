@@ -3,6 +3,7 @@ import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import { WarehouseIcon } from '../warehouse-icon';
 
+import styles from './freight-arrival.module.less';
 import { getHeaderShift } from './freight-warehouse-group-utils';
 import { OverflowText } from './overflow-text';
 
@@ -20,6 +21,8 @@ type FreightWarehouseGroupProps = {
   onShowOnly?: () => void;
   // the freight timeline shows only this Warehouse's freight
   focused?: boolean;
+  // set while the group arrives with its freight, all of which is new
+  arriving?: boolean;
   children: ReactNode;
 };
 
@@ -64,13 +67,13 @@ export const FreightWarehouseGroup = (props: FreightWarehouseGroupProps) => {
       ref={ref}
       role='group'
       aria-label={props.warehouse ? `Freight from Warehouse ${props.warehouse}` : undefined}
-      className='flex flex-col gap-1 shrink-0'
+      className={classNames('flex flex-col gap-1 shrink-0', props.arriving && styles.groupSlot)}
     >
       {/* Zero width, stretched to the group's: a long name never makes the
           group wider than its cards, which would throw off paging. Shown
           alone, the group can fit the whole name. */}
       {props.withHeader && (
-        <div className='w-0 min-w-full'>
+        <div className={classNames('w-0 min-w-full', props.arriving && styles.header)}>
           <div
             className={classNames(
               // the width it may take moves with the header, so it never

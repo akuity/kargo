@@ -3,8 +3,7 @@ import {
   faArrowLeft,
   faEllipsisVertical,
   faMinus,
-  faShareNodes,
-  faTruckArrowRight
+  faShareNodes
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Card, Dropdown, Flex, message } from 'antd';
@@ -100,11 +99,6 @@ export const StageNode = (props: {
       ? [
           {
             key: 'promote-menu',
-            icon: (
-              <span className={styles.menuIcon}>
-                <FontAwesomeIcon icon={faTruckArrowRight} className='text-[11px]' />
-              </span>
-            ),
             label: 'Promote',
             children: dropdownItems
           }

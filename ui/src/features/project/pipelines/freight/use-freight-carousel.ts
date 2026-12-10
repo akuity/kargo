@@ -10,6 +10,15 @@ export const ARROW_BUTTON_WIDTH = 28;
 
 type PreferredFilter = FreightTimelineControllerContextType['preferredFilter'];
 
+// pageBack returns the offset one page back from `offset`, never past the
+// start. Paging adds and takes away fractional strides, which can leave the
+// offset a fraction of a pixel short of the start when paged all the way
+// back; less than a pixel from it is the start.
+export const pageBack = (offset: number, stride: number) => {
+  const next = offset - stride;
+  return next < 1 ? 0 : next;
+};
+
 export type FreightCarousel = {
   viewportRef: React.RefObject<HTMLDivElement | null>;
   stripRef: React.RefObject<HTMLDivElement | null>;
@@ -96,7 +105,7 @@ export const useFreightCarousel = (
     // With exact card widths, a page is W + gap (the trailing gap after the
     // last card on the page); using just W would drift by `gap` per slide.
     const stride = viewport.getBoundingClientRect().width + CARD_GAP;
-    setOffset((prev) => Math.max(0, prev - stride));
+    setOffset((prev) => pageBack(prev, stride));
   }, []);
 
   const slideRight = useCallback(() => {

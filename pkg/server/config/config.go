@@ -32,7 +32,6 @@ type ServerConfig struct {
 	// it). Empty value means the server serves at the root.
 	BasePath                    string
 	SecretManagementEnabled     bool
-	TLSConfig                   *TLSConfig
 	OIDCConfig                  *oidc.Config
 	AdminConfig                 *AdminConfig
 	DexProxyConfig              *dex.ProxyConfig
@@ -108,10 +107,6 @@ func ServerConfigFromEnv() ServerConfig {
 	cfg := ServerConfig{}
 	envconfig.MustProcess("", &cfg.StandardConfig)
 	cfg.SecretManagementEnabled = types.MustParseBool(os.GetEnv("SECRET_MANAGEMENT_ENABLED", "false"))
-	if types.MustParseBool(os.GetEnv("TLS_ENABLED", "false")) {
-		tlsCfg := TLSConfigFromEnv()
-		cfg.TLSConfig = &tlsCfg
-	}
 	if types.MustParseBool(os.GetEnv("OIDC_ENABLED", "false")) {
 		oidcCfg := oidc.ConfigFromEnv()
 		cfg.OIDCConfig = &oidcCfg
@@ -190,17 +185,6 @@ func NormalizeBasePath(p string) string {
 		p = "/" + p
 	}
 	return strings.TrimRight(p, "/")
-}
-
-type TLSConfig struct {
-	CertPath string `envconfig:"TLS_CERT_PATH" required:"true"`
-	KeyPath  string `envconfig:"TLS_KEY_PATH" required:"true"`
-}
-
-func TLSConfigFromEnv() TLSConfig {
-	cfg := TLSConfig{}
-	envconfig.MustProcess("", &cfg)
-	return cfg
 }
 
 // AdminConfig represents configuration for an admin account.

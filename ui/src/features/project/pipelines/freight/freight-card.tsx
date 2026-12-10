@@ -12,7 +12,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Dropdown, Flex, Tooltip } from 'antd';
 import classNames from 'classnames';
 import { Duration, formatDistance, formatDuration } from 'date-fns';
-import { CSSProperties, useEffect, useMemo, useRef } from 'react';
+import { CSSProperties, memo, useEffect, useMemo, useRef } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
@@ -27,6 +27,8 @@ import { Freight, Stage } from '@ui/gen/api/v2/models';
 import { useManualApprovalModal } from '../promotion/use-manual-approval-modal';
 
 import { DeleteFreightModal } from './delete-freight-modal';
+import { Arrival } from './freight-arrival-utils';
+import styles from './freight-arrival.module.less';
 import { FreightArtifactList } from './freight-artifact-list';
 import { FreightStageBar } from './freight-stage-bar';
 import { getFreightDiscoveredAt } from './get-freight-discovered-at';
@@ -57,7 +59,7 @@ type FreightCardProps = {
   stageColorMap: ColorMap;
   className?: string;
   promote?: boolean;
-  onReviewAndPromote?(): void;
+  onReviewAndPromote?(freightName: string): void;
   soakTime?: Duration;
   promotionEligible?: boolean;
   isPromotionEligibleLoading?: boolean;
@@ -69,9 +71,15 @@ type FreightCardProps = {
   // the subscriptions of the freight's Warehouse, to name the ones its
   // artifacts do not record
   subscriptions?: RepoSubscription[];
+  // set while the freight is shown arriving
+  arrival?: Arrival;
+  // the time the card's age ("5 minutes") is measured to, one for every card
+  // so that their ages change together
+  now: Date;
 };
 
-export const FreightCard = (props: FreightCardProps) => {
+// Memoized, so that freight arriving re-renders only the cards it changes.
+export const FreightCard = memo((props: FreightCardProps) => {
   const navigate = useNavigate();
   const actionContext = useActionContext();
 
@@ -92,12 +100,12 @@ export const FreightCard = (props: FreightCardProps) => {
     }
 
     return {
-      relative: formatDistance(creationDate, new Date(), { addSuffix: false })
+      relative: formatDistance(creationDate, props.now, { addSuffix: false })
         ?.replace('about', '')
         .trim(),
       abs: creationDate
     };
-  }, [props.freight]);
+  }, [props.freight, props.now]);
 
   const isViewingFreight =
     props.viewingFreight?.metadata?.name === freightName ||
@@ -143,7 +151,7 @@ export const FreightCard = (props: FreightCardProps) => {
     <div
       ref={setNodeRef}
       style={{ width: 'var(--freight-card-width, 150px)', ...dragStyle }}
-      className='relative shrink-0 flex'
+      className={classNames('relative shrink-0 flex', props.arrival === 'slide' && styles.slot)}
     >
       <div
         className={classNames(
@@ -160,6 +168,8 @@ export const FreightCard = (props: FreightCardProps) => {
           // one step past the card's border, so hovering shows without
           // outshining the selected highlight
           !highlightStyle && 'hover:border-gray-300 dark:hover:border-[#4d4d4d]',
+          props.arrival && styles.card,
+          props.arrival === 'slide' && styles.slide,
           props.className
         )}
         style={highlightStyle}
@@ -298,7 +308,7 @@ export const FreightCard = (props: FreightCardProps) => {
                   const projectName = props.freight?.metadata?.namespace || '';
 
                   if (props.promotionEligible) {
-                    props.onReviewAndPromote?.();
+                    props.onReviewAndPromote?.(freightName);
                     return;
                   }
 
@@ -358,7 +368,10 @@ export const FreightCard = (props: FreightCardProps) => {
             </Flex>
           )}
         </div>
+
+        {/* last, so that it glows over the card's content */}
+        {props.arrival && <div aria-hidden className={styles.glow} />}
       </div>
     </div>
   );
-};
+});

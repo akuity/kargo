@@ -59,6 +59,7 @@ func (r *ControlFlowStageReconciler) SetupWithManager(
 	mgr ctrl.Manager,
 	sharedIndexer client.FieldIndexer,
 	eventSender event.Sender,
+	eventSubscriber event.Subscriber,
 ) error {
 	// Configure client using manager.
 	r.client = mgr.GetClient()
@@ -159,27 +160,57 @@ func (r *ControlFlowStageReconciler) SetupWithManager(
 	// Configure the watches.
 	// Changes to these objects that match the constraints from the predicates
 	// will enqueue a reconciliation for the related Stage(s).
+	//
+	// The Freight signals this reconciler reacts to are delivered as Kargo
+	// CloudEvents over NATS and consumed via source.Channel watches, mirroring the
+	// regular Stage reconciler, rather than through Kubernetes Freight watches.
 
-	// Watch for Freight that are directly available from a Warehouse.
-	if err := c.Watch(
-		source.Kind(
-			mgr.GetCache(),
-			&kargoapi.Freight{},
-			NewWarehouseStageEnqueuer(mgr.GetClient(), true),
+	// Watch for newly produced Freight from a Warehouse (FreightCreated events)
+	// and enqueue the subscribed control flow Stages for reconciliation.
+	freightCreatedCh, err := subscribeFreightCreated(ctx, eventSubscriber)
+	if err != nil {
+		return fmt.Errorf("unable to subscribe to FreightCreated events: %w", err)
+	}
+	if err = c.Watch(
+		source.Channel(
+			freightCreatedCh,
+			NewFreightCreatedStageEnqueuer(r.client, true),
 		),
 	); err != nil {
 		return fmt.Errorf("unable to watch Freight produced by Warehouse: %w", err)
 	}
 
-	// Watch for Freight that have been verified in upstream Stages.
-	if err := c.Watch(
-		source.Kind(
-			mgr.GetCache(),
-			&kargoapi.Freight{},
-			NewDownstreamStageEnqueuer(mgr.GetClient(), true),
+	// Watch for Freight newly verified in an upstream Stage
+	// (FreightVerifiedInStage events) and enqueue downstream control flow Stages
+	// for reconciliation.
+	verifiedCh, err := subscribeFreightVerifiedInStage(ctx, eventSubscriber)
+	if err != nil {
+		return fmt.Errorf("unable to subscribe to FreightVerifiedInStage events: %w", err)
+	}
+	if err = c.Watch(
+		source.Channel(
+			verifiedCh,
+			NewFreightVerifiedStageEnqueuer(r.client, true),
 		),
 	); err != nil {
 		return fmt.Errorf("unable to watch Freight verified in upstream Stages: %w", err)
+	}
+
+	// Watch for Freight newly current in an upstream Stage (FreightCurrentlyInStage
+	// events) and enqueue downstream Stages, so a downstream Stage using the
+	// MatchUpstream auto-promotion selection policy re-evaluates its upstream's
+	// current Freight even when that Freight was verified earlier.
+	currentlyInCh, err := subscribeFreightCurrentlyInStage(ctx, eventSubscriber)
+	if err != nil {
+		return fmt.Errorf("unable to subscribe to FreightCurrentlyInStage events: %w", err)
+	}
+	if err = c.Watch(
+		source.Channel(
+			currentlyInCh,
+			NewFreightCurrentlyInStageEnqueuer(r.client, true),
+		),
+	); err != nil {
+		return fmt.Errorf("unable to watch Freight currently in upstream Stages: %w", err)
 	}
 
 	logging.LoggerFromContext(ctx).Info(
@@ -450,6 +481,8 @@ func (r *ControlFlowStageReconciler) markFreightVerifiedForStage(
 				"failed to send Freight verification succeeded event",
 			)
 		}
+
+		emitFreightVerifiedInStage(ctx, r.eventSender, &f, stage.Name)
 	}
 
 	if failures > 0 {
