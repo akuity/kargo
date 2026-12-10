@@ -79,7 +79,7 @@ describe('receiverSecretName', () => {
 
 describe('emptySecretData', () => {
   it('covers every key the type expects', () => {
-    expect(emptySecretData('gitlab')).toEqual({ 'secret-token': '', 'signing-token': '' });
+    expect(emptySecretData('gitlab')).toEqual({ 'signing-token': '', 'secret-token': '' });
   });
 
   it('is empty for a type it does not know', () => {
@@ -216,29 +216,29 @@ describe('webhookReceiverFormSchema', () => {
   });
 
   it('reports a hyphenated Secret key at the path the form binds to', () => {
-    const values = formValues({ type: 'gitlab', secretMode: 'new', secretData: {} });
+    const values = formValues({ type: 'artifactory', secretMode: 'new', secretData: {} });
 
     expect(errorPaths(values)).toEqual(['secretData.secret-token']);
   });
 
-  it('does not require optional keys', () => {
+  it('requires at least one key when any of them will do', () => {
     const values = formValues({
       type: 'gitlab',
       secretMode: 'new',
-      secretData: { 'secret-token': 'shhh', 'signing-token': '' }
+      secretData: { 'signing-token': ' ', 'secret-token': '' }
     });
 
-    expect(errorPaths(values)).toEqual([]);
+    expect(errorPaths(values)).toEqual(['secretData.signing-token', 'secretData.secret-token']);
   });
 
-  it('still requires the other keys when an optional one is filled in', () => {
-    const values = formValues({
-      type: 'gitlab',
-      secretMode: 'new',
-      secretData: { 'secret-token': '', 'signing-token': 'whsec_c2VjcmV0' }
-    });
-
-    expect(errorPaths(values)).toEqual(['secretData.secret-token']);
+  it('accepts any one key when any of them will do', () => {
+    for (const secretData of [
+      { 'signing-token': 'whsec_c2VjcmV0', 'secret-token': '' },
+      { 'signing-token': '', 'secret-token': 'shhh' },
+      { 'signing-token': 'whsec_c2VjcmV0', 'secret-token': 'shhh' }
+    ]) {
+      expect(errorPaths(formValues({ type: 'gitlab', secretMode: 'new', secretData }))).toEqual([]);
+    }
   });
 
   it('accepts a filled-in new Secret', () => {

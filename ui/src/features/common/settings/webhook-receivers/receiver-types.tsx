@@ -12,8 +12,6 @@ import { ReactNode } from 'react';
 type WebhookReceiverSecretT = {
   dataKey: string;
   description?: ReactNode;
-  /** Whether a new Secret may leave this key out. */
-  optional?: boolean;
 };
 
 export type WebhookReceiverT = {
@@ -21,6 +19,11 @@ export type WebhookReceiverT = {
   label: string;
   icon?: IconDefinition;
   secrets: WebhookReceiverSecretT[];
+  /**
+   * Whether a new Secret must carry every key in `secrets` ('all', the default)
+   * or at least one of them ('any').
+   */
+  secretsRequired?: 'all' | 'any';
 };
 
 // information manually ported from api/v1alpha1/project_config_types.go
@@ -99,32 +102,33 @@ const gitlab: WebhookReceiverT = {
   key: 'gitlab',
   label: 'GitLab',
   icon: faGitlab,
+  secretsRequired: 'any',
   secrets: [
     {
-      dataKey: 'secret-token',
+      dataKey: 'signing-token',
       description: (
         <>
-          The secret token specified when registering the webhook in GitLab. Kargo compares it with
-          each request's `X-Gitlab-Token` header. For more information about this token, please
-          refer to the{' '}
-          <a href='https://docs.gitlab.com/user/project/integrations/webhooks/' target='_blank'>
+          The signing token GitLab generated for the webhook (it starts with `whsec_`). Kargo uses
+          it to verify each request's signature. Requires GitLab 19.1 or later. For more
+          information, please refer to the{' '}
+          <a
+            href='https://docs.gitlab.com/user/project/integrations/webhooks/#signing-tokens'
+            target='_blank'
+          >
             GitLab documentation
           </a>
         </>
       )
     },
     {
-      dataKey: 'signing-token',
-      optional: true,
+      dataKey: 'secret-token',
       description: (
         <>
-          The signing token GitLab generated for the webhook (it starts with `whsec_`). When
-          provided, Kargo also verifies each request's signature. Requires GitLab 19.1 or later. For
-          more information, please refer to the{' '}
-          <a
-            href='https://docs.gitlab.com/user/project/integrations/webhooks/#signing-tokens'
-            target='_blank'
-          >
+          The secret token specified when registering the webhook in GitLab. Kargo compares it with
+          each request's `X-Gitlab-Token` header. Provide a signing token, a secret token, or both;
+          when both are provided, requests must pass both checks. For more information, please refer
+          to the{' '}
+          <a href='https://docs.gitlab.com/user/project/integrations/webhooks/' target='_blank'>
             GitLab documentation
           </a>
         </>

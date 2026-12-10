@@ -60,29 +60,84 @@ accordingly.
 ## Configuring the Receiver
 
 A GitLab webhook receiver must reference a Kubernetes `Secret` resource with a
-`secret-token` key in its data map, and optionally a `signing-token` key:
-
-- `secret-token` holds a
-  [shared secret](https://en.wikipedia.org/wiki/Shared_secret) of your choosing,
-  which you register with GitLab as the webhook's secret token. GitLab sends it
-  as-is in the `X-Gitlab-Token` header of every request, protected only by TLS,
-  and the receiver compares it with the value in the `Secret`. Kargo also uses
-  it to build a hard-to-guess URL for the receiver.
+`signing-token` key, a `secret-token` key, or both in its data map:
 
 - `signing-token` holds the signing token GitLab generates for the webhook.
-  When this key is present, GitLab signs every request with it and the receiver
-  verifies each signature, in addition to checking the secret token. The
-  receiver also rejects requests with a `webhook-timestamp` more than five
-  minutes from the current time, which protects against replayed requests.
-  Signing tokens require GitLab 19.1 or later.
+  GitLab uses it to sign every request, and the receiver verifies each
+  signature. The receiver also rejects requests with a `webhook-timestamp`
+  more than five minutes from the current time, which protects against replayed
+  requests. Signing tokens require GitLab 19.1 or later. This is the method
+  GitLab recommends.
 
-The signing token never affects the receiver's URL, so you can add or rotate one
-without updating the URL registered with GitLab.
+- `secret-token` holds a
+  [shared secret](https://en.wikipedia.org/wiki/Shared_secret) of your choosing.
+  GitLab sends it as-is in the `X-Gitlab-Token` header of every request, so it
+  is protected only by TLS. The receiver compares it with the value in the
+  `Secret`.
+
+When both keys are present, every request must pass both checks.
+
+Kargo builds a hard-to-guess URL for the receiver from the values of whichever
+of these keys are present. Changing either value, or adding or removing a key,
+therefore changes the URL, and the webhook registered with GitLab must be
+updated to match.
+
+### Using a Signing Token
+
+Because the receiver's URL depends on the signing token, and GitLab generates
+the token in the same form in which the URL is entered, the order of the steps
+matters:
+
+1. Begin [registering the webhook with GitLab](#registering-with-gitlab), but
+   do not submit the form yet.
+
+1. Select <Hlt>Generate signing token</Hlt> and copy the token. GitLab displays
+   it only once.
+
+1. Leaving the GitLab form open, create the `Secret` and receiver below, using
+   the token you copied.
+
+1. [Retrieve the receiver's URL](#retrieving-the-receivers-url), enter it in
+   the GitLab form's <Hlt>URL</Hlt> field, and finish registering the webhook.
+
+If the GitLab form is submitted early, edit the webhook in GitLab afterwards to
+set its URL.
+
+```yaml
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-demo
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gl-wh-secret
+  namespace: kargo-demo
+  labels:
+    kargo.akuity.io/cred-type: generic
+data:
+  signing-token: <base64-encoded signing token>
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: kargo-demo
+  namespace: kargo-demo
+spec:
+  webhookReceivers:
+  - name: gl-wh-receiver
+    gitlab:
+      secretRef:
+        name: gl-wh-secret
+```
+
+### Using a Secret Token
 
 :::note
 
 The following commands are suggested for generating and base64-encoding a
-complex secret token:
+complex secret:
 
 ```shell
 secret_token=$(openssl rand -base64 48 | tr -d '=+/' | head -c 32)
@@ -107,8 +162,6 @@ metadata:
     kargo.akuity.io/cred-type: generic
 data:
   secret-token: <base64-encoded secret token>
-  # Optional; see "Registering with GitLab"
-  signing-token: <base64-encoded signing token>
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: ProjectConfig
@@ -180,14 +233,18 @@ kubectl get projectconfigs kargo-demo \
     1. Complete the <Hlt>URL</Hlt> field using the URL
        [for the webhook receiver](#retrieving-the-receivers-url).
 
-    1. Complete the <Hlt>Secret token</Hlt> field using the (unencoded) value
-       assigned to the `secret-token` key of the `Secret` resource referenced by
-       the [webhook receiver's configuration](#configuring-the-receiver).
+    1. Configure authentication to match the
+       [webhook receiver's configuration](#configuring-the-receiver):
 
-    1. Optionally, to have requests signed as well (GitLab 19.1 or later),
-       select <Hlt>Generate signing token</Hlt>. GitLab displays the token only
-       once. Assign it, base64-encoded, to the `signing-token` key of the same
-       `Secret`.
+        - If using a signing token, select <Hlt>Generate signing token</Hlt>
+          and assign the token, base64-encoded, to the `signing-token` key of
+          the `Secret` resource referenced by the receiver. Do this before
+          completing the <Hlt>URL</Hlt> field, as described in
+          [Using a Signing Token](#using-a-signing-token).
+
+        - If using a secret token, complete the <Hlt>Secret token</Hlt> field
+          using the (unencoded) value assigned to the `secret-token` key of the
+          `Secret` resource referenced by the receiver.
 
     1. In the <Hlt>Trigger</Hlt> section, ensure <Hlt>Push events</Hlt> is
        selected.

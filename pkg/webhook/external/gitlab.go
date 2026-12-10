@@ -88,11 +88,23 @@ func (g *gitlabWebhookReceiver) getReceiverType() string {
 func (g *gitlabWebhookReceiver) getSecretValues(
 	secretData map[string][]byte,
 ) ([]string, error) {
-	secretToken, ok := secretData[gitLabSecretDataKey]
-	if !ok {
-		return nil, fmt.Errorf("missing data key %q for GitLab WebhookReceiver", gitLabSecretDataKey)
+	secretToken, hasSecretToken := secretData[gitLabSecretDataKey]
+	signingToken, hasSigningToken := secretData[gitLabSigningTokenDataKey]
+	if !hasSecretToken && !hasSigningToken {
+		return nil, fmt.Errorf(
+			"missing data key %q or %q for GitLab WebhookReceiver",
+			gitLabSecretDataKey,
+			gitLabSigningTokenDataKey,
+		)
 	}
-	if signingToken, hasSigningToken := secretData[gitLabSigningTokenDataKey]; hasSigningToken {
+	// The secret token comes first so that a Secret with only a secret token
+	// produces the same values, and therefore the same URL, as it did before
+	// signing tokens were supported.
+	var values []string
+	if hasSecretToken {
+		values = append(values, string(secretToken))
+	}
+	if hasSigningToken {
 		if _, err := decodeGitLabSigningToken(signingToken); err != nil {
 			return nil, fmt.Errorf(
 				"invalid data key %q for GitLab WebhookReceiver: %w",
@@ -100,12 +112,9 @@ func (g *gitlabWebhookReceiver) getSecretValues(
 				err,
 			)
 		}
+		values = append(values, string(signingToken))
 	}
-	// Only the secret token goes into the receiver's URL. GitLab generates the
-	// signing token while the webhook, URL included, is being registered, so
-	// the URL must not depend on it. This also means adding or rotating a
-	// signing token never changes a receiver's URL.
-	return []string{string(secretToken)}, nil
+	return values, nil
 }
 
 // getHandler implements WebhookReceiver.
@@ -167,37 +176,39 @@ func (g *gitlabWebhookReceiver) getHandler(requestBody []byte) http.HandlerFunc 
 // authentication, as opposed to errors in the receiver's own configuration.
 var errGitLabUnauthorized = errors.New("unauthorized")
 
-// authenticate checks the request against every credential in the receiver's
-// Secret. The X-Gitlab-Token header must always match the secret token. When
-// the Secret also contains a signing token, the request must additionally carry
-// a valid signature. Which checks apply depends only on the Secret, never on the
-// request, so a request cannot opt out of either check.
+// authenticate checks the request against every credential present in the
+// receiver's Secret: the secret token, compared with the X-Gitlab-Token header,
+// and the signing token, used to verify the webhook-signature header. Which
+// checks apply depends only on the Secret, never on the request, so a request
+// cannot opt out of either check.
 func (g *gitlabWebhookReceiver) authenticate(
 	r *http.Request,
 	requestBody []byte,
 	now time.Time,
 ) error {
-	secretToken, ok := g.secretData[gitLabSecretDataKey]
-	if !ok {
-		return fmt.Errorf("missing data key %q for GitLab WebhookReceiver", gitLabSecretDataKey)
-	}
+	secretToken, hasSecretToken := g.secretData[gitLabSecretDataKey]
 	signingToken, hasSigningToken := g.secretData[gitLabSigningTokenDataKey]
-	var key []byte
+	if !hasSecretToken && !hasSigningToken {
+		return fmt.Errorf(
+			"missing data key %q or %q for GitLab WebhookReceiver",
+			gitLabSecretDataKey,
+			gitLabSigningTokenDataKey,
+		)
+	}
+	if hasSecretToken &&
+		subtle.ConstantTimeCompare(secretToken, []byte(gl.HookEventToken(r))) != 1 {
+		return fmt.Errorf("%w: secret token mismatch", errGitLabUnauthorized)
+	}
 	if hasSigningToken {
-		var err error
-		if key, err = decodeGitLabSigningToken(signingToken); err != nil {
+		key, err := decodeGitLabSigningToken(signingToken)
+		if err != nil {
 			return fmt.Errorf(
 				"invalid data key %q for GitLab WebhookReceiver: %w",
 				gitLabSigningTokenDataKey,
 				err,
 			)
 		}
-	}
-	if subtle.ConstantTimeCompare(secretToken, []byte(gl.HookEventToken(r))) != 1 {
-		return fmt.Errorf("%w: secret token mismatch", errGitLabUnauthorized)
-	}
-	if hasSigningToken {
-		if err := verifyGitLabSignature(key, r.Header, requestBody, now); err != nil {
+		if err = verifyGitLabSignature(key, r.Header, requestBody, now); err != nil {
 			return fmt.Errorf("%w: %w", errGitLabUnauthorized, err)
 		}
 	}
