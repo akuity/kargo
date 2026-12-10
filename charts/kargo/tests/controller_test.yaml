@@ -33,66 +33,49 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: mounts the chart's CA when it issued the API server's internal cert
+  - it: trusts the chart's CA when it issued the API server's internal cert
     template: templates/controller/deployment.yaml
     asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
           content:
-            mountPath: /etc/kargo/api-ca.crt
-            name: api-ca
-            subPath: ca.crt
-            readOnly: true
+            mountPath: /etc/ssl/certs
+            name: certs
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: ca.crt
+                path: kargo-api-server-ca.crt
       - contains:
           path: spec.template.spec.volumes
           content:
-            name: api-ca
-            secret:
-              secretName: kargo-api-internal-cert
-              items:
-              - key: ca.crt
-                path: ca.crt
+            name: certs
+            emptyDir: {}
 
-  - it: mounts the chart's CA when only the API server's public port serves plain HTTP
+  - it: trusts the chart's CA when only the API server's public port serves plain HTTP
     template: templates/controller/deployment.yaml
     set:
       api.tls.enabled: false
     asserts:
       - contains:
-          path: spec.template.spec.volumes
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
           content:
-            name: api-ca
-          any: true
+            secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: ca.crt
+                path: kargo-api-server-ca.crt
 
-  - it: mounts no API server CA when the API server's internal port serves plain HTTP
+  - it: builds no trust store when the API server's internal port serves plain HTTP
     template: templates/controller/deployment.yaml
     set:
       api.internal.tls.enabled: false
-    asserts:
-      - notContains:
-          path: spec.template.spec.containers[0].volumeMounts
-          content:
-            name: api-ca
-          any: true
-      - notContains:
-          path: spec.template.spec.volumes
-          content:
-            name: api-ca
-          any: true
-
-  - it: mounts no API server CA when the controller is pointed elsewhere
-    template: templates/controller/deployment.yaml
-    set:
-      controller.apiServer.address: https://kargo.example.com
-    asserts:
-      - notContains:
-          path: spec.template.spec.volumes
-          content:
-            name: api-ca
-          any: true
-
-  - it: builds no trust store by default
-    template: templates/controller/deployment.yaml
     asserts:
       - notExists:
           path: spec.template.spec.initContainers
@@ -101,10 +84,40 @@ tests:
           content:
             name: certs
           any: true
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: cabundle
+          any: true
+
+  - it: builds no trust store when the internal port uses an existing Secret
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.existingSecret: my-internal-cert
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds no trust store when the internal port's cert comes from another issuer
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds no trust store when the controller is pointed elsewhere
+    template: templates/controller/deployment.yaml
+    set:
+      controller.apiServer.address: https://kargo.example.com
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
 
   - it: builds the trust store from controller.cabundle without root
     template: templates/controller/deployment.yaml
     set:
+      api.internal.tls.enabled: false
       controller.cabundle.configMapName: my-cas
     asserts:
       - equal:
@@ -123,27 +136,44 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.initContainers[0].args[0]
           pattern: update-ca-certificates
-      - contains:
-          path: spec.template.spec.containers[0].volumeMounts
-          content:
-            mountPath: /etc/ssl/certs
-            name: certs
-      - contains:
-          path: spec.template.spec.volumes
-          content:
-            name: cabundle
-            configMap:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - configMap:
               name: my-cas
-      - contains:
-          path: spec.template.spec.volumes
-          content:
-            name: certs
-            emptyDir: {}
+
+  - it: prefers controller.cabundle.secretName to configMapName
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.enabled: false
+      controller.cabundle.configMapName: my-cas
+      controller.cabundle.secretName: my-cas-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - secret:
+              name: my-cas-secret
+
+  - it: trusts both controller.cabundle and the chart's CA
+    template: templates/controller/deployment.yaml
+    set:
+      controller.cabundle.secretName: my-cas
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - secret:
+              name: my-cas
+          - secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: ca.crt
+                path: kargo-api-server-ca.crt
 
   - it: builds the trust store with the controller's own security context
     template: templates/controller/deployment.yaml
     set:
-      controller.cabundle.secretName: my-cas
       controller.securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -153,6 +183,20 @@ tests:
           value:
             runAsNonRoot: true
             runAsUser: 65532
+
+  - it: runs the trust store's init container before others
+    template: templates/controller/deployment.yaml
+    set:
+      controller.initContainers:
+      - name: my-init
+        image: busybox
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: my-init
 
   - it: declares no metrics container port by default
     template: templates/controller/deployment.yaml
@@ -240,14 +284,11 @@ tests:
       - notExists:
           path: data.API_SERVER_BASE_URL
 
-  - it: reaches the API server's internal port, trusting the chart's certificate
+  - it: reaches the API server's internal port by default
     asserts:
       - equal:
           path: data.API_SERVER_ADDRESS
           value: https://kargo-api-internal.NAMESPACE.svc
-      - equal:
-          path: data.API_SERVER_CA_CERT_PATH
-          value: /etc/kargo/api-ca.crt
 
   - it: reaches the API server's internal port over plain HTTP when it serves no TLS
     set:
@@ -256,8 +297,6 @@ tests:
       - equal:
           path: data.API_SERVER_ADDRESS
           value: http://kargo-api-internal.NAMESPACE.svc
-      - notExists:
-          path: data.API_SERVER_CA_CERT_PATH
 
   - it: is unaffected by the API server's public TLS settings
     set:
@@ -267,29 +306,6 @@ tests:
       - equal:
           path: data.API_SERVER_ADDRESS
           value: https://kargo-api-internal.NAMESPACE.svc
-      - equal:
-          path: data.API_SERVER_CA_CERT_PATH
-          value: /etc/kargo/api-ca.crt
-
-  - it: does not supply a CA when the internal port uses an existing Secret
-    set:
-      api.internal.tls.existingSecret: my-internal-cert
-    asserts:
-      - equal:
-          path: data.API_SERVER_ADDRESS
-          value: https://kargo-api-internal.NAMESPACE.svc
-      - notExists:
-          path: data.API_SERVER_CA_CERT_PATH
-
-  - it: does not supply a CA when the internal port's cert comes from another issuer
-    set:
-      api.internal.tls.certManager.issuerRef.name: my-issuer
-    asserts:
-      - equal:
-          path: data.API_SERVER_ADDRESS
-          value: https://kargo-api-internal.NAMESPACE.svc
-      - notExists:
-          path: data.API_SERVER_CA_CERT_PATH
 
   - it: reaches the API server at the configured address
     set:
@@ -298,8 +314,6 @@ tests:
       - equal:
           path: data.API_SERVER_ADDRESS
           value: https://kargo.example.com
-      - notExists:
-          path: data.API_SERVER_CA_CERT_PATH
 
   - it: has no API server address when the API is disabled
     set:
@@ -307,6 +321,9 @@ tests:
     asserts:
       - notExists:
           path: data.API_SERVER_ADDRESS
+
+  - it: names no API server CA file
+    asserts:
       - notExists:
           path: data.API_SERVER_CA_CERT_PATH
 

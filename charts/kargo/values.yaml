@@ -220,11 +220,11 @@ nats:
       ## @param nats.external.userPasswordSecret.passwordKey Key within the `Secret` specified by `nats.external.userPasswordSecret.name` that contains the password.
       passwordKey: password
     # TLS settings for the connection to the server. These may be combined with
-    # any of the credentials above. Setting either secret requires the server
-    # to use TLS.
+    # any of the credentials above. Setting clientCertSecret requires the server
+    # to use TLS. Otherwise, only a tls:// or wss:// URL does.
     tls:
       caSecret:
-        ## @param nats.external.tls.caSecret.name Name of a `Secret` in the release namespace containing PEM-encoded CA certificates with which Kargo components verify the certificate of the NATS server specified by `nats.external.url`. Leave empty to use the system's root CAs.
+        ## @param nats.external.tls.caSecret.name Name of a `Secret` in the release namespace containing PEM-encoded CA certificates with which Kargo components verify the certificate of the NATS server specified by `nats.external.url`. The certificates are added to the trust store of every Kargo component that connects to NATS, and a change to them takes effect when those components restart. Leave empty to use the system's root CAs.
         name: ""
         ## @param nats.external.tls.caSecret.key Key within the `Secret` specified by `nats.external.tls.caSecret.name` that contains the CA certificates.
         key: ca.crt
@@ -421,10 +421,8 @@ api:
       byo:
         ## @param api.oidc.dex.byo.enabled Whether to enable proxying to an externally-managed Dex server.
         enabled: false
-        ## @param api.oidc.dex.byo.serverAddress Address (scheme + host + optional port) at which the Kargo API server should reach the externally-managed Dex server. This is used for in-cluster traffic from the API server pod to Dex, not for what end-user clients see (clients see `api.oidc.issuerURL`). Defaults to `https://kargo-dex-server.<release.namespace>.svc` — matching the chart's convention for a Dex Service named `kargo-dex-server` in the release namespace.
+        ## @param api.oidc.dex.byo.serverAddress Address (scheme + host + optional port) at which the Kargo API server should reach the externally-managed Dex server. This is used for in-cluster traffic from the API server pod to Dex, not for what end-user clients see (clients see `api.oidc.issuerURL`). Defaults to `https://kargo-dex-server.<release.namespace>.svc` — matching the chart's convention for a Dex Service named `kargo-dex-server` in the release namespace. The API server will not trust the Dex server's certificate unless its CA is one the API server already trusts, or one supplied through `api.cabundle`.
         serverAddress: ""
-        ## @param api.oidc.dex.byo.caCertPath Path inside the Kargo API server container at which a CA certificate trusted by Dex is mounted. Optional. When set, the API server will use this certificate when making outbound TLS connections to the externally-managed Dex server. The cert itself must be made available via `api.containers` / `api.volumes` / `api.volumeMounts` (or another out-of-band mechanism).
-        caCertPath: ""
 
       ## @param api.oidc.dex.revisionHistoryLimit Number of old ReplicaSets the Dex server Deployment retains for rollback.
       revisionHistoryLimit: 10
@@ -586,10 +584,10 @@ api:
 
       # There is no provision for running Dex without TLS.
       tls:
-        ## @param api.oidc.dex.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for Dex to use, e.g. one written by a cert-manager `Certificate` you manage yourself. Besides `tls.crt` and `tls.key`, it **must** hold the issuing CA's cert under `ca.crt`, which the API server uses to verify Dex. If set, the chart creates no `Certificate` and `api.oidc.dex.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+        ## @param api.oidc.dex.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for Dex to use, e.g. one written by a cert-manager `Certificate` you manage yourself. The API server will not trust this cert unless configured to, e.g. through `api.cabundle`. If set, the chart creates no `Certificate` and `api.oidc.dex.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
         existingSecret: ""
         certManager:
-          ## @param api.oidc.dex.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The issuer **must** put its CA's cert in the Secret under `ca.crt`, which the API server uses to verify Dex. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+          ## @param api.oidc.dex.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The API server will not trust its certs unless configured to, e.g. through `api.cabundle`. If empty, the cert is issued by a CA that cert-manager creates for the chart, which the API server trusts automatically.
           issuerRef: {}
             # name: example-issuer
             # kind: ClusterIssuer
