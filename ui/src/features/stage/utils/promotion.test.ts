@@ -2,7 +2,12 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { getPromotionStartedAt, objectToYAML, promotionCompareFn } from './promotion';
+import {
+  getProgressStepIndex,
+  getPromotionStartedAt,
+  objectToYAML,
+  promotionCompareFn
+} from './promotion';
 
 test('promotionCompareFn', () => {
   expect(
@@ -170,5 +175,169 @@ describe('getPromotionStartedAt', () => {
         }
       })
     ).toBe('2000-01-01T01:01:02Z');
+  });
+});
+
+describe('getProgressStepIndex', () => {
+  const steps = [{ uses: 'a' }, { uses: 'b' }, { uses: 'c' }];
+  const startedAt = '2026-01-01T00:00:00Z';
+
+  test.each([
+    {
+      name: 'a pending Promotion points at no step',
+      promotion: { spec: { steps }, status: { phase: 'Pending' } },
+      expected: undefined
+    },
+    {
+      name: 'a Promotion with no phase yet points at no step',
+      promotion: { spec: { steps } },
+      expected: undefined
+    },
+    {
+      name: 'a running Promotion points at its current step',
+      promotion: { spec: { steps }, status: { phase: 'Running', currentStep: 1 } },
+      expected: 1
+    },
+    {
+      name: 'a running Promotion without a current step points at the first',
+      promotion: { spec: { steps }, status: { phase: 'Running' } },
+      expected: 0
+    },
+    {
+      name: 'a succeeded Promotion points at no step',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Succeeded',
+          currentStep: 2,
+          stepExecutionMetadata: [
+            { status: 'Succeeded' },
+            { status: 'Succeeded' },
+            { status: 'Succeeded' }
+          ]
+        }
+      },
+      expected: undefined
+    },
+    {
+      name: 'a failed Promotion points at the step that failed, not the last',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Failed',
+          currentStep: 2,
+          stepExecutionMetadata: [
+            { status: 'Succeeded' },
+            { status: 'Failed' },
+            { status: 'Skipped' }
+          ]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'a step that continues on error did not stop the Promotion',
+      promotion: {
+        spec: { steps: [{ uses: 'a', continueOnError: true }, { uses: 'b' }, { uses: 'c' }] },
+        status: {
+          phase: 'Failed',
+          currentStep: 2,
+          stepExecutionMetadata: [{ status: 'Failed' }, { status: 'Failed' }, { status: 'Skipped' }]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'an errored Promotion points at the step that errored',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Errored',
+          currentStep: 2,
+          stepExecutionMetadata: [
+            { status: 'Failed' },
+            { status: 'Errored' },
+            { status: 'Skipped' }
+          ]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'an aborted Promotion points at the step it was aborted in',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [
+            { status: 'Succeeded', startedAt },
+            { status: 'Aborted', startedAt }
+          ]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'an aborted Promotion points at the step it was aborted in, even one that continues on error',
+      promotion: {
+        spec: { steps: [{ uses: 'a' }, { uses: 'b', continueOnError: true }, { uses: 'c' }] },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [
+            { status: 'Succeeded', startedAt },
+            { status: 'Aborted', startedAt }
+          ]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'an aborted Promotion points at the step that was waiting to retry',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [
+            { status: 'Succeeded', startedAt },
+            { status: 'Errored', startedAt, errorCount: 1 }
+          ]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'a Promotion aborted before any step ran points at no step',
+      promotion: { spec: { steps }, status: { phase: 'Aborted' } },
+      expected: undefined
+    },
+    {
+      name: 'a Promotion aborted before its current step started points at no step',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [{ status: 'Succeeded', startedAt }, { alias: 'step-2' }]
+        }
+      },
+      expected: undefined
+    },
+    {
+      name: 'a Promotion that errored before its step started points at no step',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Errored',
+          currentStep: 1,
+          stepExecutionMetadata: [{ status: 'Succeeded' }, { alias: 'step-2' }]
+        }
+      },
+      expected: undefined
+    }
+  ])('$name', ({ promotion, expected }) => {
+    expect(getProgressStepIndex(promotion)).toBe(expected);
   });
 });

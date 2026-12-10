@@ -26,16 +26,17 @@ import (
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
+	"github.com/akuity/kargo/pkg/database/targetstatusstore"
 	"github.com/akuity/kargo/pkg/database/targetstore"
 	"github.com/akuity/kargo/pkg/event"
 	httputil "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/reconciler/nats"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/dex"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/rbac"
-	"github.com/akuity/kargo/pkg/server/targets"
 )
 
 //go:embed all:ui
@@ -51,6 +52,11 @@ type server struct {
 	// built from it. It is nil when the server runs without a database, in
 	// which case the endpoints for those resources respond 501.
 	db *database.Queries
+	// events is where the stores built from db publish an event after each
+	// write, for the controllers that drive the resources in the database.
+	// It is nil when the server runs without NATS, such as in local mode,
+	// in which case nothing is published.
+	events *nats.Publisher
 
 	// The following behaviors are overridable for testing purposes:
 
@@ -138,15 +144,9 @@ type server struct {
 		types.NamespacedName,
 	) (*rolloutsapi.AnalysisRun, error)
 
-	// listTargetsFn lists a Project's Targets from the database. It is nil
-	// when the server runs without one.
-	listTargetsFn func(context.Context, string) ([]kargoapi.Target, error)
-
 	// rolloutCreator creates the PromotionRollouts the promote endpoints
-	// yield for a target-aware Stage when this server creates rollouts; see
-	// config.ServerConfig.PromotionRolloutsEnabled. It is nil when the server
-	// does not, or runs without a database. The PromotionRollout endpoints
-	// share it.
+	// yield for a target-aware Stage. It is nil when the server runs without
+	// a database. The PromotionRollout endpoints share it.
 	rolloutCreator promotionrollouts.Creator
 
 	// Special authorizations:
@@ -160,17 +160,23 @@ type server struct {
 }
 
 type Server interface {
-	Serve(ctx context.Context, l net.Listener) error
+	// Serve serves the API until ctx is canceled or either listener fails:
+	// on public, which clients outside the cluster reach, and on internal,
+	// which components inside the cluster reach.
+	Serve(ctx context.Context, public, internal net.Listener) error
 }
 
 // NewServer returns a Server. The db may be nil, in which case the resources
-// that live in the database are unavailable; see the server's db field.
+// that live in the database are unavailable; see the server's db field. The
+// events may be nil, in which case writes to those resources are not
+// announced; see the server's events field.
 func NewServer(
 	cfg config.ServerConfig,
 	kubeClient kubernetes.Client,
 	rolesDB rbac.RolesDatabase,
 	sender event.Sender,
 	db *database.Queries,
+	events *nats.Publisher,
 ) Server {
 	s := &server{
 		cfg:     cfg,
@@ -178,6 +184,7 @@ func NewServer(
 		rolesDB: rolesDB,
 		sender:  sender,
 		db:      db,
+		events:  events,
 	}
 
 	s.getStageFn = api.GetStage
@@ -193,12 +200,11 @@ func NewServer(
 	s.patchFreightStatusFn = s.patchFreightStatus
 	s.authorizeFn = kubeClient.Authorize
 	if store := s.targetStore(); store != nil {
-		s.listTargetsFn = func(ctx context.Context, project string) ([]kargoapi.Target, error) {
-			return targets.ListFromStore(ctx, store, project)
-		}
-		if cfg.PromotionRolloutsEnabled {
-			s.rolloutCreator = promotionrollouts.NewCreator(s.rolloutStore(), store)
-		}
+		s.rolloutCreator = promotionrollouts.NewCreator(
+			s.rolloutStore(),
+			store,
+			cfg.PromotionRolloutCheck,
+		)
 	}
 	s.getAnalysisTemplateFn = rollouts.GetAnalysisTemplate
 	s.getClusterAnalysisTemplateFn = rollouts.GetClusterAnalysisTemplate
@@ -207,8 +213,8 @@ func NewServer(
 	return s
 }
 
-func (s *server) Serve(ctx context.Context, l net.Listener) error {
-	logger := logging.LoggerFromContext(ctx)
+// Serve implements Server.
+func (s *server) Serve(ctx context.Context, public, internal net.Listener) error {
 	mux := http.NewServeMux()
 
 	mux.Handle("/healthz", newHealthHandler())
@@ -263,35 +269,27 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 		}).Handler(handler)
 	}
 
-	protocols := new(http.Protocols)
-	protocols.SetHTTP1(true)
-	protocols.SetHTTP2(true)
-	protocols.SetUnencryptedHTTP2(true)
+	return s.serveHTTP(ctx, handler, public, internal)
+}
+
+// serveHTTP serves handler on both listeners until ctx is canceled or either
+// listener fails, which stops the other.
+func (s *server) serveHTTP(
+	ctx context.Context,
+	handler http.Handler,
+	public net.Listener,
+	internal net.Listener,
+) error {
+	logger := logging.LoggerFromContext(ctx)
 
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: time.Minute,
-		Protocols:         protocols,
 	}
 
-	errCh := make(chan error)
-	go func() {
-		if s.cfg.TLSConfig != nil {
-			errCh <- srv.ServeTLS(
-				l,
-				s.cfg.TLSConfig.CertPath,
-				s.cfg.TLSConfig.KeyPath,
-			)
-		} else {
-			errCh <- srv.Serve(l)
-		}
-	}()
-
-	logger.Info(
-		"Server is listening",
-		"tls", s.cfg.TLSConfig != nil,
-		"address", l.Addr().String(),
-	)
+	errCh := make(chan error, 2)
+	go func() { errCh <- srv.Serve(public) }()
+	go func() { errCh <- srv.Serve(internal) }()
 
 	select {
 	case <-ctx.Done():
@@ -302,7 +300,13 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
-		return err
+		closeErr := srv.Close()
+		// Closing srv stops the other listener; wait for it. It may have
+		// failed on its own, too.
+		if otherErr := <-errCh; !errors.Is(otherErr, http.ErrServerClosed) {
+			err = errors.Join(err, otherErr)
+		}
+		return errors.Join(err, closeErr)
 	}
 }
 
@@ -464,5 +468,14 @@ func (s *server) rolloutStore() promotionrolloutstore.Store {
 	if s.db == nil {
 		return nil
 	}
-	return promotionrolloutstore.New(s.db)
+	return promotionrolloutstore.New(s.db, s.events)
+}
+
+// targetStatusStore returns the store that reads what is on record about
+// promotion to Targets, or nil when the server runs without a database.
+func (s *server) targetStatusStore() targetstatusstore.Store {
+	if s.db == nil {
+		return nil
+	}
+	return targetstatusstore.New(s.db)
 }

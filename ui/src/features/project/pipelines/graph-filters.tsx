@@ -1,14 +1,15 @@
-import { faCircleNodes, faList, faObjectGroup, faSearch } from '@fortawesome/free-solid-svg-icons';
+import { faCircleNodes, faList, faSearch } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { Button, Card, Input, Segmented, Select, Space } from 'antd';
-import { useMemo } from 'react';
+import { Card, Input, Segmented, Select, Space } from 'antd';
+import classNames from 'classnames';
 
 import { WarehouseExpanded } from '@ui/extend/types';
 import { Freight, Stage } from '@ui/gen/api/v2/models';
 
 import { useFreightTimelineControllerContext } from './context/freight-timeline-controller-context';
+import { DisplaySettingsButton } from './display-settings-button';
+import { floatingSurfaceBorderColor, floatingSurfaceClassName } from './floating-surface';
 import { FreightTimelineFilterButton } from './freight/freight-timeline-filter-button';
-import { groupNodes } from './group-nodes';
 
 type GraphFiltersProps = {
   warehouses: WarehouseExpanded[];
@@ -22,13 +23,14 @@ type GraphFiltersProps = {
 export const GraphFilters = (props: GraphFiltersProps) => {
   const filterContext = useFreightTimelineControllerContext();
 
-  const stackedNodesParents = useMemo(
-    () => groupNodes(props.stages, props.warehouses).filter(Boolean),
-    [props.stages, props.warehouses]
-  );
-
   return (
-    <Card size='small' className={props.className} styles={{ body: { padding: 8 } }}>
+    <Card
+      size='small'
+      // floats over the graph like the freight timeline, on the same surface
+      className={classNames(floatingSurfaceClassName, props.className)}
+      style={{ borderColor: floatingSurfaceBorderColor }}
+      styles={{ body: { padding: 8 } }}
+    >
       <Space size={8}>
         <Select
           mode='multiple'
@@ -43,7 +45,9 @@ export const GraphFilters = (props: GraphFiltersProps) => {
           onChange={(warehouses) =>
             filterContext?.setPreferredFilter({
               ...filterContext?.preferredFilter,
-              warehouses
+              warehouses,
+              // the freight timeline's own Warehouse may now be filtered out
+              freightTimelineWarehouse: ''
             })
           }
         />
@@ -62,27 +66,27 @@ export const GraphFilters = (props: GraphFiltersProps) => {
           onChange={(e) => filterContext?.setStageSearch(e.target.value)}
         />
 
-        <FreightTimelineFilterButton freights={props.freights} />
-
-        <Button
-          title='Group stages'
-          icon={<FontAwesomeIcon icon={faObjectGroup} />}
-          onClick={() => {
-            filterContext?.setPreferredFilter({
-              ...filterContext?.preferredFilter,
-              stackedNodesParents
-            });
-          }}
-          disabled={stackedNodesParents.length < 1 || props.pipelineView !== 'graph'}
-        />
-
         <Segmented
+          // The stock track is about the color of this translucent toolbar
+          // in both themes; darken it so the switch reads as one control.
+          className='!bg-black/[0.08] dark:!bg-black/30'
           value={props.pipelineView}
           options={[
             { value: 'graph', icon: <FontAwesomeIcon icon={faCircleNodes} /> },
             { value: 'list', icon: <FontAwesomeIcon icon={faList} /> }
           ]}
           onChange={props.setPipelineView}
+        />
+
+        <FreightTimelineFilterButton
+          freights={props.freights}
+          warehouses={props.warehouses.map((warehouse) => warehouse?.metadata?.name || '')}
+        />
+
+        <DisplaySettingsButton
+          stages={props.stages}
+          warehouses={props.warehouses}
+          pipelineView={props.pipelineView}
         />
       </Space>
     </Card>

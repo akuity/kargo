@@ -92,10 +92,27 @@ over its alias.
 
 :::
 
-By default, the freight timeline shows the `Warehouse` name for each freight.
-You can also enable alias display in the freight timeline filter: click the _funnel icon_ in the freight timeline, then check the box next to <Hlt>Alias</Hlt> to show alias names on the freight timeline:
+The freight timeline labels each piece of freight with its alias. When the
+project has more than one `Warehouse`, it groups consecutive freight from the
+same `Warehouse` under that `Warehouse`'s name. Click a `Warehouse`'s name to see
+only the freight it produced, and the arrow beside the name to go back to
+freight from every `Warehouse`. The same choice is under <Hlt>Warehouse</Hlt>
+behind the _funnel icon_ in the pipeline toolbar.
 
-![Freight Alias Name](./img/freight-alias-name.png)
+Each piece of freight in the timeline lists its artifacts. An artifact that
+differs from the previous piece of freight from the same `Warehouse` is shown
+in blue, and one that is the same is grayed out, so you can see at a glance
+what a piece of freight brings. Any difference counts, including an older
+version or a new tag on the same image or commit. Hover over an artifact to
+see which it is. The oldest freight from a `Warehouse` has nothing to compare
+with, so all of its artifacts are blue.
+
+To show or hide aliases, click the _gear icon_ in the pipeline toolbar, then
+turn the <Hlt>Alias</Hlt> switch on or off. To see which `Warehouse`
+subscription discovered each artifact, turn on <Hlt>Subscription names</Hlt> in
+the same menu. The timeline then names each artifact's subscription beside its
+version, as the pipeline graph names it. Until you choose, the names are shown
+when any `Warehouse` in the project has more than four subscriptions.
 
 :::note
 
@@ -283,6 +300,18 @@ kargo get freight \
    `Stage`s (if any) are actively using it:
 
    ![Kargo Freight Timeline](img/kargo-freight.png)
+
+:::info
+
+You can also drag a piece of `Freight` from the timeline, by the grip of dots in
+the bottom-right corner of its card, and drop it onto a `Stage`. Hold
+<kbd>Shift</kbd> as you drop it to promote right away, without the confirmation
+step. <Hlt>Instant promote from upstream</Hlt> in the `Stage` menu works the
+same way. Either way, you stay on the pipeline and can follow the `Promotion`
+from there. If the `Freight` isn't yet eligible for the `Stage`, you're still
+asked to approve it manually first.
+
+:::
 
 </TabItem>
 <TabItem value="cli" label="Using the CLI">

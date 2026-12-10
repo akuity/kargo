@@ -35,6 +35,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: kargo-dex-server
+      automountServiceAccountToken: {{ .Values.api.oidc.dex.automountServiceAccountToken | default false }}
       {{- with .Values.api.oidc.dex.affinity | default .Values.global.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
@@ -120,7 +121,7 @@ spec:
         projected:
           sources:
           - secret:
-              name: {{ .Values.api.oidc.dex.tls.secretName }}
+              name: {{ .Values.api.oidc.dex.tls.existingSecret | default "kargo-dex-server-cert" }}
               items:
               - key: tls.crt
                 path: tls.crt

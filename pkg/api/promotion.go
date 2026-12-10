@@ -2,11 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-	"time"
+	"sync"
 
 	"github.com/oklog/ulid/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,6 +16,14 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/server/user"
+)
+
+// promotionULIDMu serializes the clock read with promotionULIDEntropy.
+// ulid.Make does not, so concurrent callers can reorder names minted within
+// one millisecond.
+var (
+	promotionULIDMu      sync.Mutex
+	promotionULIDEntropy = ulid.Monotonic(rand.Reader, 0)
 )
 
 // PromotionAliasSeparator is the separator used in the alias of an inflated
@@ -120,7 +129,11 @@ func generatePromotionStyleName(prefix, freight string) string {
 		)
 	}
 
-	parts := []string{prefix, ulid.Make().String(), shortHash}
+	promotionULIDMu.Lock()
+	id := ulid.MustNew(ulid.Now(), promotionULIDEntropy)
+	promotionULIDMu.Unlock()
+
+	parts := []string{prefix, id.String(), shortHash}
 	return strings.ToLower(strings.Join(parts, promotionNameSeparator))
 }
 
@@ -162,7 +175,7 @@ func RefreshPromotion(
 			Name:      namespacedName.Name,
 		},
 	}
-	if err := patchAnnotation(ctx, c, promo, kargoapi.AnnotationKeyRefresh, time.Now().Format(time.RFC3339)); err != nil {
+	if err := RefreshObject(ctx, c, promo); err != nil {
 		return nil, fmt.Errorf("refresh: %w", err)
 	}
 	return promo, nil
@@ -206,22 +219,13 @@ func AbortPromotion(
 	return patchAnnotation(ctx, c, promotion, kargoapi.AnnotationKeyAbort, ar.String())
 }
 
-// promotionRequestKind is the Kind of the one resource permitted to own a
-// Promotion that promotes to a Target.
-const promotionRequestKind = "PromotionRequest"
-
 // StageAwaitsPromotion returns whether the Stage has recorded the Promotion
 // as one it is currently promoting through. The Promotion reconciler does
 // not run a Promotion until the Stage does so; this is what serializes
 // promotions.
 //
 // The Stage's own Promotions are serialized one at a time by the Stage's
-// current Promotion. A Promotion to one of the Stage's Targets is instead
-// admitted by the Stage's current PromotionRequest: all children of the
-// current request run at once -- a request creates at most one child per
-// Target, so Promotions to distinct Targets run in parallel and Promotions
-// to the same Target never contend -- while the children of a queued
-// request wait for the current round of fan-out to end.
+// current Promotion.
 //
 // A PromotionRollout's child is admitted as soon as it exists. The Stage
 // records nothing about rollouts: they are serialized where they live, in the
@@ -237,26 +241,11 @@ func StageAwaitsPromotion(
 		return true
 	}
 	if promo.Spec.Target != "" {
-		owner := PromotionRequestOwner(promo)
-		return owner != "" &&
-			stage.Status.CurrentPromotionRequest != nil &&
-			owner == stage.Status.CurrentPromotionRequest.Name
+		// Only a PromotionRollout promotes to a Target.
+		return false
 	}
 	return stage.Status.CurrentPromotion != nil &&
 		stage.Status.CurrentPromotion.Name == promo.Name
-}
-
-// PromotionRequestOwner returns the name of the PromotionRequest that owns
-// the Promotion, or an empty string if the Promotion is not the child of
-// one.
-func PromotionRequestOwner(promo *kargoapi.Promotion) string {
-	owner := metav1.GetControllerOf(promo)
-	if owner != nil &&
-		owner.APIVersion == kargoapi.GroupVersion.String() &&
-		owner.Kind == promotionRequestKind {
-		return owner.Name
-	}
-	return ""
 }
 
 // ComparePromotionByPhaseAndCreationTime compares two Promotions by their

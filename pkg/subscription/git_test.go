@@ -3,16 +3,21 @@ package subscription
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/controller/git"
 	"github.com/akuity/kargo/pkg/controller/git/commit"
 	"github.com/akuity/kargo/pkg/credentials"
+	libExec "github.com/akuity/kargo/pkg/exec"
+	"github.com/akuity/kargo/pkg/telemetry"
+	"github.com/akuity/kargo/pkg/telemetry/telemetrytest"
 )
 
 // fakeSelector is a manual fake implementation of commit.Selector for testing
@@ -270,6 +275,186 @@ func Test_gitSubscriber_DiscoverArtifacts(t *testing.T) {
 	}
 }
 
+func Test_gitSubscriber_DiscoverArtifacts_tracing(t *testing.T) {
+	const repoURL = "https://example.com/repo"
+	observed := &kargoapi.GitDiscoveryRefs{BranchHead: "abc"}
+	last := kargoapi.GitDiscoveryResult{RepoURL: repoURL, ObservedRefs: observed}
+	newSubscriber := func(listRefsErr, selectErr error) *gitSubscriber {
+		return &gitSubscriber{
+			credentialsDB: &credentials.FakeDB{},
+			newSelectorFn: func(
+				context.Context,
+				kargoapi.GitSubscription,
+				*git.RepoCredentials,
+			) (commit.Selector, error) {
+				return &fakeSelector{
+					listRefsFn: func(context.Context) (*kargoapi.GitDiscoveryRefs, error) {
+						return observed, listRefsErr
+					},
+					selectFn: func(context.Context) ([]kargoapi.DiscoveredCommit, error) {
+						return nil, selectErr
+					},
+				}, nil
+			},
+		}
+	}
+	testCases := []struct {
+		name       string
+		subscriber *gitSubscriber
+		last       any
+		cancel     bool
+		wantErr    bool
+		assert     func(*testing.T, []sdktrace.ReadOnlySpan)
+	}{
+		{
+			name:       "refs unchanged",
+			subscriber: newSubscriber(nil, nil),
+			last:       last,
+			assert: func(t *testing.T, spans []sdktrace.ReadOnlySpan) {
+				telemetrytest.EndedSpan(t, spans, "Git ls-remote")
+				for _, s := range spans {
+					require.NotEqual(t, "Git select commits", s.Name())
+				}
+				require.Contains(
+					t,
+					telemetrytest.EndedSpan(t, spans, "parent").Attributes(),
+					telemetry.CloneSkippedKey.Bool(true),
+				)
+			},
+		},
+		{
+			name:       "refs changed",
+			subscriber: newSubscriber(nil, nil),
+			assert: func(t *testing.T, spans []sdktrace.ReadOnlySpan) {
+				telemetrytest.EndedSpan(t, spans, "Git select commits")
+				require.Contains(
+					t,
+					telemetrytest.EndedSpan(t, spans, "parent").Attributes(),
+					telemetry.CloneSkippedKey.Bool(false),
+				)
+			},
+		},
+		{
+			// A failed ls-remote falls back to cloning: not the span's error.
+			name:       "ls-remote fails",
+			subscriber: newSubscriber(errors.New("something went wrong"), nil),
+			last:       last,
+			assert: func(t *testing.T, spans []sdktrace.ReadOnlySpan) {
+				lsRemote := telemetrytest.EndedSpan(t, spans, "Git ls-remote")
+				require.Equal(t, codes.Unset, lsRemote.Status().Code)
+				require.Empty(t, lsRemote.Events())
+				telemetrytest.EndedSpan(t, spans, "Git select commits")
+			},
+		},
+		{
+			// A git killed on cancellation fails with an ExitError.
+			name:       "select canceled",
+			subscriber: newSubscriber(nil, &libExec.ExitError{ExitCode: 143}),
+			cancel:     true,
+			wantErr:    true,
+			assert: func(t *testing.T, spans []sdktrace.ReadOnlySpan) {
+				span := telemetrytest.EndedSpan(t, spans, "Git select commits")
+				require.Equal(t, codes.Unset, span.Status().Code)
+				require.Empty(t, span.Events())
+			},
+		},
+		{
+			name:       "select fails",
+			subscriber: newSubscriber(nil, errors.New("something went wrong")),
+			wantErr:    true,
+			assert: func(t *testing.T, spans []sdktrace.ReadOnlySpan) {
+				span := telemetrytest.EndedSpan(t, spans, "Git select commits")
+				require.Equal(t, codes.Error, span.Status().Code)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Not parallel: installs a global tracer provider.
+			ended := telemetrytest.RecordSpans(t)
+			ctx, parent := otel.Tracer("test").Start(t.Context(), "parent")
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if testCase.cancel {
+				cancel()
+			}
+			_, err := testCase.subscriber.DiscoverArtifacts(
+				ctx,
+				"fake-project",
+				kargoapi.RepoSubscription{
+					Name: "fake-sub",
+					Git:  &kargoapi.GitSubscription{RepoURL: repoURL},
+				},
+				testCase.last,
+			)
+			if testCase.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			parent.End()
+			testCase.assert(t, ended())
+		})
+	}
+}
+
+func Test_gitSubscriber_DiscoverArtifacts_categoryNotEnabled(t *testing.T) {
+	const repoURL = "https://example.com/repo"
+	observed := &kargoapi.GitDiscoveryRefs{BranchHead: "abc"}
+	subscriber := &gitSubscriber{
+		credentialsDB: &credentials.FakeDB{},
+		newSelectorFn: func(
+			context.Context,
+			kargoapi.GitSubscription,
+			*git.RepoCredentials,
+		) (commit.Selector, error) {
+			return &fakeSelector{
+				listRefsFn: func(context.Context) (*kargoapi.GitDiscoveryRefs, error) {
+					return observed, nil
+				},
+				selectFn: func(context.Context) ([]kargoapi.DiscoveredCommit, error) {
+					return nil, nil
+				},
+			}, nil
+		},
+	}
+	testCases := []struct {
+		name string
+		last any
+	}{
+		{
+			name: "refs unchanged",
+			last: kargoapi.GitDiscoveryResult{RepoURL: repoURL, ObservedRefs: observed},
+		},
+		{name: "refs changed"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Not parallel: installs a global tracer provider.
+			ended := telemetrytest.RecordSpans(t)
+			// discovery is off by default.
+			telemetrytest.SetCategories(t, "default")
+			ctx, parent := otel.Tracer("test").Start(t.Context(), "parent")
+			_, err := subscriber.DiscoverArtifacts(
+				ctx,
+				"fake-project",
+				kargoapi.RepoSubscription{
+					Name: "fake-sub",
+					Git:  &kargoapi.GitSubscription{RepoURL: repoURL},
+				},
+				testCase.last,
+			)
+			require.NoError(t, err)
+			parent.End()
+			// No spans of its own, and nothing on the caller's span.
+			spans := ended()
+			require.Len(t, spans, 1)
+			require.Equal(t, "parent", spans[0].Name())
+			require.Empty(t, spans[0].Attributes())
+		})
+	}
+}
+
 func Test_gitRefsEqual(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -376,7 +561,7 @@ func Test_gitSubscriber_ApplySubscriptionDefaults(t *testing.T) {
 	})
 }
 
-func Test_gitURLRegex(t *testing.T) {
+func Test_gitSchema_repoURL(t *testing.T) {
 	cases := map[string]bool{
 		"":             false,
 		":":            false,
@@ -420,12 +605,12 @@ func Test_gitURLRegex(t *testing.T) {
 	}
 	for input, expected := range cases {
 		t.Run(input, func(t *testing.T) {
-			require.Equal(t, expected, gitURLRegex.MatchString(input))
+			require.Equal(t, expected, schemaAccepts(t, "git", "repoURL", input))
 		})
 	}
 }
 
-func Test_branchRegex(t *testing.T) {
+func Test_gitSchema_branch(t *testing.T) {
 	cases := map[string]bool{
 		"":             false,
 		"foo/bar":      true,
@@ -440,7 +625,7 @@ func Test_branchRegex(t *testing.T) {
 	}
 	for input, expected := range cases {
 		t.Run(input, func(t *testing.T) {
-			require.Equal(t, expected, branchRegex.MatchString(input))
+			require.Equal(t, expected, schemaAccepts(t, "git", "branch", input))
 		})
 	}
 }
@@ -452,129 +637,88 @@ func Test_gitSubscriber_ValidateSubscription(t *testing.T) {
 		assertions func(*testing.T, field.ErrorList)
 	}{
 		{
-			name: "RepoURL empty",
-			sub: kargoapi.GitSubscription{
-				RepoURL: "",
-			},
-			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.repoURL", errs[0].Field)
-				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
-			},
-		},
-		{
-			name: "RepoURL invalid format",
-			sub: kargoapi.GitSubscription{
-				RepoURL: "bogus",
-			},
-			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.repoURL", errs[0].Field)
-				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
-			},
-		},
-		{
-			name: "RepoURL is an SSH URL",
-			sub: kargoapi.GitSubscription{
-				RepoURL: "git@github.com:akuity/kargo.git",
-			},
-			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotEmpty(t, errs)
-				require.Equal(t, "git.repoURL", errs[0].Field)
-				require.Contains(t, errs[0].Detail, "only HTTP(S) URLs are supported")
-			},
-		},
-		{
-			name: "Branch too long",
-			sub: kargoapi.GitSubscription{
-				RepoURL: "https://github.com/akuity/kargo.git",
-				Branch:  "a" + strings.Repeat("b", 255),
-			},
-			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.branch", errs[0].Field)
-				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
-			},
-		},
-		{
-			name: "Branch invalid pattern",
-			sub: kargoapi.GitSubscription{
-				RepoURL: "https://github.com/akuity/kargo.git",
-				Branch:  "-invalid",
-			},
-			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.branch", errs[0].Field)
-				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
-			},
-		},
-		{
-			name: "CommitSelectionStrategy invalid",
-			sub: kargoapi.GitSubscription{
-				RepoURL:                 "https://github.com/akuity/kargo.git",
-				CommitSelectionStrategy: "InvalidStrategy",
-			},
-			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.commitSelectionStrategy", errs[0].Field)
-				require.Equal(t, field.ErrorTypeNotSupported, errs[0].Type)
-			},
-		},
-		{
 			name: "invalid semverConstraint",
 			sub: kargoapi.GitSubscription{
 				RepoURL:          "https://github.com/akuity/kargo.git",
 				SemverConstraint: "bogus",
 			},
 			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
+				require.Len(t, errs, 1)
 				require.Equal(t, "git.semverConstraint", errs[0].Field)
 				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
 			},
 		},
 		{
-			name: "DiscoveryLimit too small",
+			name: "invalid expressionFilter",
 			sub: kargoapi.GitSubscription{
-				RepoURL:        "https://github.com/akuity/kargo.git",
-				DiscoveryLimit: 0,
+				RepoURL:          "https://github.com/akuity/kargo.git",
+				ExpressionFilter: "(1 + 2",
 			},
 			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.discoveryLimit", errs[0].Field)
+				require.Len(t, errs, 1)
+				require.Equal(t, "git.expressionFilter", errs[0].Field)
 				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
 			},
 		},
 		{
-			name: "DiscoveryLimit too large",
+			name: "invalid semverConstraint and expressionFilter",
 			sub: kargoapi.GitSubscription{
-				RepoURL:        "https://github.com/akuity/kargo.git",
-				DiscoveryLimit: 101,
+				RepoURL:          "https://github.com/akuity/kargo.git",
+				SemverConstraint: "bogus",
+				ExpressionFilter: "(1 + 2",
 			},
 			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.NotNil(t, errs)
-				require.True(t, len(errs) > 0)
-				require.Equal(t, "git.discoveryLimit", errs[0].Field)
+				require.Len(t, errs, 2)
+				require.Equal(t, "git.semverConstraint", errs[0].Field)
+				require.Equal(t, "git.expressionFilter", errs[1].Field)
+			},
+		},
+		{
+			name: "expressionFilter with misspelled variable",
+			sub: kargoapi.GitSubscription{
+				RepoURL:          "https://github.com/akuity/kargo.git",
+				ExpressionFilter: "authr == 'kent'",
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Len(t, errs, 1)
+				require.Equal(t, "git.expressionFilter", errs[0].Field)
 				require.Equal(t, field.ErrorTypeInvalid, errs[0].Type)
+				require.Contains(t, errs[0].Detail, "unknown name authr")
+			},
+		},
+		{
+			name: "expressionFilter with variable unavailable to strategy",
+			sub: kargoapi.GitSubscription{
+				RepoURL:                 "https://github.com/akuity/kargo.git",
+				CommitSelectionStrategy: kargoapi.CommitSelectionStrategySemVer,
+				ExpressionFilter:        "commitDate > date('2025-01-01')",
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Len(t, errs, 1)
+				require.Equal(t, "git.expressionFilter", errs[0].Field)
+				require.Contains(t, errs[0].Detail, "unknown name commitDate")
+			},
+		},
+		{
+			name: "valid tag-based expressionFilter",
+			sub: kargoapi.GitSubscription{
+				RepoURL:                 "https://github.com/akuity/kargo.git",
+				CommitSelectionStrategy: kargoapi.CommitSelectionStrategySemVer,
+				ExpressionFilter:        "creatorDate > date('2025-01-01')",
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
 			},
 		},
 		{
 			name: "valid",
 			sub: kargoapi.GitSubscription{
-				RepoURL:                 "https://github.com/akuity/kargo.git",
-				Branch:                  "main",
-				CommitSelectionStrategy: kargoapi.CommitSelectionStrategyNewestFromBranch,
-				SemverConstraint:        "^1.0.0",
-				DiscoveryLimit:          20,
+				RepoURL:          "https://github.com/akuity/kargo.git",
+				SemverConstraint: "^1.0.0",
+				ExpressionFilter: "!(subject contains 'skip-ci')",
 			},
 			assertions: func(t *testing.T, errs field.ErrorList) {
-				require.Nil(t, errs)
+				require.Empty(t, errs)
 			},
 		},
 	}

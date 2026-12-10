@@ -12,7 +12,7 @@ domain is needed.
 
 | Path | Description |
 |------|-------------|
-| `api/v1alpha1/` | CRD types (Warehouse, Freight, Stage, Promotion, Project, etc.). Separate Go module |
+| `api/v1alpha1/` | CRD types (Warehouse, Freight, Stage, Promotion, Project, etc.) |
 | `cmd/controlplane/` | Back end entry point -- single binary with subcommands: `api`, `controller`, `management-controller`, `kubernetes-webhooks`, `external-webhooks`, `garbage-collector` |
 | `cmd/cli/` | CLI entry point |
 | `pkg/server/` | API server handlers, exposing Kargo's REST API (used by both the CLI and UI). |
@@ -100,6 +100,33 @@ installing prerequisites (cert-manager, Argo CD, Argo Rollouts) idempotently.
   tests
 - `make hack-tilt-down` to undeploy Kargo (preserves prerequisites)
 - `make hack-kind-down` / `make hack-k3d-down` to destroy the cluster entirely
+
+### Database migrations
+
+Goose migrations live in `db/migrations/`. Goose identifies each one by the
+numeric prefix of its file name. Two files with the same prefix fail the
+`migrate` Job, every control plane component that opens the database, and
+`make test-db`:
+
+```plaintext
+found duplicate migration version 20261127000000
+```
+
+Always create a migration with Goose, which uses the current UTC time down to
+the second:
+
+```bash
+go tool goose -dir db/migrations create create_widgets sql
+# → db/migrations/20261209174512_create_widgets.sql
+```
+
+Never write the version by hand, and never pad it with zeros
+(`20261209000000`). Two branches created on the same day then collide. If
+`main` gained a migration with your version while your branch was open,
+recreate yours with `goose create` and delete the old file.
+
+See the contributor guide (`docs/docs/60-contributor-guide/`) for writing and
+applying migrations.
 
 ### Code generation
 
@@ -634,3 +661,12 @@ Use `git commit -s` to add this automatically.
   understanding the underlying issue
 - **Minimize blast radius.** Prefer small, focused changes. If a fix touches
   many files, consider whether a simpler approach exists
+
+## Security
+
+### Reporting vulnerabilities
+
+Never disclose a vulnerability, or a suspected one, in a public issue or pull
+request. Report it privately through a GitHub security advisory, as described
+in [`SECURITY.md`](SECURITY.md). The bug report template carries this same
+warning, but issues opened through the GitHub API or `gh` never show it.

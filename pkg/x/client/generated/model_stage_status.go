@@ -27,8 +27,8 @@ type StageStatus struct {
 	Conditions []V1Condition `json:"conditions,omitempty"`
 	// CurrentPromotion is a reference to the currently Running promotion.
 	CurrentPromotion *PromotionReference `json:"currentPromotion,omitempty"`
-	// CurrentPromotionRequest is a reference to the PromotionRequest currently fanning Freight out to this Stage's Targets. It is absent for a Stage that governs no Targets.  Fanning Freight out to Targets is a Kargo Enterprise-only feature. Kargo OSS maintains this field all the same, but the PromotionRequest it refers to never gets further than being marked Errored for that reason.  +optional
-	CurrentPromotionRequest *PromotionRequestReference `json:"currentPromotionRequest,omitempty"`
+	// CurrentPromotionRollout is a reference to the PromotionRollout this Stage is promoting through. A PromotionRollout does not start until its Stage names it here, and the Stage names the next one only once it has recorded the one before it and is not still to verify the Freight it is on. The reference stays until the Stage has recorded how that PromotionRollout ended. It is absent for a Stage that governs no Targets.  +optional
+	CurrentPromotionRollout *PromotionRolloutReference `json:"currentPromotionRollout,omitempty"`
 	// EffectiveAutoPromotionHolds is the set of auto-promotion holds in effect right now. It is recomputed every reconciliation from AutoPromotionHolds plus the newest in-flight Promotions, and unlike AutoPromotionHolds is not durable. Clients should read this map to reflect current hold state.
 	EffectiveAutoPromotionHolds *map[string]AutoPromotionHold `json:"effectiveAutoPromotionHolds,omitempty"`
 	// FreightHistory is a list of recent Freight selections that were deployed to the Stage. By default, the last ten Freight selections are stored. The first item in the list is the most recent Freight selection and currently deployed to the Stage, subsequent items are older selections.
@@ -41,8 +41,8 @@ type StageStatus struct {
 	LastHandledRefresh *string `json:"lastHandledRefresh,omitempty"`
 	// LastPromotion is a reference to the last completed promotion.
 	LastPromotion *PromotionReference `json:"lastPromotion,omitempty"`
-	// LastPromotionRequest is a reference to the last PromotionRequest to reach a terminal phase. It is absent for a Stage that governs no Targets, and only ever moves forward, so it outlives the PromotionRequest it refers to.  +optional
-	LastPromotionRequest *PromotionRequestReference `json:"lastPromotionRequest,omitempty"`
+	// LastPromotionRollout is a reference to the last PromotionRollout whose outcome this Stage has recorded. It is absent for a Stage that governs no Targets, and only ever moves forward: its number marks how far through its PromotionRollouts the Stage has read.  +optional
+	LastPromotionRollout *PromotionRolloutReference `json:"lastPromotionRollout,omitempty"`
 	// Metadata is a map of arbitrary metadata associated with the Stage. This is useful for storing additional information about the Stage that can be shared across promotions, verifications, or other processes.
 	Metadata map[string]any `json:"metadata,omitempty"`
 	// ObservedGeneration represents the .metadata.generation that this Stage status was reconciled against.
@@ -196,36 +196,36 @@ func (o *StageStatus) SetCurrentPromotion(v PromotionReference) {
 	o.CurrentPromotion = &v
 }
 
-// GetCurrentPromotionRequest returns the CurrentPromotionRequest field value if set, zero value otherwise.
-func (o *StageStatus) GetCurrentPromotionRequest() PromotionRequestReference {
-	if o == nil || IsNil(o.CurrentPromotionRequest) {
-		var ret PromotionRequestReference
+// GetCurrentPromotionRollout returns the CurrentPromotionRollout field value if set, zero value otherwise.
+func (o *StageStatus) GetCurrentPromotionRollout() PromotionRolloutReference {
+	if o == nil || IsNil(o.CurrentPromotionRollout) {
+		var ret PromotionRolloutReference
 		return ret
 	}
-	return *o.CurrentPromotionRequest
+	return *o.CurrentPromotionRollout
 }
 
-// GetCurrentPromotionRequestOk returns a tuple with the CurrentPromotionRequest field value if set, nil otherwise
+// GetCurrentPromotionRolloutOk returns a tuple with the CurrentPromotionRollout field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *StageStatus) GetCurrentPromotionRequestOk() (*PromotionRequestReference, bool) {
-	if o == nil || IsNil(o.CurrentPromotionRequest) {
+func (o *StageStatus) GetCurrentPromotionRolloutOk() (*PromotionRolloutReference, bool) {
+	if o == nil || IsNil(o.CurrentPromotionRollout) {
 		return nil, false
 	}
-	return o.CurrentPromotionRequest, true
+	return o.CurrentPromotionRollout, true
 }
 
-// HasCurrentPromotionRequest returns a boolean if a field has been set.
-func (o *StageStatus) HasCurrentPromotionRequest() bool {
-	if o != nil && !IsNil(o.CurrentPromotionRequest) {
+// HasCurrentPromotionRollout returns a boolean if a field has been set.
+func (o *StageStatus) HasCurrentPromotionRollout() bool {
+	if o != nil && !IsNil(o.CurrentPromotionRollout) {
 		return true
 	}
 
 	return false
 }
 
-// SetCurrentPromotionRequest gets a reference to the given PromotionRequestReference and assigns it to the CurrentPromotionRequest field.
-func (o *StageStatus) SetCurrentPromotionRequest(v PromotionRequestReference) {
-	o.CurrentPromotionRequest = &v
+// SetCurrentPromotionRollout gets a reference to the given PromotionRolloutReference and assigns it to the CurrentPromotionRollout field.
+func (o *StageStatus) SetCurrentPromotionRollout(v PromotionRolloutReference) {
+	o.CurrentPromotionRollout = &v
 }
 
 // GetEffectiveAutoPromotionHolds returns the EffectiveAutoPromotionHolds field value if set, zero value otherwise.
@@ -420,36 +420,36 @@ func (o *StageStatus) SetLastPromotion(v PromotionReference) {
 	o.LastPromotion = &v
 }
 
-// GetLastPromotionRequest returns the LastPromotionRequest field value if set, zero value otherwise.
-func (o *StageStatus) GetLastPromotionRequest() PromotionRequestReference {
-	if o == nil || IsNil(o.LastPromotionRequest) {
-		var ret PromotionRequestReference
+// GetLastPromotionRollout returns the LastPromotionRollout field value if set, zero value otherwise.
+func (o *StageStatus) GetLastPromotionRollout() PromotionRolloutReference {
+	if o == nil || IsNil(o.LastPromotionRollout) {
+		var ret PromotionRolloutReference
 		return ret
 	}
-	return *o.LastPromotionRequest
+	return *o.LastPromotionRollout
 }
 
-// GetLastPromotionRequestOk returns a tuple with the LastPromotionRequest field value if set, nil otherwise
+// GetLastPromotionRolloutOk returns a tuple with the LastPromotionRollout field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *StageStatus) GetLastPromotionRequestOk() (*PromotionRequestReference, bool) {
-	if o == nil || IsNil(o.LastPromotionRequest) {
+func (o *StageStatus) GetLastPromotionRolloutOk() (*PromotionRolloutReference, bool) {
+	if o == nil || IsNil(o.LastPromotionRollout) {
 		return nil, false
 	}
-	return o.LastPromotionRequest, true
+	return o.LastPromotionRollout, true
 }
 
-// HasLastPromotionRequest returns a boolean if a field has been set.
-func (o *StageStatus) HasLastPromotionRequest() bool {
-	if o != nil && !IsNil(o.LastPromotionRequest) {
+// HasLastPromotionRollout returns a boolean if a field has been set.
+func (o *StageStatus) HasLastPromotionRollout() bool {
+	if o != nil && !IsNil(o.LastPromotionRollout) {
 		return true
 	}
 
 	return false
 }
 
-// SetLastPromotionRequest gets a reference to the given PromotionRequestReference and assigns it to the LastPromotionRequest field.
-func (o *StageStatus) SetLastPromotionRequest(v PromotionRequestReference) {
-	o.LastPromotionRequest = &v
+// SetLastPromotionRollout gets a reference to the given PromotionRolloutReference and assigns it to the LastPromotionRollout field.
+func (o *StageStatus) SetLastPromotionRollout(v PromotionRolloutReference) {
+	o.LastPromotionRollout = &v
 }
 
 // GetMetadata returns the Metadata field value if set, zero value otherwise.
@@ -570,8 +570,8 @@ func (o StageStatus) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.CurrentPromotion) {
 		toSerialize["currentPromotion"] = o.CurrentPromotion
 	}
-	if !IsNil(o.CurrentPromotionRequest) {
-		toSerialize["currentPromotionRequest"] = o.CurrentPromotionRequest
+	if !IsNil(o.CurrentPromotionRollout) {
+		toSerialize["currentPromotionRollout"] = o.CurrentPromotionRollout
 	}
 	if !IsNil(o.EffectiveAutoPromotionHolds) {
 		toSerialize["effectiveAutoPromotionHolds"] = o.EffectiveAutoPromotionHolds
@@ -591,8 +591,8 @@ func (o StageStatus) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.LastPromotion) {
 		toSerialize["lastPromotion"] = o.LastPromotion
 	}
-	if !IsNil(o.LastPromotionRequest) {
-		toSerialize["lastPromotionRequest"] = o.LastPromotionRequest
+	if !IsNil(o.LastPromotionRollout) {
+		toSerialize["lastPromotionRollout"] = o.LastPromotionRollout
 	}
 	if !IsNil(o.Metadata) {
 		toSerialize["metadata"] = o.Metadata

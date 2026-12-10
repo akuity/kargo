@@ -555,11 +555,15 @@ issued the shard a credential for, bound to the `kargo-controller`
 ClusterRole. Each token lives for `API_SERVER_TOKEN_LIFETIME` (an hour by
 default) and is replaced once most of that has passed.
 
-The chart points a controller installed beside the API server at the API
-server's `Service` and, when it generated the API server's certificate, hands
-the controller its CA (`API_SERVER_CA_CERT_PATH`). A controller installed
-elsewhere, such as a shard in another cluster, is given the address at which
-it reaches the API server through `controller.apiServer.address`. Each
+The API server listens on two ports: a public one (`PORT`, `8080` by default)
+and an internal one (`INTERNAL_PORT`, `8081` by default), each with its own TLS
+settings (`TLS_*` and `INTERNAL_TLS_*`). The chart points a controller installed
+beside the API server at the internal port, through the `kargo-api-internal`
+`Service`, and, when the chart's own CA issued that port's certificate, hands
+the controller that CA (`API_SERVER_CA_CERT_PATH`). A
+controller installed elsewhere, such as a shard in another cluster, is given
+the address at which it reaches the API server through
+`controller.apiServer.address`. Each
 request is bounded by `API_SERVER_TIMEOUT` (30 seconds by default), so an
 API server that accepts a connection and then hangs cannot hold a reconcile
 open indefinitely.
@@ -584,6 +588,31 @@ the `metadata.resourceVersion` or `metadata.uid` it read is refused with
 `409 Conflict` if the Target changed in between. There is no watch on
 Targets: the database offers no change feed, so the UI polls the list every
 few seconds instead.
+
+Where a Target stands with each Stage that governs it is not recorded
+anywhere. The API server derives it on request, from the mirrored Promotions
+and the PromotionRollouts, and serves it read-only for pages that show a
+whole fleet:
+
+- `/v1beta1/projects/{project}/target-statuses` lists one entry per Target
+  and governing Stage, a page at a time: its state, the last Promotion to
+  it, the Freight it is on per origin, and whether it is behind the Stage.
+- `/v1beta1/projects/{project}/target-statuses/summary` counts those entries
+  by state, per Stage and per Target.
+- `/v1beta1/projects/{project}/targets/{target}/promotions` lists the
+  Promotions to one Target, newest first, a page at a time. The mirrored
+  rows are kept past their Promotions' deletion, so the list reaches back
+  past the Promotions Kubernetes still has.
+
+Which Stages govern a Target is not recorded either: each request matches the
+Stages' selectors against the Targets' labels, as creating a PromotionRollout
+does. A Stage's current Freight, which a Target is behind when it is on
+anything else, is read from the Stage's status, since the database does not
+hold it. The state of an entry is derived in one place, the
+`ListTargetStatuses` query in `db/queries/target_statuses.sql`, which also
+does the counting, so a count and the entries it counts cannot disagree; its
+vocabulary is `targetstatusstore.State`. Target health is not recorded, so no
+state speaks of it.
 
 To open a `psql` session against it:
 

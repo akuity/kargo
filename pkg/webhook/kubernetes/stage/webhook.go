@@ -120,6 +120,9 @@ func (w *webhook) Default(ctx context.Context, stage *kargoapi.Stage) error {
 	}
 
 	if req.Operation == admissionv1.Create || req.Operation == admissionv1.Update {
+		if stage.IsTargetAware() {
+			w.targetAwareDefaults(stage)
+		}
 		if verReq, ok := api.ReverifyAnnotationValue(stage.Annotations); ok {
 			var oldVerReq *kargoapi.VerificationRequest
 			if oldStage != nil {
@@ -159,6 +162,13 @@ func (w *webhook) Default(ctx context.Context, stage *kargoapi.Stage) error {
 		}
 	}
 	return nil
+}
+
+func (w *webhook) targetAwareDefaults(stage *kargoapi.Stage) {
+	// Set verification mode to PerStage
+	if stage.Spec.Targets.Verification != nil && stage.Spec.Targets.Verification.VerificationRunMode == "" {
+		stage.Spec.Targets.Verification.VerificationRunMode = kargoapi.VerificationRunModePerStage
+	}
 }
 
 func (w *webhook) ValidateCreate(
@@ -275,7 +285,40 @@ func (w *webhook) validateTargets(path *field.Path, targets *kargoapi.StageTarge
 		return errs
 	}
 	errs = append(errs, w.validateUpdateStrategy(path.Child("updateStrategy"), targets.UpdateStrategy)...)
+	if targets.Verification != nil {
+		// Nothing reads the verification updateStrategy, so it is not
+		// validated here.
+		if err := w.validateVerificationRunMode(
+			path.Child("verification", "runMode"),
+			targets.Verification.VerificationRunMode,
+		); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errs
+}
+
+// validateVerificationRunMode rejects any run mode other than the known ones.
+// An empty run mode is valid and means the default.
+func (w *webhook) validateVerificationRunMode(
+	path *field.Path,
+	runMode kargoapi.VerificationRunMode,
+) *field.Error {
+	switch runMode {
+	case "",
+		kargoapi.VerificationRunModePerStage,
+		kargoapi.VerificationRunModePerTarget:
+		return nil
+	default:
+		return field.NotSupported(
+			path,
+			runMode,
+			[]kargoapi.VerificationRunMode{
+				kargoapi.VerificationRunModePerStage,
+				kargoapi.VerificationRunModePerTarget,
+			},
+		)
+	}
 }
 
 func (w *webhook) validateUpdateStrategy(

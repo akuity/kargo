@@ -72,6 +72,7 @@ All URIs are relative to *http://localhost*
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
 *CoreAPI* | [**AbortPromotion**](docs/CoreAPI.md#abortpromotion) | **Post** /v1beta1/projects/{project}/promotions/{promotion}/abort | Abort a Promotion
+*CoreAPI* | [**AbortPromotionRollout**](docs/CoreAPI.md#abortpromotionrollout) | **Post** /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts/{number}/abort | Abort a PromotionRollout
 *CoreAPI* | [**ApproveFreight**](docs/CoreAPI.md#approvefreight) | **Post** /v1beta1/projects/{project}/freight/{freight-name-or-alias}/approve | Approve Freight for promotion to a Stage
 *CoreAPI* | [**CreateProjectConfigMap**](docs/CoreAPI.md#createprojectconfigmap) | **Post** /v1beta1/projects/{project}/configmaps | Create a project-level ConfigMap
 *CoreAPI* | [**CreatePromotionRollout**](docs/CoreAPI.md#createpromotionrollout) | **Post** /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts | Create a PromotionRollout
@@ -94,26 +95,28 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**GetProjectConfig**](docs/CoreAPI.md#getprojectconfig) | **Get** /v1beta1/projects/{project}/config | Retrieve ProjectConfig
 *CoreAPI* | [**GetProjectConfigMap**](docs/CoreAPI.md#getprojectconfigmap) | **Get** /v1beta1/projects/{project}/configmaps/{configmap} | Retrieve a project-level ConfigMap
 *CoreAPI* | [**GetPromotion**](docs/CoreAPI.md#getpromotion) | **Get** /v1beta1/projects/{project}/promotions/{promotion} | Retrieve a Promotion
-*CoreAPI* | [**GetPromotionRequest**](docs/CoreAPI.md#getpromotionrequest) | **Get** /v1beta1/projects/{project}/promotion-requests/{promotion-request} | Retrieve a PromotionRequest
 *CoreAPI* | [**GetPromotionRollout**](docs/CoreAPI.md#getpromotionrollout) | **Get** /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts/{number} | Retrieve a PromotionRollout
+*CoreAPI* | [**GetPromotionRolloutFreightCollection**](docs/CoreAPI.md#getpromotionrolloutfreightcollection) | **Get** /v1beta1/projects/{project}/promotion-rollouts/{id}/freight-collection | Retrieve the FreightCollection a PromotionRollout recorded
 *CoreAPI* | [**GetPromotionTask**](docs/CoreAPI.md#getpromotiontask) | **Get** /v1beta1/projects/{project}/promotion-tasks/{promotion-task} | Retrieve a PromotionTask
 *CoreAPI* | [**GetSharedConfigMap**](docs/CoreAPI.md#getsharedconfigmap) | **Get** /v1beta1/shared/configmaps/{configmap} | Retrieve a shared ConfigMap
 *CoreAPI* | [**GetStage**](docs/CoreAPI.md#getstage) | **Get** /v1beta1/projects/{project}/stages/{stage} | Retrieve a Stage
 *CoreAPI* | [**GetStageLinks**](docs/CoreAPI.md#getstagelinks) | **Get** /v1beta1/projects/{project}/stages/{stage}/links | Retrieve deep links for a Stage resource
 *CoreAPI* | [**GetSystemConfigMap**](docs/CoreAPI.md#getsystemconfigmap) | **Get** /v1beta1/system/configmaps/{configmap} | Retrieve a system-level ConfigMap
 *CoreAPI* | [**GetTarget**](docs/CoreAPI.md#gettarget) | **Get** /v1beta1/projects/{project}/targets/{target-name} | Retrieve a Target
+*CoreAPI* | [**GetTargetStatusSummary**](docs/CoreAPI.md#gettargetstatussummary) | **Get** /v1beta1/projects/{project}/target-statuses/summary | Summarize Target statuses
 *CoreAPI* | [**GetWarehouse**](docs/CoreAPI.md#getwarehouse) | **Get** /v1beta1/projects/{project}/warehouses/{warehouse} | Retrieve a Warehouse
 *CoreAPI* | [**ListClusterPromotionTasks**](docs/CoreAPI.md#listclusterpromotiontasks) | **Get** /v1beta1/shared/cluster-promotion-tasks | List ClusterPromotionTasks
 *CoreAPI* | [**ListImages**](docs/CoreAPI.md#listimages) | **Get** /v1beta1/projects/{project}/images | List container images
 *CoreAPI* | [**ListProjectConfigMaps**](docs/CoreAPI.md#listprojectconfigmaps) | **Get** /v1beta1/projects/{project}/configmaps | List project-level ConfigMaps
 *CoreAPI* | [**ListProjects**](docs/CoreAPI.md#listprojects) | **Get** /v1beta1/projects | List projects
-*CoreAPI* | [**ListPromotionRequests**](docs/CoreAPI.md#listpromotionrequests) | **Get** /v1beta1/projects/{project}/promotion-requests | List PromotionRequests
 *CoreAPI* | [**ListPromotionRollouts**](docs/CoreAPI.md#listpromotionrollouts) | **Get** /v1beta1/projects/{project}/promotion-rollouts | List PromotionRollouts
 *CoreAPI* | [**ListPromotionTasks**](docs/CoreAPI.md#listpromotiontasks) | **Get** /v1beta1/projects/{project}/promotion-tasks | List PromotionTasks
 *CoreAPI* | [**ListPromotions**](docs/CoreAPI.md#listpromotions) | **Get** /v1beta1/projects/{project}/promotions | List Promotions
 *CoreAPI* | [**ListSharedConfigMaps**](docs/CoreAPI.md#listsharedconfigmaps) | **Get** /v1beta1/shared/configmaps | List shared ConfigMaps
 *CoreAPI* | [**ListStages**](docs/CoreAPI.md#liststages) | **Get** /v1beta1/projects/{project}/stages | List Stages
 *CoreAPI* | [**ListSystemConfigMaps**](docs/CoreAPI.md#listsystemconfigmaps) | **Get** /v1beta1/system/configmaps | List system-level ConfigMaps
+*CoreAPI* | [**ListTargetPromotions**](docs/CoreAPI.md#listtargetpromotions) | **Get** /v1beta1/projects/{project}/targets/{target-name}/promotions | List a Target&#39;s Promotions
+*CoreAPI* | [**ListTargetStatuses**](docs/CoreAPI.md#listtargetstatuses) | **Get** /v1beta1/projects/{project}/target-statuses | List Target statuses
 *CoreAPI* | [**ListTargets**](docs/CoreAPI.md#listtargets) | **Get** /v1beta1/projects/{project}/targets | List Targets
 *CoreAPI* | [**ListWarehouses**](docs/CoreAPI.md#listwarehouses) | **Get** /v1beta1/projects/{project}/warehouses | List Warehouses
 *CoreAPI* | [**PatchFreightAlias**](docs/CoreAPI.md#patchfreightalias) | **Patch** /v1beta1/projects/{project}/freight/{freight-name-or-alias}/alias | Patch a Freight resource&#39;s alias
@@ -301,19 +304,10 @@ Class | Method | HTTP request | Description
  - [PromotionPolicy](docs/PromotionPolicy.md)
  - [PromotionPolicySelector](docs/PromotionPolicySelector.md)
  - [PromotionReference](docs/PromotionReference.md)
- - [PromotionRequest](docs/PromotionRequest.md)
- - [PromotionRequestList](docs/PromotionRequestList.md)
- - [PromotionRequestPhase](docs/PromotionRequestPhase.md)
- - [PromotionRequestReference](docs/PromotionRequestReference.md)
- - [PromotionRequestSpec](docs/PromotionRequestSpec.md)
- - [PromotionRequestStatus](docs/PromotionRequestStatus.md)
- - [PromotionRequestSummary](docs/PromotionRequestSummary.md)
- - [PromotionRequestTarget](docs/PromotionRequestTarget.md)
- - [PromotionRequestTargetStatus](docs/PromotionRequestTargetStatus.md)
- - [PromotionRequestUpdateStrategy](docs/PromotionRequestUpdateStrategy.md)
  - [PromotionRollout](docs/PromotionRollout.md)
  - [PromotionRolloutList](docs/PromotionRolloutList.md)
  - [PromotionRolloutPhase](docs/PromotionRolloutPhase.md)
+ - [PromotionRolloutReference](docs/PromotionRolloutReference.md)
  - [PromotionRolloutSpec](docs/PromotionRolloutSpec.md)
  - [PromotionRolloutStatus](docs/PromotionRolloutStatus.md)
  - [PromotionRolloutSummary](docs/PromotionRolloutSummary.md)
@@ -394,12 +388,21 @@ Class | Method | HTTP request | Description
  - [StepExecutionMetadata](docs/StepExecutionMetadata.md)
  - [TagMap](docs/TagMap.md)
  - [Target](docs/Target.md)
+ - [TargetFreight](docs/TargetFreight.md)
  - [TargetList](docs/TargetList.md)
+ - [TargetPromotion](docs/TargetPromotion.md)
+ - [TargetPromotionList](docs/TargetPromotionList.md)
  - [TargetSpec](docs/TargetSpec.md)
  - [TargetStageStatus](docs/TargetStageStatus.md)
+ - [TargetState](docs/TargetState.md)
  - [TargetStats](docs/TargetStats.md)
  - [TargetStatus](docs/TargetStatus.md)
+ - [TargetStatusEntry](docs/TargetStatusEntry.md)
+ - [TargetStatusList](docs/TargetStatusList.md)
+ - [TargetStatusStageSummary](docs/TargetStatusStageSummary.md)
+ - [TargetStatusSummary](docs/TargetStatusSummary.md)
  - [TargetUpdateStrategy](docs/TargetUpdateStrategy.md)
+ - [TargetVerificaitonSpec](docs/TargetVerificaitonSpec.md)
  - [UpdateConfigMapRequest](docs/UpdateConfigMapRequest.md)
  - [UpdateGenericCredentialsRequest](docs/UpdateGenericCredentialsRequest.md)
  - [UpdateRepoCredentialsRequest](docs/UpdateRepoCredentialsRequest.md)

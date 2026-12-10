@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -54,13 +53,7 @@ func RefreshWarehouse(
 			Name:      namespacedName.Name,
 		},
 	}
-	if err := patchAnnotation(
-		ctx,
-		c,
-		warehouse,
-		kargoapi.AnnotationKeyRefresh,
-		time.Now().Format(time.RFC3339),
-	); err != nil {
+	if err := RefreshObject(ctx, c, warehouse); err != nil {
 		return nil, fmt.Errorf("refresh: %w", err)
 	}
 	return warehouse, nil
@@ -90,7 +83,7 @@ type ListWarehouseFreightOptions struct {
 	RequiredSoakTime *metav1.Duration
 	// AvailabilityStrategy specifies the semantics for how Freight is determined
 	// to be available. If not set, the default is to consider Freight available
-	// if it has been verified in any of the provided VerifiedIn stages.
+	// only if it has been verified in all of the provided VerifiedIn stages.
 	// IMPORTANT: This is also applied to Freight matched using the VerifiedBefore
 	// condition.
 	AvailabilityStrategy kargoapi.FreightAvailabilityStrategy
@@ -148,8 +141,14 @@ func ListFreightFromWarehouse(
 
 	// Construct selectors for listing Freight using the configured AvailabilityStrategy
 	// semantics.
-	switch opts.AvailabilityStrategy {
+	strategy := opts.AvailabilityStrategy.OrDefault()
+	switch strategy {
 	case kargoapi.FreightAvailabilityStrategyAll:
+		if len(opts.VerifiedIn) == 0 {
+			// Without any VerifiedIn stages, the selector below would match
+			// every Freight from the Warehouse.
+			break
+		}
 		// Query for Freight that is verified in ALL the VerifiedIn stages.
 		sels := make([]fields.Selector, 1, len(opts.VerifiedIn)+2)
 		sels[0] = warehouseSelector
@@ -163,7 +162,7 @@ func ListFreightFromWarehouse(
 			sels = append(sels, currentlyInSelector)
 		}
 		fieldSelectors = append(fieldSelectors, fields.AndSelectors(sels...))
-	case kargoapi.FreightAvailabilityStrategyOneOf, "":
+	case kargoapi.FreightAvailabilityStrategyOneOf:
 		// Query for Freight that is verified in ANY of the VerifiedIn stages.
 		for _, stage := range opts.VerifiedIn {
 			sels := make([]fields.Selector, 2, 3)
@@ -238,7 +237,7 @@ func ListFreightFromWarehouse(
 		// the specified VerifiedIn Stages if AvailabilityStrategy is set to All.
 		// Otherwise, include Freight if it has passed the soak time in a single
 		// Stage.
-		if opts.AvailabilityStrategy == kargoapi.FreightAvailabilityStrategyAll {
+		if strategy == kargoapi.FreightAvailabilityStrategyAll {
 			// If Freight is verified in ALL upstream Stages, then it is
 			// available.
 			if verifiedStages.Equal(sets.New(opts.VerifiedIn...)) {

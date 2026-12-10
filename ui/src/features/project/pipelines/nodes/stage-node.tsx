@@ -1,25 +1,24 @@
 import { useDroppable } from '@dnd-kit/core';
 import {
-  faBarsStaggered,
-  faExternalLink,
+  faArrowLeft,
+  faEllipsisVertical,
   faMinus,
-  faTruckArrowRight
+  faShareNodes
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { useMutation } from '@tanstack/react-query';
-import { Button, Card, Dropdown, Flex, message, Space, Typography } from 'antd';
+import { Button, Card, Dropdown, Flex, message } from 'antd';
+import { ItemType } from 'antd/es/menu/interface';
 import classNames from 'classnames';
 import { formatDistance } from 'date-fns';
-import { ReactNode, useMemo } from 'react';
-import { generatePath, Link, useNavigate } from 'react-router-dom';
+import { CSSProperties, useMemo } from 'react';
+import { generatePath, Link } from 'react-router-dom';
 
-import { withBasePath } from '@ui/config/base-path';
 import { paths } from '@ui/config/paths';
-import { useExtensionsContext } from '@ui/extensions/extensions-context';
-import { HealthStatusIcon } from '@ui/features/common/health-status/health-status-icon';
+import { useStageControllerStatus } from '@ui/features/common/stage-status/use-stage-controller-status';
 import { IAction, useActionContext } from '@ui/features/project/pipelines/context/action-context';
-import { ArgoCDLink } from '@ui/features/project/pipelines/nodes/argocd-link';
-import { queryFreightsRest, useApproveFreight } from '@ui/gen/api/v2/core/core';
+import { useArgoCDMenuItems } from '@ui/features/project/pipelines/nodes/use-argocd-links';
+import { useCurrentPromotionRef } from '@ui/features/stage/use-promotion-rollouts';
+import { useApproveFreight } from '@ui/gen/api/v2/core/core';
 import { Stage } from '@ui/gen/api/v2/models';
 
 import { useDictionaryContext } from '../context/dictionary-context';
@@ -29,49 +28,51 @@ import { AutoPromotionStatusIcon } from '../promotion/auto-promotion-status-icon
 import { DropOverlay } from '../promotion/drag-and-drop/drop-overlay';
 import { isPromotionWindowClosed } from '../promotion/promotion-window';
 
-import { AnalysisRunLogsLink } from './analysis-run-logs-link';
 import style from './node-size-source-of-truth.module.less';
 import { useGetPromotionDropdownItems } from './promotion/use-get-promotion-dropdown-items';
-import { PullRequestLink } from './pull-request-link';
+import { splitOnMatch } from './split-on-match';
 import { StageFreight } from './stage-freight';
 import {
   getLastPromotionDate,
   getLastPromotionRef,
-  getStageHealth,
   isStageControlFlow,
   useHideStageIfInPromotionMode,
-  useStageHeaderStyle
+  useStageAccentColor
 } from './stage-meta-utils';
-import { StageNodePhase } from './stage-node-phase';
-import { StepWaitingLabel } from './step-waiting-label';
+import { StageNodeHealth } from './stage-node-health';
+import { StageNodeStatus } from './stage-node-status';
+import styles from './stage-node.module.less';
 
-import './stage-node.less';
-
-export const StageNode = (props: { stage: Stage }) => {
+export const StageNode = (props: {
+  stage: Stage;
+  // Shown in place of the stack it is stacked in, the node leads its header
+  // with a way back to the stack, and has no stacking of its own to offer.
+  onBack?: () => void;
+}) => {
   const stageName = props.stage?.metadata?.name || '';
+  const projectName = props.stage?.metadata?.namespace || '';
 
-  const navigate = useNavigate();
-  const { promotionStepExtensions } = useExtensionsContext();
   const dictionaryContext = useDictionaryContext();
   const graphContext = useGraphContext();
   const actionContext = useActionContext();
 
   const stageNodeIndex = useMemo(() => stageIndexer.index(props.stage), [props.stage]);
 
-  const headerStyle = useStageHeaderStyle(props.stage);
+  const accentColor = useStageAccentColor(props.stage);
 
   const autoPromotionMode = dictionaryContext?.stageAutoPromotionMap?.[stageName];
 
-  const stageHealth = getStageHealth(props.stage);
-
   const controlFlow = isStageControlFlow(props.stage);
 
-  const hideStage = useHideStageIfInPromotionMode(props.stage);
+  // A Stage with a color of its own states it twice: outright in the thicker
+  // top border, and as a wash behind the header. That border takes 3px more
+  // than a plain one, which the body's top padding gives back so the content
+  // sits in the same place either way -- and which the header is told about,
+  // so its wash reaches the border instead of stopping short of it.
+  const accentBorder = Boolean(accentColor) && !controlFlow;
+  const bodyPaddingTop = accentBorder ? 8 : 11;
 
-  const queryFreightMutation = useMutation({
-    mutationFn: (payload: { project: string; stage: string }) =>
-      queryFreightsRest(payload.project, { stage: payload.stage })
-  });
+  const hideStage = useHideStageIfInPromotionMode(props.stage);
 
   const totalSubscribersToThisStage = dictionaryContext?.subscribersByStage?.[stageName]?.size || 0;
 
@@ -89,161 +90,221 @@ export const StageNode = (props: { stage: Stage }) => {
 
   const { dropdownItems, resumeAutoPromotionDrawer } = useGetPromotionDropdownItems(props.stage);
 
-  let descriptionItems: ReactNode;
+  const argoCDMenuItems = useArgoCDMenuItems(props.stage);
+
+  // More than one way to promote folds into a submenu, so the menu reads as
+  // one line per kind of action. A Stage with a single way keeps it in place.
+  const promotionItems: ItemType[] =
+    dropdownItems.length > 1
+      ? [
+          {
+            key: 'promote-menu',
+            label: 'Promote',
+            children: dropdownItems
+          }
+        ]
+      : dropdownItems;
+
+  // One menu for everything the node can do: the Stage's Argo CD Applications
+  // first, the promotion actions after a divider.
+  const menuItems: ItemType[] = [
+    ...(argoCDMenuItems.length
+      ? [...argoCDMenuItems, { type: 'divider' as const, key: 'argocd-divider' }]
+      : []),
+    ...promotionItems
+  ];
+
+  const currentPromotion = useCurrentPromotionRef(props.stage);
+
+  // A dead controller leaves the promotion it was running recorded on the
+  // Stage, so the Stage looks mid-promotion for good. Status reports it as
+  // Failed, and the glow should not say otherwise.
+  const { isControllerDead } = useStageControllerStatus(props.stage);
+
+  const isPromoting = Boolean(currentPromotion) && !isControllerDead;
 
   const lastPromotion = getLastPromotionDate(props.stage);
   const lastPromotionPath = getLastPromotionRef(props.stage)?.path;
 
-  if (!controlFlow) {
-    descriptionItems = (
-      <Flex className='text-[10px]' gap={8} wrap vertical>
-        <Flex gap={24} justify='center'>
-          <StageNodePhase stage={props.stage} />
-          {stageHealth?.status && (
-            <Flex align='center' gap={4}>
-              {stageHealth?.status}
-              <HealthStatusIcon noTooltip className='text-[8px]' health={stageHealth} />
-            </Flex>
-          )}
-        </Flex>
+  // The footer is the date of the last promotion and nothing else now that
+  // the waiting tags have moved up into the status band, so a Stage that has
+  // never been promoted to has nothing to put there. Rendering the row anyway
+  // left its top margin hanging under the card as a stray gap.
+  const showFooter = Boolean(lastPromotion && lastPromotionPath);
 
-        <center>
-          <PullRequestLink stage={props.stage} />
+  const stagePath = generatePath(paths.stage, { name: projectName, stageName });
 
-          {promotionStepExtensions
-            .filter((ext) => ext.waitingLabel)
-            .map((ext) => (
-              <StepWaitingLabel
-                key={ext.identifier}
-                stage={props.stage}
-                stepUses={ext.identifier}
-                label={ext.waitingLabel!.label}
-                icon={ext.waitingLabel!.icon}
-              />
-            ))}
+  const requestedFreightNames =
+    props.stage.spec?.requestedFreight?.map((f) => f.origin?.name) || [];
+  const promotionWindowClosed = isPromotionWindowClosed(props.stage);
 
-          {dictionaryContext?.hasAnalysisRunLogsUrlTemplate && (
-            <AnalysisRunLogsLink stage={props.stage} />
-          )}
-        </center>
-      </Flex>
-    );
-  }
-
-  const { isOver, setNodeRef } = useDroppable({
+  const { active, isOver, setNodeRef } = useDroppable({
     id: props.stage.metadata?.name || 'stage-node',
-    data: {
-      requestedFreightNames: props.stage.spec?.requestedFreight?.map((f) => f.origin?.name) || [],
-      promotionWindowClosed: isPromotionWindowClosed(props.stage)
-    }
+    data: { requestedFreightNames, promotionWindowClosed }
   });
+
+  // whether this Stage can take the Freight being dragged, if any
+  const dropEligible =
+    Boolean(active) && requestedFreightNames.includes(active?.data.current?.originName);
+
+  // Stages that can't take the Freight fall back for the whole drag, so the
+  // ones that can stand out. A hovered one comes back to say why not.
+  const dropDimmed = Boolean(active) && !dropEligible && !isOver;
+  const dropTarget = isOver && dropEligible && !promotionWindowClosed;
+
+  // the name with each occurrence of the search query marked, the way a
+  // browser's find-in-page marks it, rather than lighting up the whole card
+  const nameParts = useMemo(
+    () => splitOnMatch(stageName, graphContext?.stageSearchQuery || ''),
+    [stageName, graphContext?.stageSearchQuery]
+  );
 
   return (
     <div
       ref={setNodeRef}
       style={{
-        transform: isOver ? 'scale(0.98)' : undefined,
-        transition: 'transform 0.1s ease, opacity 0.2s ease'
+        opacity: dropDimmed ? 0.4 : undefined,
+        transition: 'opacity 0.2s ease'
       }}
     >
       <Card
+        // AntD's own card styles match these selectors, so radius and padding
+        // are set here rather than lost to a specificity tie in the
+        // stylesheet.
+        //
+        // The Stage's color is the card's own top border rather than a strip
+        // laid inside it. A border follows the card's corners exactly, so
+        // there is nothing to align and nothing to clip.
+        style={
+          {
+            borderRadius: 10,
+            borderTop: accentBorder ? `4px solid ${accentColor}` : undefined,
+            // The color the header washes itself with. Left unset -- a control
+            // flow Stage, or any Stage at all with colors turned off -- the
+            // wash's color-mix has nothing to resolve and the header stays
+            // flat.
+            '--stage-accent': accentBorder ? accentColor : undefined,
+            '--stage-head-pull': `${bodyPaddingTop}px`
+          } as CSSProperties
+        }
         styles={{
-          header: {
-            ...headerStyle,
-            textShadow: '1px 1px 2px rgba(0, 0, 0, 0.15)',
-            paddingRight: '8px',
-            lineHeight: 1
-          },
           body: {
+            padding: `${bodyPaddingTop}px 10px 10px`,
             height: '100%',
             position: 'relative'
           }
         }}
-        title={
-          <>
-            <AutoPromotionStatusIcon
-              stage={props.stage}
-              autoPromotionEnabled={Boolean(autoPromotionMode)}
-            />
-            <span className='text-xs text-wrap mr-auto'>{props.stage.metadata?.name}</span>
-          </>
-        }
-        extra={
-          <Space size={6}>
-            <ArgoCDLink
-              stage={props.stage}
-              buttonProps={{
-                size: 'small',
-                icon: (
-                  <img
-                    src={withBasePath('/argo-logo.svg')}
-                    alt='ArgoCD'
-                    style={{ width: '18px' }}
-                  />
-                )
-              }}
-            />
-            <Dropdown
-              trigger={['click']}
-              classNames={{ root: 'w-fit' }}
-              menu={{
-                items: dropdownItems
-              }}
-            >
-              <Button
-                size='small'
-                loading={queryFreightMutation.isPending}
-                icon={<FontAwesomeIcon icon={faTruckArrowRight} size='sm' />}
-              />
-            </Dropdown>
-            <Button
-              icon={<FontAwesomeIcon icon={faBarsStaggered} />}
-              size='small'
-              onClick={() =>
-                navigate(
-                  generatePath(paths.stage, {
-                    name: props.stage?.metadata?.namespace,
-                    stageName: props.stage?.metadata?.name
-                  })
-                )
-              }
-            />
-          </Space>
-        }
-        className={classNames(
-          'stage-node',
-          style['stage-node-size'],
-          {
-            'opacity-40': hideStage,
-            'stage-node--search-match': graphContext?.matchedStageIndices?.has(stageNodeIndex)
-          },
-          'postiion-relative'
-        )}
+        className={classNames(styles.node, style['stage-node-size'], {
+          'opacity-40': hideStage,
+          [styles.controlFlow]: controlFlow,
+          // no color to band the header with, so it is ruled off instead
+          [styles.uncolored]: !accentBorder,
+          // the drop glow stands in for the promoting one while freight hovers
+          // the Stage -- it draws a box-shadow of its own that would hide it
+          [styles.promoting]: isPromoting && !dropTarget,
+          [styles.dropTarget]: dropTarget
+        })}
         size='small'
-        // variant='borderless'
       >
-        <DropOverlay isOver={isOver} stage={props.stage} />
-        {controlFlow && (
-          <Typography.Text type='secondary'>
-            <FontAwesomeIcon icon={faTruckArrowRight} className='mr-2' />
-            Control Flow
-          </Typography.Text>
+        <Flex align='center' gap={8} className={classNames(styles.header, 'min-w-0')}>
+          {props.onBack && (
+            <Button
+              size='small'
+              type='text'
+              className={classNames(styles.action, 'flex-none')}
+              title='Back to the stack'
+              aria-label='Back to the stack'
+              icon={<FontAwesomeIcon icon={faArrowLeft} />}
+              onClick={props.onBack}
+            />
+          )}
+
+          {/* everything up to the action buttons opens the Stage */}
+          <Link to={stagePath} className={styles.title}>
+            {controlFlow ? (
+              <span className={classNames(styles.dot, styles.dotMuted)} />
+            ) : (
+              accentColor && (
+                <span className={styles.dot} style={{ backgroundColor: accentColor }} />
+              )
+            )}
+
+            <div className='min-w-0 flex-1'>
+              <Flex align='center' className='min-w-0'>
+                <AutoPromotionStatusIcon
+                  stage={props.stage}
+                  autoPromotionEnabled={Boolean(autoPromotionMode)}
+                />
+                <span className={styles.name} title={stageName}>
+                  {nameParts.map((part, i) =>
+                    part.match ? (
+                      <mark key={i} className={styles.searchHit}>
+                        {part.text}
+                      </mark>
+                    ) : (
+                      part.text
+                    )
+                  )}
+                </span>
+              </Flex>
+            </div>
+          </Link>
+
+          <Dropdown trigger={['click']} classNames={{ root: 'w-fit' }} menu={{ items: menuItems }}>
+            <Button
+              size='small'
+              type='text'
+              className={classNames(styles.action, 'flex-none')}
+              title='Actions'
+              icon={<FontAwesomeIcon icon={faEllipsisVertical} />}
+            />
+          </Dropdown>
+        </Flex>
+
+        {!controlFlow && (
+          <div className={styles.statusGrid}>
+            <div className={styles.statusCell}>
+              <div className={styles.statusLabel}>Status</div>
+              <StageNodeStatus stage={props.stage} />
+            </div>
+
+            <div className={styles.statusCell}>
+              <div className={styles.statusLabel}>Health</div>
+              <StageNodeHealth stage={props.stage} />
+            </div>
+          </div>
         )}
 
-        {descriptionItems}
+        {/* the drop slot covers only what's in here, so the header and
+            status stay readable through a drag. Hovering eases this box --
+            not the whole card -- back a touch, in step with the glow. */}
+        <div
+          className='relative'
+          style={{
+            transform: dropTarget ? 'scale(0.98)' : undefined,
+            transition: 'transform 0.2s ease'
+          }}
+        >
+          {/* a control flow Stage has no steps of its own, so the label is
+              all the card has to say below its header */}
+          {controlFlow && (
+            <div className={styles.controlFlowLabel}>
+              <FontAwesomeIcon icon={faShareNodes} className={styles.controlFlowIcon} />
+              Control flow
+            </div>
+          )}
 
-        <div className='my-2'>
           {actionContext?.action?.type === IAction.MANUALLY_APPROVE ? (
             <Button
-              className='success'
+              className={styles.success}
               size='small'
               loading={manualApproveActionMutation.isPending}
               onClick={() => {
                 manualApproveActionMutation.mutate({
                   params: {
-                    stage: props.stage?.metadata?.name || ''
+                    stage: stageName
                   },
-                  project: props.stage?.metadata?.namespace || '',
+                  project: projectName,
                   freightNameOrAlias: actionContext?.action?.freight?.metadata?.name || ''
                 });
               }}
@@ -251,26 +312,37 @@ export const StageNode = (props: { stage: Stage }) => {
               Approve
             </Button>
           ) : (
-            <StageFreight stage={props.stage} />
+            !controlFlow && <StageFreight stage={props.stage} />
           )}
+
+          <DropOverlay isOver={isOver} eligible={dropEligible} stage={props.stage} />
         </div>
 
-        {lastPromotion && lastPromotionPath && (
-          <Link to={lastPromotionPath}>
-            <Flex gap={4} align='center' justify='center' className='text-[10px]'>
-              <span>Last Promotion: </span>
-              <span title={lastPromotion?.toString()}>
-                {formatDistance(lastPromotion, new Date(), { addSuffix: true })}
+        {!controlFlow && showFooter && (
+          <div className={classNames(styles.footer, 'mt-2 min-w-0')}>
+            {/* the last thing the Stage did. What it is doing now -- and what
+                it is waiting on -- is stated once, by the Status above. */}
+            <Link
+              to={lastPromotionPath!}
+              className={styles.footerLink}
+              title={lastPromotion!.toString()}
+            >
+              Promoted{' '}
+              <span className={styles.footerTime}>
+                {formatDistance(lastPromotion!, new Date(), { addSuffix: true })}
               </span>
-              <FontAwesomeIcon icon={faExternalLink} className='text-[6px]' />
-            </Flex>
-          </Link>
+            </Link>
+          </div>
         )}
       </Card>
 
       {resumeAutoPromotionDrawer}
 
-      {!graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+      {/* nothing to stack once all after the Stage is stacked already, such
+          as a sibling of a stacked Stage promoting only to its stack */}
+      {!props.onBack &&
+        !graphContext?.stackedNodesParents?.includes(stageNodeIndex) &&
+        !graphContext?.onlyIntoStacks?.has(stageNodeIndex) &&
         totalSubscribersToThisStage > 0 && (
           <Button
             style={{ width: 16, height: 16 }}

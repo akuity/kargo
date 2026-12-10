@@ -43,7 +43,7 @@ func fakeGroupResolver(resource string) (string, error) {
 		return "", nil
 	case "roles", "rolebindings":
 		return rbacv1.SchemeGroupVersion.Group, nil
-	case "stages", "warehouses", "promotions", "promotionrequests",
+	case "stages", "warehouses", "promotions",
 		"freights", "projectconfigs", "promotiontasks", "targets":
 		return kargoapi.GroupVersion.Group, nil
 	default:

@@ -28,9 +28,8 @@ type Handler struct {
 	// caller's authorization.
 	kube client.Client
 	// creator builds the rollouts the create endpoint asks for. It is nil
-	// when this server does not create rollouts, or runs without a store, in
-	// which case the create endpoint responds 501; rollouts can still be
-	// read.
+	// when the server runs without a database, in which case the create
+	// endpoint responds 501.
 	creator Creator
 }
 
@@ -51,12 +50,13 @@ func New(
 	}
 }
 
-// paramProject, paramStage and paramNumber are the route parameters the
+// paramProject, paramStage, paramNumber and paramID are the route parameters the
 // handlers read.
 const (
 	paramProject = "project"
 	paramStage   = "stage"
 	paramNumber  = "number"
+	paramID      = "id"
 )
 
 // Register adds the PromotionRollout routes to a project's route group.
@@ -64,8 +64,9 @@ const (
 // check that the caller holds the verb on the Project's rollouts, and may
 // list its Promotions; see require. A create is a promotion, so it is
 // authorized by the promote verb on the Stage instead, which the handler
-// checks once it knows the Stage; before that, a server that does not
-// create rollouts refuses it.
+// checks once it knows the Stage; before that, a handler without a creator
+// refuses it. Aborting a rollout is a promotion action too, and is
+// authorized the same way.
 //
 // A rollout belongs to one Stage and is numbered among its rollouts, so it
 // is created and read under the Stage, as a Promotion is created; the
@@ -73,9 +74,11 @@ const (
 func (h *Handler) Register(project *gin.RouterGroup) {
 	requireDatabase := middleware.RequireFeature(h.store != nil, errDatabaseNotConfigured)
 	project.GET("/promotion-rollouts", requireDatabase, h.require(can.List()), h.list)
+	project.GET("/promotion-rollouts/:id/freight-collection", requireDatabase, h.getFreightCollection)
 	stage := project.Group("/stages/:stage/promotion-rollouts", requireDatabase)
 	stage.POST("", middleware.RequireFeature(h.creator != nil, errCreateDisabled), h.create)
 	stage.GET("/:number", h.require(can.Get()), h.get)
+	stage.POST("/:number/abort", h.abort)
 }
 
 // require returns middleware that checks the caller may read the Project's

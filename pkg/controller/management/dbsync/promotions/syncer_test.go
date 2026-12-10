@@ -82,10 +82,10 @@ func TestSync(t *testing.T) {
 	ownerID := "old-uid"
 	ofOwner := upserted
 	ofOwner.OwnerStageID = &ownerID
-	ofRequest := testPromotion(created)
-	ofRequest.OwnerReferences = []metav1.OwnerReference{{
-		APIVersion: kargoapi.GroupVersion.String(), Kind: "PromotionRequest",
-		Name: "dev.request", UID: "request-uid", Controller: new(true),
+	ofOther := testPromotion(created)
+	ofOther.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: kargoapi.GroupVersion.String(), Kind: "Warehouse",
+		Name: "dev", UID: "warehouse-uid", Controller: new(true),
 	}}
 	noStageRow := &pgconn.PgError{
 		Code: "23502", ColumnName: "stage_id", Message: `null value in column "stage_id"`,
@@ -120,7 +120,7 @@ func TestSync(t *testing.T) {
 			wantErr: `Stage "dev": not mirrored yet`, want: &upserted,
 		},
 		{name: "a Promotion its Stage owns names the Stage", obj: owned, want: &ofOwner},
-		{name: "a Promotion owned by something else names no Stage", obj: ofRequest, want: &upserted},
+		{name: "a Promotion owned by something else names no Stage", obj: ofOther, want: &upserted},
 		{
 			name: "a Promotion whose Stage was replaced is not recorded",
 			obj:  owned, stages: []client.Object{testStage("new-uid")}, storeErr: noStageRow,

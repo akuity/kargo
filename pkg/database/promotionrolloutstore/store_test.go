@@ -1,6 +1,7 @@
 package promotionrolloutstore
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/database"
 )
 
@@ -65,6 +67,134 @@ func TestCheckPreconditions(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			testCase.assert(t, checkPreconditions(testCase.rollout, current))
+		})
+	}
+}
+
+func TestCheckStartable(t *testing.T) {
+	t.Parallel()
+	freight := kargoapi.FreightReference{Name: "abc"}
+	testCases := []struct {
+		name    string
+		current database.PromotionRolloutRow
+		assert  func(*testing.T, error)
+	}{
+		{
+			name:    "a Pending rollout of the Freight",
+			current: database.PromotionRolloutRow{StatusPhase: "Pending", FreightName: "abc"},
+			assert: func(t *testing.T, err error) {
+				require.NoError(t, err)
+			},
+		},
+		{
+			name:    "a rollout that has already started",
+			current: database.PromotionRolloutRow{StatusPhase: "Running", FreightName: "abc"},
+			assert: func(t *testing.T, err error) {
+				require.ErrorIs(t, err, database.ErrConflict)
+				require.ErrorContains(t, err, "is Running, not Pending")
+			},
+		},
+		{
+			name:    "a rollout that has finished",
+			current: database.PromotionRolloutRow{StatusPhase: "Succeeded", FreightName: "abc"},
+			assert: func(t *testing.T, err error) {
+				require.ErrorIs(t, err, database.ErrConflict)
+				require.ErrorContains(t, err, "is Succeeded, not Pending")
+			},
+		},
+		{
+			name:    "a rollout of other Freight",
+			current: database.PromotionRolloutRow{StatusPhase: "Pending", FreightName: "def"},
+			assert: func(t *testing.T, err error) {
+				require.ErrorIs(t, err, database.ErrInvalid)
+				require.ErrorContains(t, err, `promotes Freight "def", not "abc"`)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			testCase.assert(t, checkStartable(testCase.current, freight))
+		})
+	}
+}
+
+func TestStatusArgs(t *testing.T) {
+	t.Parallel()
+	id := uuid.MustParse("11111111-2222-3333-4444-555555555555")
+	updated := time.UnixMicro(1623053350123456)
+	started := updated.Add(-time.Minute)
+	testCases := []struct {
+		name    string
+		rollout database.PromotionRolloutRow
+		assert  func(*testing.T, database.UpdatePromotionRolloutStatusParams)
+	}{
+		{
+			name: "the status is written to the named rollout",
+			rollout: database.PromotionRolloutRow{
+				Name:            "prod.01A.abc",
+				StatusPhase:     "Running",
+				StatusReason:    "reason",
+				StatusMessage:   "message",
+				StatusStartedAt: &started,
+			},
+			assert: func(t *testing.T, args database.UpdatePromotionRolloutStatusParams) {
+				require.Equal(t, database.UpdatePromotionRolloutStatusParams{
+					ProjectName:     "demo",
+					Name:            "prod.01A.abc",
+					StatusPhase:     "Running",
+					StatusReason:    "reason",
+					StatusMessage:   "message",
+					StatusStartedAt: &started,
+				}, args)
+			},
+		},
+		{
+			name:    "an id and a version are preconditions",
+			rollout: database.PromotionRolloutRow{ID: id, UpdatedAt: updated},
+			assert: func(t *testing.T, args database.UpdatePromotionRolloutStatusParams) {
+				require.Equal(t, &id, args.ID)
+				require.Equal(t, &updated, args.UpdatedAt)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			testCase.assert(t, statusArgs("demo", testCase.rollout))
+		})
+	}
+}
+
+func TestZipOrigins(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name    string
+		origins []kargoapi.FreightOrigin
+		kinds   []string
+		names   []string
+	}{
+		{
+			name:  "no origins are two empty lists, not NULL arrays",
+			kinds: []string{},
+			names: []string{},
+		},
+		{
+			name: "origins keep their order and their pairing",
+			origins: []kargoapi.FreightOrigin{
+				{Kind: kargoapi.FreightOriginKindWarehouse, Name: "images"},
+				{Kind: "Other", Name: "config"},
+			},
+			kinds: []string{"Warehouse", "Other"},
+			names: []string{"images", "config"},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			kinds, names := zipOrigins(testCase.origins)
+			require.Equal(t, testCase.kinds, kinds)
+			require.Equal(t, testCase.names, names)
 		})
 	}
 }
@@ -231,6 +361,29 @@ func TestToAPI(t *testing.T) {
 			},
 		},
 		{
+			name: "a request to abort is served as a Promotion's is",
+			row: func() database.PromotionRolloutRow {
+				row := base
+				row.AbortRequestedAt = &finished
+				row.AbortRequestedBy = "alice"
+				return row
+			},
+			assert: func(t *testing.T, rollout *kargoapi.PromotionRollout) {
+				req, ok := api.AbortPromotionAnnotationValue(rollout.Annotations)
+				require.True(t, ok)
+				require.Equal(t, kargoapi.AbortActionTerminate, req.Action)
+				require.Equal(t, "alice", req.Actor)
+				require.Equal(t, "someone", rollout.Annotations[kargoapi.AnnotationKeyCreateActor])
+			},
+		},
+		{
+			name: "a rollout not asked to abort carries no abort annotation",
+			row:  func() database.PromotionRolloutRow { return base },
+			assert: func(t *testing.T, rollout *kargoapi.PromotionRollout) {
+				require.NotContains(t, rollout.Annotations, kargoapi.AnnotationKeyAbort)
+			},
+		},
+		{
 			name: "targets are a list even when there are none",
 			row:  func() database.PromotionRolloutRow { return base },
 			assert: func(t *testing.T, _ *kargoapi.PromotionRollout) {
@@ -247,10 +400,24 @@ func TestToAPI(t *testing.T) {
 				require.Nil(t, rollout.Status.StartedAt)
 				require.Nil(t, rollout.Status.FinishedAt)
 				require.Equal(t, []metav1.Condition{{
-					Type:   kargoapi.ConditionTypeReady,
-					Status: metav1.ConditionUnknown,
-					Reason: "Pending",
+					Type:               kargoapi.ConditionTypeReady,
+					Status:             metav1.ConditionFalse,
+					Reason:             "Pending",
+					LastTransitionTime: metav1.NewTime(created),
 				}}, rollout.Status.Conditions)
+			},
+		},
+		{
+			name: "a running rollout is not yet Ready, and has been so since it was created",
+			row: func() database.PromotionRolloutRow {
+				row := base
+				row.StatusPhase = "Running"
+				row.StatusStartedAt = &updated
+				return row
+			},
+			assert: func(t *testing.T, rollout *kargoapi.PromotionRollout) {
+				require.Equal(t, metav1.ConditionFalse, rollout.Status.Conditions[0].Status)
+				require.True(t, rollout.Status.Conditions[0].LastTransitionTime.Time.Equal(created))
 			},
 		},
 		{
@@ -268,24 +435,27 @@ func TestToAPI(t *testing.T) {
 				require.True(t, rollout.Status.FinishedAt.Time.Equal(finished))
 				require.Equal(t, metav1.ConditionTrue, rollout.Status.Conditions[0].Status)
 				require.Equal(t, "Succeeded", rollout.Status.Conditions[0].Reason)
+				require.True(t, rollout.Status.Conditions[0].LastTransitionTime.Time.Equal(finished))
 			},
 		},
 		{
-			name: "an errored rollout is not Ready, with its reason and message",
+			name: "an errored rollout is not Ready, as it was not before, with its reason and message",
 			row: func() database.PromotionRolloutRow {
 				row := base
 				row.StatusPhase = "Errored"
 				row.StatusReason = "EnterpriseOnlyFeature"
 				row.StatusMessage = "nope"
+				row.StatusFinishedAt = &finished
 				return row
 			},
 			assert: func(t *testing.T, rollout *kargoapi.PromotionRollout) {
 				require.Equal(t, "nope", rollout.Status.Message)
 				require.Equal(t, []metav1.Condition{{
-					Type:    kargoapi.ConditionTypeReady,
-					Status:  metav1.ConditionFalse,
-					Reason:  "EnterpriseOnlyFeature",
-					Message: "nope",
+					Type:               kargoapi.ConditionTypeReady,
+					Status:             metav1.ConditionFalse,
+					Reason:             "EnterpriseOnlyFeature",
+					Message:            "nope",
+					LastTransitionTime: metav1.NewTime(created),
 				}}, rollout.Status.Conditions)
 			},
 		},
@@ -323,4 +493,100 @@ func TestFromSpec(t *testing.T) {
 		MaxConcurrent: 3,
 		MaxFailures:   1,
 	}, row)
+}
+
+func TestStartArgs(t *testing.T) {
+	t.Parallel()
+	id := uuid.MustParse("11111111-2222-3333-4444-555555555555")
+	updated := time.UnixMicro(1623053350123456)
+	started := updated.Add(-time.Minute)
+	images := kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse, Name: "images"}
+	config := kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse, Name: "config"}
+	freight := kargoapi.FreightReference{Name: "abc", Origin: images}
+	testCases := []struct {
+		name      string
+		rollout   database.PromotionRolloutRow
+		freight   kargoapi.FreightReference
+		requested []kargoapi.FreightOrigin
+		assert    func(*testing.T, database.StartPromotionRolloutParams, error)
+	}{
+		{
+			name:    "Freight with no name",
+			freight: kargoapi.FreightReference{Origin: images},
+			assert: func(t *testing.T, _ database.StartPromotionRolloutParams, err error) {
+				require.ErrorIs(t, err, database.ErrInvalid)
+				require.ErrorContains(t, err, "the Freight has no name")
+			},
+		},
+		{
+			name: "Freight with no origin kind",
+			freight: kargoapi.FreightReference{
+				Name:   "abc",
+				Origin: kargoapi.FreightOrigin{Name: "images"},
+			},
+			assert: func(t *testing.T, _ database.StartPromotionRolloutParams, err error) {
+				require.ErrorIs(t, err, database.ErrInvalid)
+				require.ErrorContains(t, err, `Freight "abc" has no origin`)
+			},
+		},
+		{
+			name: "Freight with no origin name",
+			freight: kargoapi.FreightReference{
+				Name:   "abc",
+				Origin: kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse},
+			},
+			assert: func(t *testing.T, _ database.StartPromotionRolloutParams, err error) {
+				require.ErrorIs(t, err, database.ErrInvalid)
+				require.ErrorContains(t, err, `Freight "abc" has no origin`)
+			},
+		},
+		{
+			name: "the Freight and the status are written to the named rollout",
+			rollout: database.PromotionRolloutRow{
+				Name:            "prod.01A.abc",
+				StatusPhase:     "Bogus",
+				StatusReason:    "reason",
+				StatusMessage:   "message",
+				StatusStartedAt: &started,
+			},
+			freight:   freight,
+			requested: []kargoapi.FreightOrigin{images, config},
+			assert: func(t *testing.T, args database.StartPromotionRolloutParams, err error) {
+				require.NoError(t, err)
+				var recorded kargoapi.FreightReference
+				require.NoError(t, json.Unmarshal(args.Reference, &recorded))
+				require.Equal(t, freight, recorded)
+				args.Reference = nil
+				require.Equal(t, database.StartPromotionRolloutParams{
+					ProjectName:          "demo",
+					Name:                 "prod.01A.abc",
+					StatusReason:         "reason",
+					StatusMessage:        "message",
+					StatusStartedAt:      &started,
+					FreightName:          "abc",
+					OriginKind:           "Warehouse",
+					OriginName:           "images",
+					RequestedOriginKinds: []string{"Warehouse", "Warehouse"},
+					RequestedOriginNames: []string{"images", "config"},
+				}, args)
+			},
+		},
+		{
+			name:    "an id and a version are preconditions",
+			rollout: database.PromotionRolloutRow{ID: id, UpdatedAt: updated},
+			freight: freight,
+			assert: func(t *testing.T, args database.StartPromotionRolloutParams, err error) {
+				require.NoError(t, err)
+				require.Equal(t, &id, args.ID)
+				require.Equal(t, &updated, args.UpdatedAt)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			args, err := startArgs("demo", testCase.rollout, testCase.freight, testCase.requested)
+			testCase.assert(t, args, err)
+		})
+	}
 }

@@ -8,6 +8,126 @@ templates:
   - templates/api/configmap.yaml
   - templates/api/secret.yaml
 tests:
+  - it: mounts the chart's cert Secret by default
+    template: templates/api/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-api-cert
+              items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+
+  - it: mounts an existing cert Secret when one is named
+    template: templates/api/deployment.yaml
+    set:
+      api.tls.existingSecret: my-api-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: my-api-cert
+              items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+
+  - it: mounts the chart's internal cert Secret by default
+    template: templates/api/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: tls.crt
+                path: internal-tls.crt
+              - key: tls.key
+                path: internal-tls.key
+
+  - it: mounts an existing internal cert Secret when one is named
+    template: templates/api/deployment.yaml
+    set:
+      api.internal.tls.existingSecret: my-internal-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: my-internal-cert
+              items:
+              - key: tls.crt
+                path: internal-tls.crt
+              - key: tls.key
+                path: internal-tls.key
+
+  - it: mounts no internal cert when internal TLS is disabled
+    template: templates/api/deployment.yaml
+    set:
+      api.internal.tls.enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: tls.crt
+                path: internal-tls.crt
+              - key: tls.key
+                path: internal-tls.key
+
+  - it: listens on the public and internal ports
+    template: templates/api/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+          - name: h2c
+            containerPort: 8080
+            protocol: TCP
+          - name: internal
+            containerPort: 8081
+            protocol: TCP
+
+  - it: mounts the CA from the chart's Dex cert Secret by default
+    template: templates/api/deployment.yaml
+    set:
+      api.oidc.enabled: true
+      api.oidc.dex.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: kargo-dex-server-cert
+              items:
+              - key: ca.crt
+                path: idp-ca.crt
+
+  - it: mounts the CA from an existing Dex cert Secret when one is named
+    template: templates/api/deployment.yaml
+    set:
+      api.oidc.enabled: true
+      api.oidc.dex.enabled: true
+      api.oidc.dex.tls.existingSecret: my-dex-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
+          content:
+            secret:
+              name: my-dex-cert
+              items:
+              - key: ca.crt
+                path: idp-ca.crt
+
   - it: renders the API Deployment by default
     template: templates/api/deployment.yaml
     asserts:
@@ -33,6 +153,16 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].envFrom[1].secretRef.name
           value: kargo-api
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
 
   - it: points at the bundled PostgreSQL by default
     template: templates/api/deployment.yaml
@@ -154,6 +284,22 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpsGet
 
+  - it: mounts a service account token in the pod by default
+    template: templates/api/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+
+  - it: does not mount a service account token in the pod when api.automountServiceAccountToken is false
+    template: templates/api/deployment.yaml
+    set:
+      api.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
 ---
 suite: api/configmap.yaml
 values:
@@ -177,6 +323,42 @@ tests:
       - equal:
           path: data.ADMIN_ACCOUNT_ENABLED
           value: "true"
+
+  - it: enables TLS on the internal port by default
+    asserts:
+      - equal:
+          path: data.INTERNAL_TLS_ENABLED
+          value: "true"
+      - equal:
+          path: data.INTERNAL_TLS_CERT_PATH
+          value: /etc/kargo/internal-tls.crt
+      - equal:
+          path: data.INTERNAL_TLS_KEY_PATH
+          value: /etc/kargo/internal-tls.key
+
+  - it: configures internal TLS independently of public TLS
+    set:
+      api.tls.enabled: false
+    asserts:
+      - notExists:
+          path: data.TLS_ENABLED
+      - equal:
+          path: data.INTERNAL_TLS_ENABLED
+          value: "true"
+
+  - it: omits internal TLS when it is disabled
+    set:
+      api.internal.tls.enabled: false
+    asserts:
+      - equal:
+          path: data.TLS_ENABLED
+          value: "true"
+      - notExists:
+          path: data.INTERNAL_TLS_ENABLED
+      - notExists:
+          path: data.INTERNAL_TLS_CERT_PATH
+      - notExists:
+          path: data.INTERNAL_TLS_KEY_PATH
 
   - it: token issuer URL uses the https scheme when TLS is enabled (default)
     asserts:
@@ -316,6 +498,63 @@ tests:
           value: http
 
 ---
+suite: api/internal-service.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/api/internal-service.yaml
+tests:
+  - it: exposes the internal port as 443 over https by default
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: kargo-api-internal
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports[0].port
+          value: 443
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: https
+      - equal:
+          path: spec.ports[0].targetPort
+          value: 8081
+
+  - it: exposes the internal port as 80 over http when internal TLS is disabled
+    set:
+      api.internal.tls.enabled: false
+    asserts:
+      - equal:
+          path: spec.ports[0].port
+          value: 80
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: http
+
+  - it: stays a ClusterIP Service when the public Service is a LoadBalancer
+    set:
+      api.service.type: LoadBalancer
+      api.service.annotations:
+        example.com/load-balancer: "true"
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - notExists:
+          path: metadata.annotations["example.com/load-balancer"]
+
+  - it: is not rendered when the API is disabled
+    set:
+      api.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+---
 suite: api/ingress.yaml
 values:
   - ../test/values-unittest.yaml
@@ -339,6 +578,23 @@ tests:
           path: spec.rules[0].host
           value: localhost
 
+  - it: uses the chart's cert Secret by default
+    set:
+      api.ingress.enabled: true
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: kargo-api-ingress-cert
+
+  - it: uses an existing cert Secret when one is named
+    set:
+      api.ingress.enabled: true
+      api.ingress.tls.existingSecret: my-ingress-cert
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: my-ingress-cert
+
   - it: routes /webhooks to the external webhooks server when it has no own ingress
     set:
       api.ingress.enabled: true
@@ -357,7 +613,7 @@ values:
 templates:
   - templates/api/cluster-roles.yaml
 tests:
-  - it: grants full PromotionRequest access
+  - it: grants full access to mutable Kargo resources
     documentSelector:
       path: metadata.name
       value: kargo-api
@@ -375,7 +631,6 @@ tests:
               - stages
               - warehouses
               - projectconfigs
-              - promotionrequests
             verbs:
               - "*"
   - it: grants read access to RBAC resources
@@ -399,13 +654,16 @@ tests:
               - watch
 
 ---
-suite: api/cert.yaml
+suite: api/certs.yaml
 values:
   - ../test/values-unittest.yaml
 templates:
-  - templates/api/cert.yaml
+  - templates/api/certs.yaml
 tests:
-  - it: names the API server's host and its Service
+  - it: names only the API server's host in the public port's cert
+    documentSelector:
+      path: metadata.name
+      value: kargo-api
     asserts:
       - isKind:
           of: Certificate
@@ -413,11 +671,125 @@ tests:
           path: spec.dnsNames
           value:
           - localhost
-          - kargo-api.NAMESPACE.svc
 
-  - it: is not rendered for a certificate the chart does not generate
+  - it: writes the public port's cert to the chart's own Secret
+    documentSelector:
+      path: metadata.name
+      value: kargo-api
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-api-cert
+
+  - it: renders no public port cert when the API server uses an existing Secret
     set:
-      api.tls.selfSignedCert: false
+      api.tls.existingSecret: my-api-cert
+    asserts:
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-api
+          any: true
+        not: true
+
+  - it: names only the API server's internal Service in the internal port's cert
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-internal
+    asserts:
+      - isKind:
+          of: Certificate
+      - equal:
+          path: spec.dnsNames
+          value:
+          - kargo-api-internal.NAMESPACE.svc
+
+  - it: writes the internal port's cert to the chart's own Secret
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-internal
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-api-internal-cert
+
+  - it: issues the internal port's cert from the chart's CA by default
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-internal
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            group: cert-manager.io
+            kind: Issuer
+            name: kargo-ca
+
+  - it: issues the internal port's cert from the named issuer when one is set
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-internal
+    set:
+      api.internal.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+
+  - it: renders the internal port's cert when public TLS is disabled
+    set:
+      api.tls.enabled: false
     asserts:
       - hasDocuments:
-          count: 0
+          count: 1
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-api-internal
+
+  - it: renders no internal port cert when the internal port uses an existing Secret
+    set:
+      api.internal.tls.existingSecret: my-internal-cert
+    asserts:
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-api-internal
+          any: true
+        not: true
+
+  - it: renders no internal port cert when internal TLS is disabled
+    set:
+      api.internal.tls.enabled: false
+    asserts:
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-api-internal
+          any: true
+        not: true
+
+---
+suite: api/service-account.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/api/service-account.yaml
+tests:
+  - it: enables token automounting on the ServiceAccount by default
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: true
+
+  - it: disables token automounting on the ServiceAccount when api.automountServiceAccountToken is false
+    set:
+      api.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: false

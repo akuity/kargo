@@ -41,6 +41,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: kargo-webhooks-server
+      automountServiceAccountToken: {{ .Values.webhooksServer.automountServiceAccountToken }}
       {{- with .Values.webhooksServer.affinity | default .Values.global.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
@@ -125,7 +126,7 @@ spec:
       - name: cert
         secret:
           defaultMode: 0644
-          secretName: {{ .Values.webhooksServer.tls.secretName }}
+          secretName: {{ .Values.webhooksServer.tls.existingSecret | default "kargo-webhooks-server-cert" }}
       {{- if $kc }}
       - name: kubeconfigs
         secret:

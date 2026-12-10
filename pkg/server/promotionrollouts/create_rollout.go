@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -38,6 +36,16 @@ type Creator interface {
 	// identity bound to the context, if any, is recorded as the rollout's
 	// creator.
 	//
+	// A rollout to no Targets is refused: when the Stage governs none at this
+	// time, nothing is created and the error is an ErrNoTargets. A rollout
+	// with nothing to promote to would otherwise finish at once, leaving the
+	// Stage to count Freight as promoted that reached no Target, including
+	// any Target the Stage comes to govern later.
+	//
+	// A Creator built with a check asks it first whether the Stage may be
+	// promoted to at this time, and creates nothing if it says not; see
+	// NewCreator.
+	//
 	// The errors it returns carry an HTTP status where one applies, as a
 	// handler's would.
 	Create(
@@ -55,15 +63,24 @@ type creator struct {
 	store promotionrolloutstore.Store
 	// targets is where the Targets a rollout promotes to are read from.
 	targets targets.Lister
+	// check, when set, is asked before a rollout is created whether the Stage
+	// may be promoted to at this time. An error from it refuses the rollout.
+	check func(context.Context, *kargoapi.Stage) error
 }
 
 // NewCreator returns a Creator that writes rollouts to the store and reads
 // the Targets they promote to from targetLister.
+//
+// check may be nil. When it is not, it is asked before each rollout is
+// created whether the Stage may be promoted to at this time, and an error
+// from it refuses the rollout: Create returns the error as it is, so one that
+// carries an HTTP status is answered with that status and its message.
 func NewCreator(
 	store promotionrolloutstore.Store,
 	targetLister targets.Lister,
+	check func(context.Context, *kargoapi.Stage) error,
 ) Creator {
-	return &creator{store: store, targets: targetLister}
+	return &creator{store: store, targets: targetLister, check: check}
 }
 
 // Create implements Creator.
@@ -80,6 +97,14 @@ func (c *creator) Create(
 	targetNames []string,
 	updateStrategy *kargoapi.TargetUpdateStrategy,
 ) (*kargoapi.PromotionRollout, error) {
+	// The check comes before anything is read or written, so a rollout it
+	// refuses costs nothing. Its error is the answer and is not wrapped: the
+	// message is whatever the check has to say to the caller.
+	if c.check != nil {
+		if err := c.check(ctx, stage); err != nil {
+			return nil, err
+		}
+	}
 	all, err := targets.ListFromStore(ctx, c.targets, stage.Namespace)
 	if err != nil {
 		return nil, fmt.Errorf("error listing Targets in Project %q: %w", stage.Namespace, err)
@@ -88,30 +113,37 @@ func (c *creator) Create(
 	if err != nil {
 		return nil, libhttp.Error(err, http.StatusBadRequest)
 	}
+	var rollout *kargoapi.PromotionRollout
 	if len(targetNames) > 0 {
-		if governed, err = selectTargets(stage.Name, governed, targetNames); err != nil {
-			return nil, err
-		}
+		rollout, err = api.NewPromotionRolloutForSelectTargets(
+			stage, freight.Name, governed, targetNames, updateStrategy)
+	} else {
+		rollout, err = api.NewPromotionRolloutForAllTargets(
+			stage, freight.Name, governed, updateStrategy)
 	}
-	// governed is already narrowed to the Targets promoted to, so the
-	// strategy is resolved against that count, not the Stage's whole fleet.
-	rollout, err := api.NewPromotionRolloutForAllTargets(stage, freight.Name, governed, updateStrategy)
+
 	if err != nil {
 		return nil, libhttp.Error(err, http.StatusBadRequest)
 	}
-	ids := make([]uuid.UUID, len(governed))
-	for i, target := range governed {
-		if ids[i], err = uuid.Parse(string(target.UID)); err != nil {
-			return nil, fmt.Errorf("error reading the id of Target %q: %w", target.Name, err)
-		}
+	// This comes after the rollout is built so that a request that could
+	// never be honored is refused as such first. Naming Targets cannot lead
+	// here: each name is one the Stage governs, or was refused above.
+	if len(rollout.Spec.Targets) == 0 {
+		return nil, newNoTargetsError(stage.Name)
 	}
+
+	targetIds, err := getTargetIds(rollout, governed)
+	if err != nil {
+		return nil, err
+	}
+
 	var actor string
 	if u, ok := user.IdentityFromContext(ctx); ok {
 		actor = u.Actor()
 	}
 	row := promotionrolloutstore.FromSpec(rollout.Name, rollout.Spec)
 	row.CreatedBy = actor
-	stored, err := c.store.Create(ctx, stage.Namespace, row, ids)
+	stored, err := c.store.Create(ctx, stage.Namespace, row, targetIds)
 	if err != nil {
 		return nil, storeError(err, rollout.Name)
 	}
@@ -119,35 +151,20 @@ func (c *creator) Create(
 	return promotionrolloutstore.ToAPI(stored), nil
 }
 
-// selectTargets returns those of the Stage's governed Targets that are
-// named, in the order governed lists them. Every name must be governed; the
-// ones that are not are reported together, as a bad request. A name given
-// more than once counts once: the API refuses duplicates, but a caller of
-// Create need not have.
-func selectTargets(stage string, governed []kargoapi.Target, names []string) ([]kargoapi.Target, error) {
-	names = slices.Compact(slices.Sorted(slices.Values(names)))
-	selected := make([]kargoapi.Target, 0, len(names))
-	for _, target := range governed {
-		if slices.Contains(names, target.Name) {
-			selected = append(selected, target)
+// TODO: we might instead add UID as a field to PromotionRolloutTarget and resolve IDs in NewPromotionRollout functions
+func getTargetIds(rollout *kargoapi.PromotionRollout, stageTargets []kargoapi.Target) ([]uuid.UUID, error) {
+	stageTargetsByName := make(map[string]kargoapi.Target, len(stageTargets))
+	for _, stageTarget := range stageTargets {
+		stageTargetsByName[stageTarget.Name] = stageTarget
+	}
+	ids := make([]uuid.UUID, len(rollout.Spec.Targets))
+	var err error
+	for i, target := range rollout.Spec.Targets {
+		if ids[i], err = uuid.Parse(string(stageTargetsByName[target.Name].UID)); err != nil {
+			return nil, fmt.Errorf("error reading the id of Target %q: %w", target.Name, err)
 		}
 	}
-	if len(selected) == len(names) {
-		return selected, nil
-	}
-	var ungoverned []string
-	for _, name := range names {
-		if !slices.ContainsFunc(governed, func(t kargoapi.Target) bool { return t.Name == name }) {
-			ungoverned = append(ungoverned, name)
-		}
-	}
-	return nil, libhttp.ErrorStr(
-		fmt.Sprintf(
-			"Stage %q does not govern Targets %s; a PromotionRollout promotes only to Targets its Stage selects",
-			stage, strings.Join(ungoverned, ", "),
-		),
-		http.StatusBadRequest,
-	)
+	return ids, nil
 }
 
 // logChange records a change to a PromotionRollout and who made it, which

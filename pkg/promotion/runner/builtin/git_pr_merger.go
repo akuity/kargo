@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/akuity/kargo/pkg/gitprovider"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
+	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 
 	_ "github.com/akuity/kargo/pkg/gitprovider/azure"                // Azure provider registration
 	_ "github.com/akuity/kargo/pkg/gitprovider/bitbucket/cloud"      // Bitbucket Cloud provider registration
@@ -77,15 +78,15 @@ func (g *gitPRMerger) Run(
 }
 
 // convert validates the configuration against a JSON schema and converts it
-// into a builtin.GitMergePRConfig struct.
-func (g *gitPRMerger) convert(cfg promotion.Config) (builtin.GitMergePRConfig, error) {
-	return validateAndConvert[builtin.GitMergePRConfig](g.schemaLoader, cfg, stepKindGitMergePR)
+// into a stepconfig.GitMergePRConfig struct.
+func (g *gitPRMerger) convert(cfg promotion.Config) (stepconfig.GitMergePRConfig, error) {
+	return validateAndConvert[stepconfig.GitMergePRConfig](g.schemaLoader, cfg, stepKindGitMergePR)
 }
 
 func (g *gitPRMerger) run(
 	ctx context.Context,
 	stepCtx *promotion.StepContext,
-	cfg builtin.GitMergePRConfig,
+	cfg stepconfig.GitMergePRConfig,
 ) (promotion.StepResult, error) {
 	var repoCreds *git.RepoCredentials
 	creds, err := g.credsDB.Get(
@@ -131,13 +132,24 @@ func (g *gitPRMerger) run(
 		cfg.PRNumber,
 		&gitprovider.MergePullRequestOpts{MergeMethod: cfg.MergeMethod},
 	)
+	if cfg.Wait && errors.Is(err, gitprovider.ErrMergeInProgress) {
+		// The provider is still merging the PR, most likely on behalf of an
+		// earlier attempt whose response was lost. With wait enabled, poll for
+		// the outcome just as for any other PR that is not ready yet. Without
+		// wait, the error falls through as non-terminal below, so the step's
+		// retry policy decides whether to check again.
+		err = nil
+	}
 	if err != nil {
-		// Only actual errors (auth, network, invalid PR, closed but not merged,
-		// etc.) reach here
-		return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
-			&promotion.TerminalError{
-				Err: fmt.Errorf("error merging pull request %d: %w", cfg.PRNumber, err),
-			}
+		err = fmt.Errorf("error merging pull request %d: %w", cfg.PRNumber, err)
+		if isTerminalMergeError(err) {
+			return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
+				&promotion.TerminalError{Err: err}
+		}
+		// The error may be transient (e.g. a 5xx from the provider or a network
+		// failure), so return it as a non-terminal error and let the step's
+		// retry policy decide whether to try again.
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
 
 	if !merged {
@@ -184,6 +196,16 @@ func (g *gitPRMerger) run(
 	}
 
 	return res, nil
+}
+
+// isTerminalMergeError returns true if err indicates the pull request cannot be
+// merged without human intervention, so retrying would be pointless. Anything
+// else (5xx, 429, network failures, etc.) is treated as potentially transient.
+func isTerminalMergeError(err error) bool {
+	return errors.Is(err, gitprovider.ErrPullRequestNotFound) ||
+		errors.Is(err, gitprovider.ErrPullRequestClosedUnmerged) ||
+		errors.Is(err, gitprovider.ErrPullRequestNotMergeable) ||
+		errors.Is(err, gitprovider.ErrUnsupportedMergeMethod)
 }
 
 // deleteSourceBranch deletes the source branch of the provided (merged) pull

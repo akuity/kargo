@@ -18,7 +18,6 @@ import {
 } from '@ui/features/project/pipelines/promotion/promotion-window';
 import { ResumeAutoPromotionDrawer } from '@ui/features/project/pipelines/promotion/resume-auto-promotion-drawer';
 import { useManualApprovalModal } from '@ui/features/project/pipelines/promotion/use-manual-approval-modal';
-import { useNavigatePromotion } from '@ui/features/project/pipelines/promotion/use-navigate-promotion';
 import { promoteToStage, queryFreightsRest } from '@ui/gen/api/v2/core/core';
 import { Stage } from '@ui/gen/api/v2/models';
 
@@ -32,7 +31,6 @@ export const useGetPromotionDropdownItems = (stage: Stage) => {
   const dictionaryContext = useDictionaryContext();
 
   const navigate = useNavigate();
-  const navigatePromotion = useNavigatePromotion();
 
   const totalSubscribersToThisStage = dictionaryContext?.subscribersByStage?.[stageName]?.size || 0;
 
@@ -113,10 +111,7 @@ export const useGetPromotionDropdownItems = (stage: Stage) => {
 
   const promoteMutation = useMutation({
     mutationFn: (payload: { project: string; stage: string; freight: string }) =>
-      promoteToStage(payload.project, payload.stage, { freight: payload.freight }),
-    onSuccess: (response) => {
-      navigatePromotion(projectName, response.data?.metadata?.name);
-    }
+      promoteToStage(payload.project, payload.stage, { freight: payload.freight })
   });
 
   const handleInstantPromoteFromUpstream = (freight?: string) => {
@@ -185,7 +180,7 @@ export const useGetPromotionDropdownItems = (stage: Stage) => {
 
     dropdownItems.push({
       key: 'quick-promote-upstream-freight-promo',
-      disabled: windowClosed,
+      disabled: windowClosed || promoteMutation.isPending,
       label: withWindowTooltip(
         <>
           {promoteMutation.isPending ? (

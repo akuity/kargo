@@ -807,6 +807,111 @@ func Test_webhook_Default(t *testing.T) {
 				}).String(), v)
 			},
 		},
+		{
+			name: "target-aware stage defaults empty verification run mode to PerStage",
+			webhook: &webhook{
+				admissionRequestFromContextFn: admission.RequestFromContext,
+				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
+					return true
+				},
+			},
+			req: admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+				},
+			},
+			stage: &kargoapi.Stage{
+				Spec: kargoapi.StageSpec{
+					Targets: &kargoapi.StageTargets{
+						Verification: &kargoapi.TargetVerificaitonSpec{},
+					},
+				},
+			},
+			assertions: func(t *testing.T, stage *kargoapi.Stage, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.VerificationRunMode(kargoapi.VerificationRunModePerStage),
+					stage.Spec.Targets.Verification.VerificationRunMode,
+				)
+			},
+		},
+		{
+			name: "target-aware stage preserves explicit verification run mode",
+			webhook: &webhook{
+				admissionRequestFromContextFn: admission.RequestFromContext,
+				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
+					return true
+				},
+			},
+			req: admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Update,
+					OldObject: runtime.RawExtension{
+						Object: &kargoapi.Stage{},
+					},
+				},
+			},
+			stage: &kargoapi.Stage{
+				Spec: kargoapi.StageSpec{
+					Targets: &kargoapi.StageTargets{
+						Verification: &kargoapi.TargetVerificaitonSpec{
+							VerificationRunMode: kargoapi.VerificationRunModePerTarget,
+						},
+					},
+				},
+			},
+			assertions: func(t *testing.T, stage *kargoapi.Stage, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.VerificationRunMode(kargoapi.VerificationRunModePerTarget),
+					stage.Spec.Targets.Verification.VerificationRunMode,
+				)
+			},
+		},
+		{
+			name: "target-aware stage with nil verification is left untouched",
+			webhook: &webhook{
+				admissionRequestFromContextFn: admission.RequestFromContext,
+				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
+					return true
+				},
+			},
+			req: admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+				},
+			},
+			stage: &kargoapi.Stage{
+				Spec: kargoapi.StageSpec{
+					Targets: &kargoapi.StageTargets{},
+				},
+			},
+			assertions: func(t *testing.T, stage *kargoapi.Stage, err error) {
+				require.NoError(t, err)
+				require.Nil(t, stage.Spec.Targets.Verification)
+			},
+		},
+		{
+			name: "non-target-aware stage is not affected by target-aware defaults",
+			webhook: &webhook{
+				admissionRequestFromContextFn: admission.RequestFromContext,
+				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
+					return true
+				},
+			},
+			req: admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+				},
+			},
+			stage: &kargoapi.Stage{},
+			assertions: func(t *testing.T, stage *kargoapi.Stage, err error) {
+				require.NoError(t, err)
+				require.Nil(t, stage.Spec.Targets)
+			},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1707,6 +1812,60 @@ func Test_webhook_validateTargets(t *testing.T) {
 					"invalid value for IntOrString: invalid type: string is not a percentage",
 					errs[1].Detail)
 
+			},
+		},
+		{
+			name: "empty verification run mode is valid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
+			},
+		},
+		{
+			name: "PerStage verification run mode is valid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{
+					VerificationRunMode: kargoapi.VerificationRunModePerStage,
+				},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
+			},
+		},
+		{
+			name: "PerTarget verification run mode is valid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{
+					VerificationRunMode: kargoapi.VerificationRunModePerTarget,
+				},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Empty(t, errs)
+			},
+		},
+		{
+			name: "unknown verification run mode is invalid",
+			targets: &kargoapi.StageTargets{
+				Verification: &kargoapi.TargetVerificaitonSpec{
+					VerificationRunMode: "PerCluster",
+				},
+			},
+			assertions: func(t *testing.T, errs field.ErrorList) {
+				require.Len(t, errs, 1)
+				require.Equal(t, field.ErrorTypeNotSupported, errs[0].Type)
+				require.Equal(t, "targets.verification.runMode", errs[0].Field)
+				require.Equal(
+					t,
+					kargoapi.VerificationRunMode("PerCluster"),
+					errs[0].BadValue,
+				)
+				require.Equal(
+					t,
+					`supported values: "PerStage", "PerTarget"`,
+					errs[0].Detail,
+				)
 			},
 		},
 	}

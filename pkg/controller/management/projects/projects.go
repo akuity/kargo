@@ -919,10 +919,9 @@ func (r *reconciler) ensureDefaultUserRoles(
 					Verbs:     []string{"*"},
 				},
 				{ // Full access to all mutable Kargo resource types
-					// PromotionRequests, PromotionRollouts and Targets are
-					// deliberately absent here: only the Stage controller and
-					// the API server create a PromotionRequest or a
-					// PromotionRollout, and only the controller that manages
+					// PromotionRollouts and Targets are deliberately absent
+					// here: only the API server creates a PromotionRollout,
+					// and only the controller that manages
 					// Targets creates, updates or deletes one, so no user
 					// needs to write any of them. Read access is granted
 					// separately, below.
@@ -944,15 +943,14 @@ func (r *reconciler) ensureDefaultUserRoles(
 					Resources: []string{"targets"},
 					Verbs:     []string{"get", "list", "watch"},
 				},
-				{ // Read-only access to PromotionRequests and PromotionRollouts
-					// A user cannot create, edit, or delete either -- the Stage
-					// controller and the API server own that, and a promotion
-					// to a target-aware Stage is authorized by the promote verb
-					// on the Stage. They can read one, because when a
-					// target-aware Stage stops promoting, its status is where
-					// the reason lives.
+				{ // Read-only access to PromotionRollouts
+					// A user cannot create, edit, or delete one -- the API
+					// server owns that, and a promotion to a target-aware Stage
+					// is authorized by the promote verb on the Stage. They can
+					// read one, because when a target-aware Stage stops
+					// promoting, its status is where the reason lives.
 					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"promotionrequests", "promotionrollouts"},
+					Resources: []string{"promotionrollouts"},
 					Verbs:     []string{"get", "list", "watch"},
 				},
 				{ // Promote permission on all stages
@@ -1002,7 +1000,6 @@ func (r *reconciler) ensureDefaultUserRoles(
 					Resources: []string{
 						"freights",
 						"projectconfigs",
-						"promotionrequests",
 						"promotionrollouts",
 						"promotions",
 						"stages",
@@ -1042,7 +1039,6 @@ func (r *reconciler) ensureDefaultUserRoles(
 					Resources: []string{
 						"freights",
 						"projectconfigs",
-						"promotionrequests",
 						"promotionrollouts",
 						"stages",
 						"targets",

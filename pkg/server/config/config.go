@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -9,9 +10,11 @@ import (
 
 	"github.com/kelseyhightower/envconfig"
 
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/os"
 	"github.com/akuity/kargo/pkg/server/dex"
 	"github.com/akuity/kargo/pkg/server/oidc"
+	"github.com/akuity/kargo/pkg/telemetry"
 	"github.com/akuity/kargo/pkg/types"
 )
 
@@ -29,19 +32,22 @@ type ServerConfig struct {
 	// it). Empty value means the server serves at the root.
 	BasePath                    string
 	SecretManagementEnabled     bool
-	LocalMode                   bool // LocalMode is true if the server is running as a non-containerized process
-	TLSConfig                   *TLSConfig
 	OIDCConfig                  *oidc.Config
 	AdminConfig                 *AdminConfig
 	DexProxyConfig              *dex.ProxyConfig
 	ArgoCDConfig                ArgoCDConfig
 	PermissiveCORSPolicyEnabled bool
 	RolloutsIntegrationEnabled  bool
-	// PromotionRolloutsEnabled indicates whether the server creates
-	// PromotionRollouts. Only a build that reconciles them sets it; without
-	// that, a rollout would never progress, so it is deliberately not read
-	// from the environment. When false, creating one is refused with 501.
-	PromotionRolloutsEnabled  bool
+	// PromotionRolloutCheck, when set, is asked before a PromotionRollout is
+	// created whether the Stage may be promoted to at this time. An error
+	// from it refuses the rollout, and is what the caller is answered with:
+	// one carrying a client-facing status (libhttp.HTTPError, or a Kubernetes
+	// status error) is answered with that status and its message. This
+	// permits downstream consumers to hold promotions to a Stage back, on a
+	// schedule for example. It is asked for every rollout the server creates,
+	// whichever endpoint the request came through, and is not read from the
+	// environment.
+	PromotionRolloutCheck     func(context.Context, *kargoapi.Stage) error
 	AnalysisRunLogURLTemplate string
 	AnalysisRunLogToken       string
 	// AnalysisRunLogForwardUserToken indicates whether a user's own bearer token
@@ -101,10 +107,6 @@ func ServerConfigFromEnv() ServerConfig {
 	cfg := ServerConfig{}
 	envconfig.MustProcess("", &cfg.StandardConfig)
 	cfg.SecretManagementEnabled = types.MustParseBool(os.GetEnv("SECRET_MANAGEMENT_ENABLED", "false"))
-	if types.MustParseBool(os.GetEnv("TLS_ENABLED", "false")) {
-		tlsCfg := TLSConfigFromEnv()
-		cfg.TLSConfig = &tlsCfg
-	}
 	if types.MustParseBool(os.GetEnv("OIDC_ENABLED", "false")) {
 		oidcCfg := oidc.ConfigFromEnv()
 		cfg.OIDCConfig = &oidcCfg
@@ -166,7 +168,7 @@ func ServerConfigFromEnv() ServerConfig {
 		types.MustParseBool(os.GetEnv("REQUEST_LOG_SOURCE_IP_ENABLED", "false"))
 	cfg.DefaultControllerName = os.GetEnv("DEFAULT_CONTROLLER_NAME", "")
 	cfg.BasePath = NormalizeBasePath(os.GetEnv("API_BASE_PATH", ""))
-	cfg.TracingEnabled = types.MustParseBool(os.GetEnv("TRACING_ENABLED", "false"))
+	cfg.TracingEnabled = telemetry.ConfigFromEnv().Enabled
 	return cfg
 }
 
@@ -183,17 +185,6 @@ func NormalizeBasePath(p string) string {
 		p = "/" + p
 	}
 	return strings.TrimRight(p, "/")
-}
-
-type TLSConfig struct {
-	CertPath string `envconfig:"TLS_CERT_PATH" required:"true"`
-	KeyPath  string `envconfig:"TLS_KEY_PATH" required:"true"`
-}
-
-func TLSConfigFromEnv() TLSConfig {
-	cfg := TLSConfig{}
-	envconfig.MustProcess("", &cfg)
-	return cfg
 }
 
 // AdminConfig represents configuration for an admin account.

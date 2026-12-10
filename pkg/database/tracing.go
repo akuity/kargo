@@ -38,8 +38,7 @@ const (
 // span: it precedes every query, is near zero unless the pool is saturated,
 // and is better observed as a trend through the pool's statistics.
 //
-// The spans use the OpenTelemetry API only, so a pool built with one of these
-// costs next to nothing until a component enables tracing.
+// Pools get one only when database tracing is on.
 type pgxTracer struct {
 	// connAttrs describes the database every span concerns. It is built once
 	// from the pool's configuration; pgx.Conn.Config() returns a deep copy,
@@ -245,11 +244,19 @@ func rowCountAttributes(tag pgconn.CommandTag) []attribute.KeyValue {
 	}
 }
 
-// recordError marks the span as failed and records what went wrong.
+// recordError records what went wrong and marks the span as failed, unless
+// the server rejected the data: a data exception (SQLSTATE class 22) or an
+// integrity constraint violation (class 23), which callers translate into
+// client errors.
 func recordError(span trace.Span, err error) {
 	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
 	span.SetAttributes(statusCodeAttributes(err)...)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) &&
+		(strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")) {
+		return
+	}
+	span.SetStatus(codes.Error, err.Error())
 }
 
 // statusCodeAttributes returns the server's SQLSTATE code for errors that

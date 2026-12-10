@@ -18,7 +18,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
+	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
 
 const (
@@ -79,15 +79,15 @@ func (t *tarExtractor) Run(
 }
 
 // convert validates the configuration against a JSON schema and converts it
-// into a builtin.UntarConfig struct.
-func (t *tarExtractor) convert(cfg promotion.Config) (builtin.UntarConfig, error) {
-	return validateAndConvert[builtin.UntarConfig](t.schemaLoader, cfg, stepKindUntar)
+// into a stepconfig.UntarConfig struct.
+func (t *tarExtractor) convert(cfg promotion.Config) (stepconfig.UntarConfig, error) {
+	return validateAndConvert[stepconfig.UntarConfig](t.schemaLoader, cfg, stepKindUntar)
 }
 
 func (t *tarExtractor) run(
 	ctx context.Context,
 	stepCtx *promotion.StepContext,
-	cfg builtin.UntarConfig,
+	cfg stepconfig.UntarConfig,
 ) (promotion.StepResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -140,12 +140,12 @@ func (t *tarExtractor) run(
 // creating it if necessary. Both paths are relative to root.
 func (t *tarExtractor) extractToDir(
 	ctx context.Context,
-	cfg builtin.UntarConfig,
+	cfg stepconfig.UntarConfig,
 	root *os.Root,
 	inPath, outPath string,
 ) (promotion.StepResult, error) {
 	// Load the ignore rules.
-	matcher := t.loadIgnoreRules(outPath, cfg.Ignore)
+	matcher := t.loadIgnoreRules(cfg.Ignore)
 
 	// Open the tar file
 	file, err := root.Open(inPath)
@@ -260,16 +260,11 @@ func (t *tarExtractor) extractToDir(
 			continue
 		}
 
-		// Simple check for exact filename match for ignore patterns
-		if cfg.Ignore != "" && filepath.Base(targetName) == strings.TrimSpace(cfg.Ignore) {
-			logger.Trace("ignoring exact match path", "path", targetName)
-			continue
-		}
-
-		// Check more complex patterns using gitignore matcher
+		// Check the path against the ignore rules
 		isDir := header.Typeflag == tar.TypeDir
 		pathParts := strings.Split(targetName, "/")
-		if matcher.Match(pathParts, isDir) {
+		if t.inIgnoredDir(matcher, pathParts) ||
+			matcher.Match(pathParts, isDir) {
 			logger.Trace("ignoring path based on pattern", "path", targetName)
 			continue
 		}
@@ -394,29 +389,36 @@ func (t *tarExtractor) validRelPath(p string) bool {
 
 // loadIgnoreRules loads the ignore rules from the given string. The rules are
 // separated by newlines, and comments are allowed with the '#' character.
-// It returns a gitignore.Matcher that can be used to match paths against the
-// rules.
-func (t *tarExtractor) loadIgnoreRules(outPath, rules string) gitignore.Matcher {
-	// Determine the domain for the ignore rules
-	domain := strings.Split(outPath, string(filepath.Separator))
+// Rules are matched against paths relative to the output directory, after any
+// stripped components. A rule that ignores any .git entry always comes first,
+// so user-supplied rules, which are evaluated after it, may re-include .git
+// with a negation. It returns a gitignore.Matcher that can be used to match
+// paths against the rules.
+func (t *tarExtractor) loadIgnoreRules(rules string) gitignore.Matcher {
+	ps := []gitignore.Pattern{gitignore.ParsePattern(".git", nil)}
 
-	// Create patterns from the provided rules
-	var ps []gitignore.Pattern
-	if rules != "" {
-		scanner := bufio.NewScanner(strings.NewReader(rules))
-		for scanner.Scan() {
-			s := scanner.Text()
-			if !strings.HasPrefix(s, "#") && len(strings.TrimSpace(s)) > 0 {
-				ps = append(ps, gitignore.ParsePattern(s, domain))
-			}
+	scanner := bufio.NewScanner(strings.NewReader(rules))
+	for scanner.Scan() {
+		s := scanner.Text()
+		if !strings.HasPrefix(s, "#") && len(strings.TrimSpace(s)) > 0 {
+			ps = append(ps, gitignore.ParsePattern(s, nil))
 		}
 	}
 
-	// If no patterns were provided, add a default pattern to ignore any .git/
-	// directory
-	if len(ps) == 0 {
-		ps = append(ps, gitignore.ParsePattern(".git", domain))
-	}
-
 	return gitignore.NewMatcher(ps)
+}
+
+// inIgnoredDir reports whether matcher ignores any directory containing the
+// entry whose path is made of pathParts. As in a .gitignore file, no rule can
+// re-include an entry inside an ignored directory.
+func (t *tarExtractor) inIgnoredDir(
+	matcher gitignore.Matcher,
+	pathParts []string,
+) bool {
+	for i := 1; i < len(pathParts); i++ {
+		if matcher.Match(pathParts[:i], true) {
+			return true
+		}
+	}
+	return false
 }

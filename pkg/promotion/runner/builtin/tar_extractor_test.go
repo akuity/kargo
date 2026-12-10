@@ -15,7 +15,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
+	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
 
 func Test_untarConfig_convert(t *testing.T) {
@@ -172,7 +172,7 @@ func Test_tarExtractor_run(t *testing.T) {
 	tests := []struct {
 		name       string
 		setupFiles func(*testing.T) string
-		cfg        builtin.UntarConfig
+		cfg        stepconfig.UntarConfig
 		assertions func(*testing.T, string, promotion.StepResult, error)
 	}{
 		{
@@ -202,7 +202,7 @@ func Test_tarExtractor_run(t *testing.T) {
 
 				return tmpDir
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar",
 				OutPath: "extracted/",
 			},
@@ -254,7 +254,7 @@ func Test_tarExtractor_run(t *testing.T) {
 
 				return tmpDir
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar",
 				OutPath: filepath.Join("nested", "extracted"),
 			},
@@ -311,7 +311,7 @@ func Test_tarExtractor_run(t *testing.T) {
 
 				return tmpDir
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar",
 				OutPath: "extracted/",
 			},
@@ -338,7 +338,7 @@ func Test_tarExtractor_run(t *testing.T) {
 			setupFiles: func(t *testing.T) string {
 				return t.TempDir()
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "nonexistent.tar",
 				OutPath: "extracted/",
 			},
@@ -388,7 +388,7 @@ func Test_tarExtractor_run(t *testing.T) {
 
 				return tmpDir
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "oversized.tar",
 				OutPath: "extracted/",
 			},
@@ -433,7 +433,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 	tests := []struct {
 		name       string
 		setupFiles func(*testing.T) (string, string) // returns workDir, tarPath
-		cfg        builtin.UntarConfig
+		cfg        stepconfig.UntarConfig
 		assertions func(*testing.T, string, string, promotion.StepResult, error) // workDir, extractDir, result, err
 	}{
 		{
@@ -482,7 +482,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar",
 				OutPath: "extracted/",
 			},
@@ -537,7 +537,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar.gz",
 				OutPath: "extracted/",
 			},
@@ -578,7 +578,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:          "archive.tar",
 				OutPath:         "extracted/",
 				StripComponents: ptr.To(int64(2)),
@@ -633,7 +633,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar",
 				OutPath: "extracted/",
 				Ignore:  "ignore.txt",
@@ -652,6 +652,141 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 				ignorePath := filepath.Join(extractDir, "ignore.txt")
 				_, err = os.Stat(ignorePath)
 				assert.True(t, os.IsNotExist(err))
+			},
+		},
+		{
+			name:       "skips .git by default",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.FileExists(t, filepath.Join(extractDir, "app.log"))
+				require.FileExists(t, filepath.Join(extractDir, "temp/scratch.txt"))
+				require.NoDirExists(t, filepath.Join(extractDir, ".git"))
+				require.NoFileExists(t, filepath.Join(extractDir, ".git/config"))
+				require.NoDirExists(t, filepath.Join(extractDir, "vendor/.git"))
+				require.NoFileExists(t, filepath.Join(extractDir, "vendor/.git/HEAD"))
+			},
+		},
+		{
+			name:       "skips .git alongside user patterns",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "*.log\ntemp/",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.NoFileExists(t, filepath.Join(extractDir, "app.log"))
+				require.NoDirExists(t, filepath.Join(extractDir, "temp"))
+				require.NoFileExists(t, filepath.Join(extractDir, "temp/scratch.txt"))
+				require.NoDirExists(t, filepath.Join(extractDir, ".git"))
+				require.NoFileExists(t, filepath.Join(extractDir, ".git/config"))
+				require.NoDirExists(t, filepath.Join(extractDir, "vendor/.git"))
+				require.NoFileExists(t, filepath.Join(extractDir, "vendor/.git/HEAD"))
+			},
+		},
+		{
+			name:       "negation re-includes .git",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "!.git/",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, ".git/config"))
+				require.FileExists(t, filepath.Join(extractDir, ".git/HEAD"))
+			},
+		},
+		{
+			name:       "negation cannot re-include a file in an ignored .git",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "!HEAD",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.NoFileExists(t, filepath.Join(extractDir, ".git/HEAD"))
+				require.NoDirExists(t, filepath.Join(extractDir, ".git"))
+				require.NoFileExists(t, filepath.Join(extractDir, "vendor/.git/HEAD"))
+				require.NoDirExists(t, filepath.Join(extractDir, "vendor/.git"))
+			},
+		},
+		{
+			name:       "negation cannot re-include a file in an ignored directory",
+			setupFiles: setupIgnoreArchive,
+			cfg: stepconfig.UntarConfig{
+				InPath:  "archive.tar",
+				OutPath: "extracted/",
+				Ignore:  "temp/\n!*.txt",
+			},
+			assertions: func(
+				t *testing.T,
+				_, extractDir string,
+				result promotion.StepResult,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.PromotionStepStatusSucceeded,
+					result.Status,
+				)
+				require.FileExists(t, filepath.Join(extractDir, "keep.yaml"))
+				require.NoFileExists(t, filepath.Join(extractDir, "temp/scratch.txt"))
+				require.NoDirExists(t, filepath.Join(extractDir, "temp"))
 			},
 		},
 		{
@@ -690,7 +825,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "archive.tar",
 				OutPath: "extracted/",
 			},
@@ -724,7 +859,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 				require.NoError(t, os.WriteFile(badPath, []byte("not a tar file"), 0o600))
 				return tmpDir, badPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "notatar.txt",
 				OutPath: "extracted/",
 			},
@@ -770,7 +905,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "unsafe.tar",
 				OutPath: "extracted/",
 			},
@@ -842,7 +977,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "unsafe_symlinks.tar",
 				OutPath: "extracted/",
 			},
@@ -901,7 +1036,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "oversized.tar",
 				OutPath: "extracted/",
 			},
@@ -942,7 +1077,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "oversized.tar",
 				OutPath: "extracted/",
 			},
@@ -979,7 +1114,7 @@ func Test_tarExtractor_extractToDir(t *testing.T) {
 
 				return tmpDir, tarPath
 			},
-			cfg: builtin.UntarConfig{
+			cfg: stepconfig.UntarConfig{
 				InPath:  "permissions.tar",
 				OutPath: "extracted/",
 			},
@@ -1114,7 +1249,7 @@ func Test_tarExtractor_run_symlinkEscape(t *testing.T) {
 			result, err := (&tarExtractor{}).run(
 				t.Context(),
 				newTestStepContext(t, workDir),
-				builtin.UntarConfig{InPath: "evil.tar", OutPath: "out"},
+				stepconfig.UntarConfig{InPath: "evil.tar", OutPath: "out"},
 			)
 			require.NoError(t, err)
 			require.Equal(t, kargoapi.PromotionStepStatusSucceeded, result.Status)
@@ -1176,7 +1311,7 @@ func Test_tarExtractor_run_escapingSymlink(t *testing.T) {
 		result, err := (&tarExtractor{}).run(
 			t.Context(),
 			newTestStepContext(t, workDir),
-			builtin.UntarConfig{InPath: "out/archive.tar", OutPath: "extracted"},
+			stepconfig.UntarConfig{InPath: "out/archive.tar", OutPath: "extracted"},
 		)
 		require.ErrorContains(t, err, "path escapes from parent")
 		require.Equal(t, kargoapi.PromotionStepStatusErrored, result.Status)
@@ -1188,7 +1323,7 @@ func Test_tarExtractor_run_escapingSymlink(t *testing.T) {
 		result, err := (&tarExtractor{}).run(
 			t.Context(),
 			newTestStepContext(t, workDir),
-			builtin.UntarConfig{InPath: "archive.tar", OutPath: "out/extracted"},
+			stepconfig.UntarConfig{InPath: "archive.tar", OutPath: "out/extracted"},
 		)
 		require.ErrorContains(t, err, "path escapes from parent")
 		require.Equal(t, kargoapi.PromotionStepStatusErrored, result.Status)
@@ -1205,7 +1340,7 @@ func Test_tarExtractor_run_symlinkedOutPath(t *testing.T) {
 	result, err := (&tarExtractor{}).run(
 		t.Context(),
 		newTestStepContext(t, workDir),
-		builtin.UntarConfig{InPath: "archive.tar", OutPath: "out"},
+		stepconfig.UntarConfig{InPath: "archive.tar", OutPath: "out"},
 	)
 	require.NoError(t, err)
 	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, result.Status)
@@ -1213,4 +1348,36 @@ func Test_tarExtractor_run_symlinkedOutPath(t *testing.T) {
 	fi, err := os.Lstat(filepath.Join(workDir, "out"))
 	require.NoError(t, err)
 	require.NotZero(t, fi.Mode()&os.ModeSymlink)
+}
+
+// setupIgnoreArchive writes a tar file containing entries that exercise ignore
+// patterns and returns the directory it lives in along with its path.
+func setupIgnoreArchive(t *testing.T) (string, string) {
+	tmpDir := t.TempDir()
+	tarPath := filepath.Join(tmpDir, "archive.tar")
+	tarFile, err := os.Create(tarPath)
+	require.NoError(t, err)
+	defer tarFile.Close()
+
+	tw := tar.NewWriter(tarFile)
+	defer tw.Close()
+
+	for _, name := range []string{
+		"keep.yaml",
+		"app.log",
+		"temp/scratch.txt",
+		".git/config",
+		".git/HEAD",
+		"vendor/.git/HEAD",
+	} {
+		data := []byte("content")
+		require.NoError(t, tw.WriteHeader(&tar.Header{
+			Name: name,
+			Mode: 0o600,
+			Size: int64(len(data)),
+		}))
+		_, err = tw.Write(data)
+		require.NoError(t, err)
+	}
+	return tmpDir, tarPath
 }

@@ -12,13 +12,16 @@ export const useFreightTimelineControllerStore = (project: string) => {
   const filters = useMemo(() => {
     const filters: FreightTimelineControllerContextType['preferredFilter'] = {
       showAlias: true,
+      showSubscriptionNames: undefined,
       sources: [],
       timerange: 'all-time',
       showColors: true,
       warehouses: [],
       hideUnusedFreights: false,
+      freightTimelineWarehouse: '',
       stackedNodesParents: [],
-      hideSubscriptions: {},
+      showSubscriptions: true,
+      mergeEdges: undefined,
       images: false,
       view: 'graph',
       showMinimap: true,
@@ -39,6 +42,11 @@ export const useFreightTimelineControllerStore = (project: string) => {
     const showAliasParam = searchParams.get('showAlias');
     if (showAliasParam && showAliasParam !== '') {
       filters.showAlias = showAliasParam === 'true';
+    }
+
+    const showSubscriptionNamesParam = searchParams.get('showSubscriptionNames');
+    if (showSubscriptionNamesParam && showSubscriptionNamesParam !== '') {
+      filters.showSubscriptionNames = showSubscriptionNamesParam === 'true';
     }
 
     const showMinimap = searchParams.get('showMinimap');
@@ -80,6 +88,8 @@ export const useFreightTimelineControllerStore = (project: string) => {
       filters.hideUnusedFreights = hideUnusedFreightsParam === 'true';
     }
 
+    filters.freightTimelineWarehouse = searchParams.get('freightTimelineWarehouse') || '';
+
     const stackedNodesParentsParam = searchParams.getAll('stackedNodesParents');
     if (stackedNodesParentsParam && stackedNodesParentsParam.length > 0) {
       filters.stackedNodesParents = stackedNodesParentsParam;
@@ -92,13 +102,14 @@ export const useFreightTimelineControllerStore = (project: string) => {
       filters.images = imagesParam === 'true';
     }
 
-    const hideSubscriptionsParam = searchParams.getAll('hideSubscriptions');
-    if (hideSubscriptionsParam && hideSubscriptionsParam.length > 0) {
-      for (const hideSubscriptionOf of hideSubscriptionsParam) {
-        filters.hideSubscriptions[hideSubscriptionOf] = true;
-      }
-    } else {
-      filters.hideSubscriptions = {};
+    const showSubscriptionsParam = searchParams.get('showSubscriptions');
+    if (showSubscriptionsParam && showSubscriptionsParam !== '') {
+      filters.showSubscriptions = showSubscriptionsParam === 'true';
+    }
+
+    const mergeEdgesParam = searchParams.get('mergeEdges');
+    if (mergeEdgesParam && mergeEdgesParam !== '') {
+      filters.mergeEdges = mergeEdgesParam === 'true';
     }
 
     return { ...getFreightTimelineFiltersLocalStorage(project), ...filters };
@@ -122,6 +133,14 @@ export const useFreightTimelineControllerStore = (project: string) => {
 
         currentSearchParams.set('showAlias', `${nextPartial.showAlias}`);
 
+        // left out until the user chooses, so the default can follow the
+        // Warehouses
+        if (nextPartial.showSubscriptionNames === undefined) {
+          currentSearchParams.delete('showSubscriptionNames');
+        } else {
+          currentSearchParams.set('showSubscriptionNames', `${nextPartial.showSubscriptionNames}`);
+        }
+
         currentSearchParams.delete('sources');
         if (nextPartial.sources && nextPartial.sources.length > 0) {
           for (const source of nextPartial.sources) {
@@ -140,6 +159,12 @@ export const useFreightTimelineControllerStore = (project: string) => {
 
         currentSearchParams.set('hideUnusedFreights', `${nextPartial.hideUnusedFreights}`);
 
+        if (nextPartial.freightTimelineWarehouse) {
+          currentSearchParams.set('freightTimelineWarehouse', nextPartial.freightTimelineWarehouse);
+        } else {
+          currentSearchParams.delete('freightTimelineWarehouse');
+        }
+
         currentSearchParams.delete('stackedNodesParents');
         if (nextPartial.stackedNodesParents && nextPartial.stackedNodesParents.length > 0) {
           for (const stackedNodesParent of nextPartial.stackedNodesParents) {
@@ -149,14 +174,16 @@ export const useFreightTimelineControllerStore = (project: string) => {
 
         currentSearchParams.set('images', `${nextPartial.images}`);
 
-        const hideSubscriptionEntries = Object.entries(nextPartial.hideSubscriptions || {});
+        currentSearchParams.set('showSubscriptions', `${nextPartial.showSubscriptions}`);
+        // left in links from when subscriptions were hidden per Warehouse
         currentSearchParams.delete('hideSubscriptions');
-        if (hideSubscriptionEntries.length > 0) {
-          for (const [name, hideSubscription] of hideSubscriptionEntries) {
-            if (hideSubscription) {
-              currentSearchParams.append('hideSubscriptions', name);
-            }
-          }
+
+        // left out until the user chooses, so the default can follow the
+        // Warehouses
+        if (nextPartial.mergeEdges === undefined) {
+          currentSearchParams.delete('mergeEdges');
+        } else {
+          currentSearchParams.set('mergeEdges', `${nextPartial.mergeEdges}`);
         }
 
         setSearchParams(currentSearchParams);

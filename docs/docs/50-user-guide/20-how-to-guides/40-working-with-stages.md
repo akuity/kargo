@@ -104,10 +104,17 @@ available.
 
 Valid strategies are:
 
-* `OneOf` (default): `Freight` is available for promotion after being verified
-  in at least one of the upstream `Stage`s.
-* `All`: `Freight` is available for promotion only after being verified in all
-  upstream `Stage`s listed in the `sources`.
+* `All` (default): `Freight` is available for promotion only after being
+  verified in all upstream `Stage`s listed in the `sources`.
+* `OneOf`: `Freight` is available for promotion after being verified in at
+  least one of the upstream `Stage`s.
+
+:::note
+Prior to v2.0.0, the default strategy was `OneOf`. If a freight request lists
+more than one upstream `Stage` and relies on that default, set
+`availabilityStrategy: OneOf` explicitly to keep that behavior. See
+[Breaking Changes](../../80-release-notes/100-deprecations.md#breaking-changes).
+:::
 
 Last, any `Freight` that has been explicitly _approved_ for promotion to the
 `Stage` is available, without requiring upstream verification.

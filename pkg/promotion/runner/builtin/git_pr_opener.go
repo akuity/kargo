@@ -14,7 +14,7 @@ import (
 	"github.com/akuity/kargo/pkg/credentials"
 	"github.com/akuity/kargo/pkg/gitprovider"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
+	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 
 	_ "github.com/akuity/kargo/pkg/gitprovider/azure"                // Azure provider registration
 	_ "github.com/akuity/kargo/pkg/gitprovider/bitbucket/cloud"      // Bitbucket Cloud provider registration
@@ -71,15 +71,15 @@ func (g *gitPROpener) Run(
 }
 
 // convert validates the configuration against a JSON schema and converts it
-// into a builtin.GitOpenPRConfig struct.
-func (g *gitPROpener) convert(cfg promotion.Config) (builtin.GitOpenPRConfig, error) {
-	return validateAndConvert[builtin.GitOpenPRConfig](g.schemaLoader, cfg, stepKindGitOpenPR)
+// into a stepconfig.GitOpenPRConfig struct.
+func (g *gitPROpener) convert(cfg promotion.Config) (stepconfig.GitOpenPRConfig, error) {
+	return validateAndConvert[stepconfig.GitOpenPRConfig](g.schemaLoader, cfg, stepKindGitOpenPR)
 }
 
 func (g *gitPROpener) run(
 	ctx context.Context,
 	stepCtx *promotion.StepContext,
-	cfg builtin.GitOpenPRConfig,
+	cfg stepconfig.GitOpenPRConfig,
 ) (promotion.StepResult, error) {
 	sourceBranch := cfg.SourceBranch
 
@@ -120,6 +120,7 @@ func (g *gitPROpener) run(
 		}
 	}
 
+	sourceRef := "refs/heads/" + sourceBranch
 	repo, err := git.Clone(
 		ctx,
 		cfg.RepoURL,
@@ -128,8 +129,9 @@ func (g *gitPROpener) run(
 			InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
 		},
 		&git.CloneOptions{
-			Depth:  1,
-			Branch: sourceBranch,
+			Refs:     []string{sourceRef},
+			Depth:    1,
+			Checkout: sourceRef,
 		},
 	)
 	if err != nil {
@@ -251,7 +253,7 @@ func (g *gitPROpener) run(
 		}
 	}
 
-	if stepCtx.UIBaseURL != "" {
+	if stepCtx.UIBaseURL != "" && !cfg.DisableFooter {
 		description = fmt.Sprintf(
 			"%s\n\n[View in Kargo UI](%s/project/%s/stage/%s)",
 			description,

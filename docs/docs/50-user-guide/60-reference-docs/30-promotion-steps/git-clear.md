@@ -16,7 +16,7 @@ configuration management tool.
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| `path` | `string` | Y | Path to a Git working tree whose entire contents are to be deleted. |
+| `path` | `string` | Y | Path to a Git working tree, or to a directory inside one, whose entire contents are to be deleted. The working tree must have been created by a [`git-clone`](git-clone.md) step. The step fails if the working tree contains any `.git` file or directory that `git-clone` did not create, such as one extracted from an archive. |
 
 ## Examples
 

@@ -63,23 +63,11 @@ type workTreeInfo struct {
 }
 
 // BareCloneOptions represents options for cloning a Git repository without a
-// working tree.
+// working tree. If Refs is specified, the repository's HEAD points to the first
+// of the refs that exists in the remote. If none of them exist, the remote's
+// default branch is cloned instead, and HEAD points to it.
 type BareCloneOptions struct {
-	// BaseDir is an existing directory within which all other directories created
-	// and managed by the BareRepo implementation will be created. If not
-	// specified, the operating system's temporary directory will be used.
-	// Overriding that default is useful under certain circumstances.
-	BaseDir string
-	// InsecureSkipTLSVerify specifies whether certificate verification errors
-	// should be ignored when cloning the repository. The setting will be
-	// remembered for subsequent interactions with the remote repository.
-	InsecureSkipTLSVerify bool
-	// Blobless enables blobless cloning (--filter=blob:none). When set, the
-	// initial clone downloads all commits and trees but defers blob downloads
-	// until checkout. Combine with sparse checkout to minimize disk usage on
-	// large repositories. The server must support partial clones; if it does
-	// not, the clone will fail.
-	Blobless bool
+	BaseCloneOptions
 }
 
 // CloneBare produces a local, bare clone of the remote Git repository at the
@@ -104,9 +92,8 @@ func CloneBare(
 	}
 	b := &bareRepo{
 		baseRepo: &baseRepo{
-			creds:       clientOpts.Credentials,
-			originalURL: repoURL,
-			accessURL:   repoURL,
+			creds: clientOpts.Credentials,
+			url:   repoURL,
 		},
 	}
 	defer func() {
@@ -120,33 +107,13 @@ func CloneBare(
 	if err = b.setupClient(ctx, clientOpts); err != nil {
 		return nil, err
 	}
-	if err = b.clone(ctx, cloneOpts); err != nil {
+	if err = b.clone(ctx, cloneOpts.BaseCloneOptions, "", true); err != nil {
 		return nil, err
 	}
 	if err = b.saveDirs(ctx); err != nil {
 		return nil, err
 	}
-	if err = b.saveOriginalURL(ctx); err != nil {
-		return nil, err
-	}
 	return b, nil
-}
-
-func (b *bareRepo) clone(ctx context.Context, opts *BareCloneOptions) error {
-	if opts == nil {
-		opts = &BareCloneOptions{}
-	}
-	args := []string{"clone", "--bare"}
-	if opts.Blobless {
-		args = append(args, "--filter", "blob:none")
-	}
-	args = append(args, b.accessURL, b.dir)
-	cmd := b.buildGitCommand(ctx, args...)
-	cmd.Dir = b.homeDir // Override the cmd.Dir that's set by r.buildGitCommand()
-	if _, err := libExec.Exec(cmd); err != nil {
-		return fmt.Errorf("error cloning repo %q into %q: %w", b.originalURL, b.dir, err)
-	}
-	return nil
 }
 
 type LoadBareRepoOptions struct {
@@ -170,7 +137,7 @@ func LoadBareRepo(
 	if err := b.loadHomeDir(ctx); err != nil {
 		return nil, fmt.Errorf("error reading repo home dir from config: %w", err)
 	}
-	if err := b.loadURLs(ctx); err != nil {
+	if err := b.loadURL(ctx); err != nil {
 		return nil,
 			fmt.Errorf(`error reading URL of remote "origin" from config: %w`, err)
 	}
@@ -229,11 +196,10 @@ func (b *bareRepo) AddWorkTree(
 	}
 	wt := &workTree{
 		baseRepo: &baseRepo{
-			creds:       b.creds,
-			dir:         path,
-			homeDir:     b.homeDir,
-			originalURL: b.originalURL,
-			accessURL:   b.accessURL,
+			creds:   b.creds,
+			dir:     path,
+			homeDir: b.homeDir,
+			url:     b.url,
 		},
 		bareRepo: b,
 	}
@@ -289,11 +255,10 @@ func (b *bareRepo) WorkTrees(ctx context.Context) ([]WorkTree, error) {
 	for i, workTreePath := range workTreePaths {
 		workTrees[i] = &workTree{
 			baseRepo: &baseRepo{
-				creds:       b.creds,
-				dir:         workTreePath,
-				homeDir:     b.homeDir,
-				originalURL: b.originalURL,
-				accessURL:   b.accessURL,
+				creds:   b.creds,
+				dir:     workTreePath,
+				homeDir: b.homeDir,
+				url:     b.url,
 			},
 			bareRepo: b,
 		}

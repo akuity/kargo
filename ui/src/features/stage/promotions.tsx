@@ -26,8 +26,8 @@ import { parseDate } from '@ui/utils/dates';
 import { isStageTargetAware } from '../project/pipelines/nodes/stage-meta-utils';
 import { Promotion as PromotionComponent } from '../project/pipelines/promotion/promotion';
 
-import { PromotionRequestDetails } from './promotion-request/promotion-request-details';
-import { PromotionRequests } from './promotion-requests';
+import { PromotionRolloutDetails } from './promotion-rollout/promotion-rollout-details';
+import { PromotionRollouts } from './promotion-rollouts';
 import { useGetFreightMap } from './tabs/freight-history/use-get-freight-map';
 import { hasAbortRequest, promotionCompareFn } from './utils/promotion';
 
@@ -39,9 +39,9 @@ const rollbackAnnotationKey = 'kargo.akuity.io/rollback';
  *
  * A classic Stage promotes to itself, with one Promotion per round, so its tab
  * lists Promotions. A target-aware Stage promotes to the Targets it governs by
- * way of a PromotionRequest that fans out into one Promotion per Target, so
- * its tab lists the requests and leaves the children to be read inside one.
- * Listing both at this level would bury a fleet's rounds under hundreds of
+ * way of a PromotionRollout that fans out into one Promotion per Target, so
+ * its tab lists the rollouts and leaves the children to be read inside one.
+ * Listing both at this level would bury a fleet's rollouts under hundreds of
  * Promotions that say nothing on their own.
  */
 export const Promotions = ({ stage, argocdShard }: { stage: Stage; argocdShard?: ArgoCDShard }) =>
@@ -52,21 +52,21 @@ export const Promotions = ({ stage, argocdShard }: { stage: Stage; argocdShard?:
   );
 
 const TargetAwarePromotions = ({ stage }: { stage: Stage }) => {
-  const { name: projectName, stageName, promotionRequestName } = useParams();
+  const { name: projectName, stageName, promotionRolloutNumber } = useParams();
 
   // One round, opened from the list, replaces the list in place rather than
   // opening a second drawer over the Stage's: a round is a thing the Stage
   // did, and reading it should not mean leaving the Stage.
-  if (promotionRequestName) {
+  if (promotionRolloutNumber) {
     return (
-      <PromotionRequestDetails
-        // Retrying moves from one round straight to another, which would
-        // otherwise keep the chips and search of the round left behind and
+      <PromotionRolloutDetails
+        // Retrying moves from one rollout straight to another, which would
+        // otherwise keep the chips and search of the rollout left behind and
         // open the new one already filtered.
-        key={promotionRequestName}
+        key={promotionRolloutNumber}
         project={projectName || ''}
         stageName={stageName || ''}
-        promotionRequestName={promotionRequestName}
+        number={Number(promotionRolloutNumber)}
       />
     );
   }
@@ -74,7 +74,7 @@ const TargetAwarePromotions = ({ stage }: { stage: Stage }) => {
   return (
     <>
       <PromotionWindowAlert stage={stage} className='mb-4' />
-      <PromotionRequests projectName={projectName || ''} stageName={stageName || ''} />
+      <PromotionRollouts project={projectName || ''} stage={stage} />
     </>
   );
 };

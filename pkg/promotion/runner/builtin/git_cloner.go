@@ -12,7 +12,7 @@ import (
 	"github.com/akuity/kargo/pkg/controller/git"
 	"github.com/akuity/kargo/pkg/credentials"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
+	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
 
 const stepKindGitClone = "git-clone"
@@ -79,18 +79,27 @@ func (g *gitCloner) Run(
 	return g.run(ctx, stepCtx, cfg)
 }
 
-func (g *gitCloner) convert(cfg promotion.Config) (builtin.GitCloneConfig, error) {
-	typedCfg, err := validateAndConvert[builtin.GitCloneConfig](g.schemaLoader, cfg, stepKindGitClone)
+func (g *gitCloner) convert(cfg promotion.Config) (stepconfig.GitCloneConfig, error) {
+	typedCfg, err := validateAndConvert[stepconfig.GitCloneConfig](g.schemaLoader, cfg, stepKindGitClone)
 	if err != nil {
-		return builtin.GitCloneConfig{}, err
+		return stepconfig.GitCloneConfig{}, err
 	}
 
 	// Ensure any specified aliases are unique across all checkouts
 	seen := make(map[string]struct{})
 	for i, checkout := range typedCfg.Checkout {
+		// A checkout at the working directory itself would make everything that
+		// any step writes there part of its working tree.
+		if rel, pathErr := promotion.WorkspacePath(checkout.Path); pathErr == nil && rel == "." {
+			return stepconfig.GitCloneConfig{}, fmt.Errorf(
+				"checkout[%d]: path %q is the working directory itself; "+
+					"check out into a subdirectory",
+				i, checkout.Path,
+			)
+		}
 		if checkout.As != "" {
 			if _, exists := seen[checkout.As]; exists {
-				return builtin.GitCloneConfig{},
+				return stepconfig.GitCloneConfig{},
 					fmt.Errorf("duplicate checkout alias %q at checkout[%d]", checkout.As, i)
 			}
 			seen[checkout.As] = struct{}{}
@@ -103,7 +112,7 @@ func (g *gitCloner) convert(cfg promotion.Config) (builtin.GitCloneConfig, error
 func (g *gitCloner) run(
 	ctx context.Context,
 	stepCtx *promotion.StepContext,
-	cfg builtin.GitCloneConfig,
+	cfg stepconfig.GitCloneConfig,
 ) (promotion.StepResult, error) {
 	var repoCreds *git.RepoCredentials
 	creds, err := g.credsDB.Get(
@@ -138,6 +147,12 @@ func (g *gitCloner) run(
 		}
 	}
 
+	storageDir, err := gitStorageDir(stepCtx.WorkDir)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
+			fmt.Errorf("error preparing repository storage: %w", err)
+	}
+
 	repo, err := git.CloneBare(
 		ctx,
 		cfg.RepoURL,
@@ -147,7 +162,7 @@ func (g *gitCloner) run(
 			InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
 		},
 		&git.BareCloneOptions{
-			BaseDir:  stepCtx.WorkDir,
+			BaseDir:  storageDir,
 			Blobless: cfg.Blobless,
 		},
 	)

@@ -195,7 +195,7 @@ func Test_projectStageHealthEnqueuer_Update(t *testing.T) {
 	}
 }
 
-func Test_projectStageHealthEnqueuer_Update_promotionRequestChanged(t *testing.T) {
+func Test_projectStageHealthEnqueuer_Update_promotionRolloutChanged(t *testing.T) {
 	stageWith := func(current, last string) *kargoapi.Stage {
 		stage := &kargoapi.Stage{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project"},
@@ -207,10 +207,10 @@ func Test_projectStageHealthEnqueuer_Update_promotionRequestChanged(t *testing.T
 			},
 		}
 		if current != "" {
-			stage.Status.CurrentPromotionRequest = &kargoapi.PromotionRequestReference{Name: current}
+			stage.Status.CurrentPromotionRollout = &kargoapi.PromotionRolloutReference{Name: current}
 		}
 		if last != "" {
-			stage.Status.LastPromotionRequest = &kargoapi.PromotionRequestReference{Name: last}
+			stage.Status.LastPromotionRollout = &kargoapi.PromotionRolloutReference{Name: last}
 		}
 		return stage
 	}
@@ -223,24 +223,30 @@ func Test_projectStageHealthEnqueuer_Update_promotionRequestChanged(t *testing.T
 		expectedRequests []reconcile.Request
 	}{
 		{
-			name:     "same requests and same health",
+			name:     "same rollouts and same health",
 			oldStage: stageWith("cur", "last"),
 			newStage: stageWith("cur", "last"),
 		},
 		{
-			name:             "current request appears",
+			name:             "current rollout appears",
 			oldStage:         stageWith("", "last"),
 			newStage:         stageWith("cur", "last"),
 			expectedRequests: project,
 		},
 		{
-			name:             "current request clears",
+			name:             "current rollout clears",
 			oldStage:         stageWith("cur", "last"),
 			newStage:         stageWith("", "last"),
 			expectedRequests: project,
 		},
 		{
-			name:             "last request moves forward",
+			name:             "first rollout is recorded",
+			oldStage:         stageWith("", ""),
+			newStage:         stageWith("", "new"),
+			expectedRequests: project,
+		},
+		{
+			name:             "last rollout moves forward",
 			oldStage:         stageWith("", "old"),
 			newStage:         stageWith("", "new"),
 			expectedRequests: project,

@@ -1,6 +1,8 @@
 package promotionrolloutstore
 
 import (
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -24,11 +26,21 @@ func ToAPI(rollout Rollout) *kargoapi.PromotionRollout {
 	for i, target := range rollout.Targets {
 		targets[i] = kargoapi.PromotionRolloutTarget{Name: target.TargetName}
 	}
-	// Who asked for the rollout is served the way a Promotion says who asked
-	// for it, so one reader serves both.
-	var annotations map[string]string
+	// Who asked for the rollout, and whether, and by whom, it was asked to
+	// abort, are served the way a Promotion says them, so one reader serves
+	// both.
+	annotations := map[string]string{}
 	if rollout.CreatedBy != "" {
-		annotations = map[string]string{kargoapi.AnnotationKeyCreateActor: rollout.CreatedBy}
+		annotations[kargoapi.AnnotationKeyCreateActor] = rollout.CreatedBy
+	}
+	if rollout.AbortRequestedAt != nil {
+		annotations[kargoapi.AnnotationKeyAbort] = (&kargoapi.AbortPromotionRequest{
+			Action: kargoapi.AbortActionTerminate,
+			Actor:  rollout.AbortRequestedBy,
+		}).String()
+	}
+	if len(annotations) == 0 {
+		annotations = nil
 	}
 	return &kargoapi.PromotionRollout{
 		ObjectMeta: metav1.ObjectMeta{
@@ -97,6 +109,30 @@ func TargetStatuses(
 	return statuses, summary
 }
 
+// freightCollection presents the rows recorded for a rollout as the
+// FreightCollection they are: each row's reference is a FreightReference as
+// the API serves it, and the collection is keyed by origin and identified
+// as any other is. No rows are an empty collection.
+func freightCollection(
+	rows []database.PromotionRolloutFreightRow,
+) (*kargoapi.FreightCollection, error) {
+	collection := &kargoapi.FreightCollection{}
+	if len(rows) == 0 {
+		return collection, nil
+	}
+	references := make([]kargoapi.FreightReference, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal(row.Reference, &references[i]); err != nil {
+			return nil, fmt.Errorf(
+				"error decoding Freight %q from %s %q: %w",
+				row.FreightName, row.OriginKind, row.OriginName, err,
+			)
+		}
+	}
+	collection.UpdateOrPush(references...)
+	return collection, nil
+}
+
 // FromSpec takes what the database stores from a PromotionRollout's spec:
 // its Stage, Freight and update strategy, under the given name. Which
 // Targets it promotes to is given to Create separately, by id, since the
@@ -112,21 +148,30 @@ func FromSpec(name string, spec kargoapi.PromotionRolloutSpec) database.Promotio
 }
 
 // readyCondition states the rollout's phase, reason and message as a Ready
-// condition: True once the rollout succeeded, False with the reason it did
-// not, and Unknown while it is still in progress.
+// condition. It tracks whether the rollout has finished well: True once it
+// succeeded, and False otherwise, both while it is still in progress and once
+// it has ended without succeeding. The reason tells those apart.
+//
+// No transition time is stored, so it is derived from the times that are. The
+// condition is False from the rollout's creation, and changes only if the
+// rollout succeeds, so it last changed when a succeeded rollout finished, or,
+// for any other, when the rollout was created. A condition must carry one:
+// without it the time is served as null, which clients that read the field as
+// a required date-time fail to decode.
 func readyCondition(row database.PromotionRolloutRow) metav1.Condition {
 	phase := kargoapi.PromotionRolloutPhase(row.StatusPhase)
 	cond := metav1.Condition{
-		Type:    kargoapi.ConditionTypeReady,
-		Status:  metav1.ConditionUnknown,
-		Reason:  row.StatusReason,
-		Message: row.StatusMessage,
+		Type:               kargoapi.ConditionTypeReady,
+		Status:             metav1.ConditionFalse,
+		Reason:             row.StatusReason,
+		Message:            row.StatusMessage,
+		LastTransitionTime: metav1.NewTime(row.CreatedAt),
 	}
-	switch {
-	case phase == kargoapi.PromotionRolloutPhaseSucceeded:
+	if phase == kargoapi.PromotionRolloutPhaseSucceeded {
 		cond.Status = metav1.ConditionTrue
-	case phase.IsTerminal():
-		cond.Status = metav1.ConditionFalse
+		if row.StatusFinishedAt != nil {
+			cond.LastTransitionTime = metav1.NewTime(*row.StatusFinishedAt)
+		}
 	}
 	if cond.Reason == "" {
 		cond.Reason = string(phase)

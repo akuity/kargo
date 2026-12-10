@@ -23,11 +23,11 @@ import (
 
 	rollouts "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/api"
 	libargocd "github.com/akuity/kargo/pkg/argocd"
 	"github.com/akuity/kargo/pkg/client/apiserver"
 	"github.com/akuity/kargo/pkg/controller"
 	argocd "github.com/akuity/kargo/pkg/controller/argocd/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/controller/promotionrequests"
 	"github.com/akuity/kargo/pkg/controller/promotions"
 	"github.com/akuity/kargo/pkg/controller/stages"
 	"github.com/akuity/kargo/pkg/controller/warehouses"
@@ -177,6 +177,7 @@ func (o *controllerOptions) run(ctx context.Context) error {
 	// All reconcilers share one sender for user-facing events. Each wraps it to
 	// stamp its own source on the events it sends.
 	eventSender := natsevent.NewEventSender(natsConn, event.EventsSubjectPrefix)
+	eventSubscriber := natsevent.NewNatsSubscriber(natsConn, event.EventsSubjectPrefix)
 	defer eventSender.Shutdown()
 
 	kargoMgr, localClusterClient, stagesReconcilerCfg, err := o.setupKargoManager(
@@ -208,7 +209,7 @@ func (o *controllerOptions) run(ctx context.Context) error {
 	// a Target fail.
 	var targetClient *apiserver.Client
 	if o.APIServer.Address != "" {
-		if targetClient, err = apiserver.New(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
+		if targetClient, err = apiserver.NewClient(ctx, o.APIServer, kargoMgr.GetConfig()); err != nil {
 			return fmt.Errorf("error configuring access to Targets: %w", err)
 		}
 	} else {
@@ -223,6 +224,7 @@ func (o *controllerOptions) run(ctx context.Context) error {
 		stagesReconcilerCfg,
 		targetClient,
 		eventSender,
+		eventSubscriber,
 	); err != nil {
 		return fmt.Errorf("error setting up reconcilers: %w", err)
 	}
@@ -500,6 +502,7 @@ func (o *controllerOptions) setupReconcilers(
 	stagesReconcilerCfg stages.ReconcilerConfig,
 	targetClient *apiserver.Client,
 	eventSender event.Sender,
+	subscriber event.Subscriber,
 ) error {
 	var argoCDClient client.Client
 	if argocdMgr != nil {
@@ -509,8 +512,12 @@ func (o *controllerOptions) setupReconcilers(
 	// A nil client must reach the reconciler as a nil interface of its own
 	// type, which is what it tests for.
 	var targetGetter promotion.TargetGetter
+	// The FreightCollection a PromotionRollout recorded is read the same way,
+	// for the Promotions the rollout created.
+	var rolloutGetter api.RolloutFreightGetter
 	if targetClient != nil {
 		targetGetter = targetClient
+		rolloutGetter = targetClient
 	}
 
 	healthCheckers.Initialize(argoCDClient)
@@ -535,17 +542,10 @@ func (o *controllerOptions) setupReconcilers(
 		),
 		promotionsReconcilerCfg,
 		targetGetter,
+		rolloutGetter,
 		event.NewDefaultingSender(eventSender, promotionsReconcilerCfg.Name()),
 	); err != nil {
 		return fmt.Errorf("error setting up Promotions reconciler: %w", err)
-	}
-
-	if err := promotionrequests.SetupReconcilerWithManager(
-		ctx,
-		kargoMgr,
-		promotionrequests.ReconcilerConfigFromEnv(),
-	); err != nil {
-		return fmt.Errorf("error setting up PromotionRequests reconciler: %w", err)
 	}
 
 	stagesEventSender := event.NewDefaultingSender(
@@ -563,6 +563,7 @@ func (o *controllerOptions) setupReconcilers(
 		argocdMgr,
 		sharedIndexer,
 		stagesEventSender,
+		subscriber,
 	); err != nil {
 		return fmt.Errorf("error setting up regular Stages reconciler: %w", err)
 	}
@@ -572,6 +573,7 @@ func (o *controllerOptions) setupReconcilers(
 		kargoMgr,
 		sharedIndexer,
 		stagesEventSender,
+		subscriber,
 	); err != nil {
 		return fmt.Errorf("error setting up control flow Stages reconciler: %w", err)
 	}
