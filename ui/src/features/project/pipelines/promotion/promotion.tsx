@@ -14,7 +14,7 @@ import {
 } from 'antd';
 import { formatDistanceToNow } from 'date-fns';
 import { useContext, useMemo, useState } from 'react';
-import { Link, generatePath, useNavigate } from 'react-router-dom';
+import { Link, generatePath, useLocation } from 'react-router-dom';
 import { stringify } from 'yaml';
 
 import { paths } from '@ui/config/paths';
@@ -46,8 +46,14 @@ import { FreightArtifactList } from '../freight/freight-artifact-list';
 import { getFreightDiscoveredAt } from '../freight/get-freight-discovered-at';
 import { WarehouseIcon } from '../warehouse-icon';
 
+import {
+  createdPromotionRetryDelay,
+  isCreatedPromotion,
+  shouldRetryCreatedPromotion
+} from './created-promotion';
 import { getPromotionActor } from './get-promotion-actor';
 import { getPromotionStage } from './get-promotion-stage';
+import { useNavigatePromotion } from './use-navigate-promotion';
 import { useWatchPromotion } from './use-watch-promotion';
 
 type PromotionProps = ModalComponentProps & {
@@ -89,7 +95,7 @@ const PromotionTitle = (props: { promotion?: TPromotion; freight?: Freight }) =>
 };
 
 const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
-  const navigate = useNavigate();
+  const navigate = useNavigatePromotion();
   const colorContext = useContext(ColorContext);
   const promotionDescriptions: DescriptionsProps['items'] = [];
   const [activeStepKeys, setActiveStepKeys] = useState<string[]>([]);
@@ -107,12 +113,7 @@ const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
   const promoteMutation = usePromoteToStage({
     mutation: {
       onSuccess(data) {
-        navigate(
-          generatePath(paths.promotion, {
-            name: props.promotion?.metadata?.namespace,
-            promotionId: data.data?.metadata?.name
-          })
-        );
+        navigate(props.promotion?.metadata?.namespace, data.data?.metadata?.name);
       }
     }
   });
@@ -328,7 +329,18 @@ const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
 };
 
 export const Promotion = (props: PromotionProps) => {
-  const getPromotionQuery = useGetPromotion(props.project, props.promotionId);
+  const location = useLocation();
+  const justCreated = isCreatedPromotion(location.state, props.promotionId);
+
+  const getPromotionQuery = useGetPromotion(props.project, props.promotionId, {
+    query: justCreated
+      ? {
+          retry: shouldRetryCreatedPromotion,
+          retryDelay: createdPromotionRetryDelay,
+          meta: { silent404: true }
+        }
+      : undefined
+  });
   const promotion = getPromotionQuery.data?.data;
   const affiliatedStage = promotion && getPromotionStage(promotion);
   const [yamlOpen, setYamlOpen] = useState(false);
@@ -338,7 +350,7 @@ export const Promotion = (props: PromotionProps) => {
 
   const refreshStageMutation = useRefreshStage();
 
-  useWatchPromotion(props.project, props.promotionId);
+  useWatchPromotion(props.project, props.promotionId, !!promotion);
 
   const rawPromotionYaml = useMemo(() => stringify(promotion), [promotion]);
 
