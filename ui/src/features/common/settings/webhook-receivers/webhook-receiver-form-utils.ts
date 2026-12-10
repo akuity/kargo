@@ -77,29 +77,14 @@ export const webhookReceiverFormSchema = z
 
     // which keys a Secret must carry depends on the receiver type, so the
     // requirement cannot be expressed on the field itself
-    const type = receiverType(values.type);
-    const dataKeys = (type?.secrets ?? []).map(({ dataKey }) => dataKey);
-    const missing = dataKeys.filter((dataKey) => !values.secretData[dataKey]?.trim());
-
-    if (type?.secretsRequired === 'any') {
-      if (dataKeys.length > 0 && missing.length === dataKeys.length) {
-        for (const dataKey of dataKeys) {
-          ctx.addIssue({
-            code: 'custom',
-            message: `At least one of ${dataKeys.join(' or ')} is required`,
-            path: ['secretData', dataKey]
-          });
-        }
+    for (const { dataKey, optional } of receiverType(values.type)?.secrets ?? []) {
+      if (!optional && !values.secretData[dataKey]?.trim()) {
+        ctx.addIssue({
+          code: 'custom',
+          message: validatorMessages.required,
+          path: ['secretData', dataKey]
+        });
       }
-      return;
-    }
-
-    for (const dataKey of missing) {
-      ctx.addIssue({
-        code: 'custom',
-        message: validatorMessages.required,
-        path: ['secretData', dataKey]
-      });
     }
   });
 

@@ -201,7 +201,7 @@ export const WebhookReceiverModal = ({
             control={form.control}
             name={`secretData.${secret.dataKey}`}
             label={secret.dataKey}
-            required={receiverType(type)?.secretsRequired !== 'any'}
+            required={!secret.optional}
           >
             {({ field }) => (
               <>
