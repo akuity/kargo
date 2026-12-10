@@ -8,6 +8,10 @@ import { useMemo } from 'react';
 import { SubscriptionName } from '../common/subscription-name';
 import { TruncateMiddle } from '../common/truncate-middle';
 
+// Overlays carry multi-line details (commit author, message), which AntD's
+// 250px tooltip default squeezes into a narrow column.
+const overlayMaxWidth = 480;
+
 export const FreightContentItem = (props: {
   icon?: IconDefinition;
   overlay?: React.ReactNode;
@@ -75,8 +79,10 @@ export const FreightContentItem = (props: {
       })}
       overlay={overlay}
       title={_title}
+      styles={overlay ? { root: { maxWidth: overlayMaxWidth } } : undefined}
     >
-      <Flex align='center' gap={8}>
+      {/* The small parts keep their size; the long repo:tag text absorbs the squeeze. */}
+      <Flex align='center' gap={8} className='shrink-0'>
         {!!icon && (
           <FontAwesomeIcon
             icon={icon}
@@ -87,7 +93,7 @@ export const FreightContentItem = (props: {
         {props.artifactSource && (
           <Link
             href={props.artifactSource}
-            className={classNames({
+            className={classNames('whitespace-nowrap', {
               'mr-2': horizontal
             })}
             style={{ fontSize: '10px' }}
@@ -112,20 +118,25 @@ export const FreightContentItem = (props: {
         )}
       >
         {href ? (
-          <a target='_blank' className={linkClass}>
+          <a target='_blank' className={classNames(linkClass, '[overflow-wrap:anywhere]')}>
             {_children}
           </a>
         ) : (
           _children
         )}
         {!!props.artifactBuildDate && (
-          <span className='text-[8px] text-center'>
+          <span className='text-[8px] text-center shrink-0 whitespace-nowrap'>
             <FontAwesomeIcon icon={faHammer} />
             {props.artifactBuildDate}
           </span>
         )}
         {fullContentVisibility && (
-          <SubscriptionName name={subscriptionName} className='text-[10px]' />
+          // Break between words, and inside a word only when it would overflow:
+          // unlike break-anywhere, that doesn't let the name shrink to one letter.
+          <SubscriptionName
+            name={subscriptionName}
+            className='text-[10px] max-w-48 [word-break:normal] break-words'
+          />
         )}
       </div>
     </Tooltip>
