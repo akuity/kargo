@@ -180,6 +180,7 @@ describe('getPromotionStartedAt', () => {
 
 describe('getProgressStepIndex', () => {
   const steps = [{ uses: 'a' }, { uses: 'b' }, { uses: 'c' }];
+  const startedAt = '2026-01-01T00:00:00Z';
 
   test.each([
     {
@@ -269,7 +270,10 @@ describe('getProgressStepIndex', () => {
         status: {
           phase: 'Aborted',
           currentStep: 1,
-          stepExecutionMetadata: [{ status: 'Succeeded' }, { status: 'Aborted' }]
+          stepExecutionMetadata: [
+            { status: 'Succeeded', startedAt },
+            { status: 'Aborted', startedAt }
+          ]
         }
       },
       expected: 1
@@ -281,7 +285,25 @@ describe('getProgressStepIndex', () => {
         status: {
           phase: 'Aborted',
           currentStep: 1,
-          stepExecutionMetadata: [{ status: 'Succeeded' }, { status: 'Aborted' }]
+          stepExecutionMetadata: [
+            { status: 'Succeeded', startedAt },
+            { status: 'Aborted', startedAt }
+          ]
+        }
+      },
+      expected: 1
+    },
+    {
+      name: 'an aborted Promotion points at the step that was waiting to retry',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [
+            { status: 'Succeeded', startedAt },
+            { status: 'Errored', startedAt, errorCount: 1 }
+          ]
         }
       },
       expected: 1
@@ -289,6 +311,18 @@ describe('getProgressStepIndex', () => {
     {
       name: 'a Promotion aborted before any step ran points at no step',
       promotion: { spec: { steps }, status: { phase: 'Aborted' } },
+      expected: undefined
+    },
+    {
+      name: 'a Promotion aborted before its current step started points at no step',
+      promotion: {
+        spec: { steps },
+        status: {
+          phase: 'Aborted',
+          currentStep: 1,
+          stepExecutionMetadata: [{ status: 'Succeeded', startedAt }, { alias: 'step-2' }]
+        }
+      },
       expected: undefined
     },
     {
