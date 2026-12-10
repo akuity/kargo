@@ -78,7 +78,6 @@ data:
   OIDC_CLI_CLIENT_ID: {{ .Values.api.host }}-cli
   DEX_ENABLED: "true"
   DEX_SERVER_ADDRESS: https://kargo-dex-server.{{ .Release.Namespace }}.svc
-  DEX_CA_CERT_PATH: /etc/kargo/idp-ca.crt
   {{- else }}
   OIDC_ISSUER_URL: {{ quote .Values.api.oidc.issuerURL }}
   OIDC_CLIENT_ID: {{ quote .Values.api.oidc.clientID }}
@@ -88,9 +87,6 @@ data:
   {{- if .Values.api.oidc.dex.byo.enabled }}
   DEX_ENABLED: "true"
   DEX_SERVER_ADDRESS: {{ .Values.api.oidc.dex.byo.serverAddress | default (printf "https://kargo-dex-server.%s.svc" .Release.Namespace) }}
-  {{- if .Values.api.oidc.dex.byo.caCertPath }}
-  DEX_CA_CERT_PATH: {{ quote .Values.api.oidc.dex.byo.caCertPath }}
-  {{- end }}
   {{- end }}
   {{- end }}
   OIDC_USERNAME_CLAIM: {{ quote .Values.api.oidc.usernameClaim | default "email" }}

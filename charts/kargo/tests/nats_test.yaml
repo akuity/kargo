@@ -117,9 +117,8 @@ tests:
       nats.external.tls.caSecret.name: nats-tls
       nats.external.tls.clientCertSecret.name: nats-tls
     asserts:
-      - equal:
+      - notExists:
           path: data.NATS_TLS_CA_FILE
-          value: /etc/kargo/nats/ca.crt
         template: templates/api/configmap.yaml
       - equal:
           path: data.NATS_TLS_CERT_FILE
@@ -143,11 +142,6 @@ tests:
               - secret:
                   name: nats-tls
                   items:
-                  - key: ca.crt
-                    path: ca.crt
-              - secret:
-                  name: nats-tls
-                  items:
                   - key: tls.crt
                     path: tls.crt
               - secret:
@@ -155,6 +149,25 @@ tests:
                   items:
                   - key: tls.key
                     path: tls.key
+        template: templates/api/deployment.yaml
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - secret:
+              name: nats-tls
+              items:
+              - key: ca.crt
+                path: kargo-nats-ca.crt
+        template: templates/api/deployment.yaml
+
+  - it: builds no trust store for a NATS server verified by the system's root CAs
+    set:
+      nats.enabled: false
+      nats.external.url: tls://nats.example.com:4222
+      nats.external.credsSecret.name: nats-creds
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
         template: templates/api/deployment.yaml
 
   - it: passes a token through the environment without mounting anything
@@ -295,9 +308,8 @@ tests:
           path: data.NATS_CREDS_FILE
           value: /etc/kargo/nats/user.creds
         template: templates/api/configmap.yaml
-      - equal:
+      - notExists:
           path: data.NATS_TLS_CA_FILE
-          value: /etc/kargo/nats/ca.crt
         template: templates/api/configmap.yaml
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
@@ -317,11 +329,25 @@ tests:
                   items:
                   - key: user.creds
                     path: user.creds
-              - secret:
-                  name: nats-ca
-                  items:
-                  - key: ca.crt
-                    path: ca.crt
+        template: templates/api/deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+        template: templates/api/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+        template: templates/api/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: nats-ca
+              items:
+              - key: ca.crt
+                path: kargo-nats-ca.crt
         template: templates/api/deployment.yaml
 
 ---
@@ -374,9 +400,8 @@ tests:
           path: data.NATS_CREDS_FILE
           value: /etc/kargo/nats/user.creds
         template: templates/controller/configmap.yaml
-      - equal:
+      - notExists:
           path: data.NATS_TLS_CA_FILE
-          value: /etc/kargo/nats/ca.crt
         template: templates/controller/configmap.yaml
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
@@ -396,11 +421,25 @@ tests:
                   items:
                   - key: user.creds
                     path: user.creds
-              - secret:
-                  name: nats-ca
-                  items:
-                  - key: ca.crt
-                    path: ca.crt
+        template: templates/controller/deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+        template: templates/controller/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+        template: templates/controller/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: nats-ca
+              items:
+              - key: ca.crt
+                path: kargo-nats-ca.crt
         template: templates/controller/deployment.yaml
 
 ---
@@ -443,9 +482,8 @@ tests:
           path: data.NATS_CREDS_FILE
           value: /etc/kargo/nats/user.creds
         template: templates/management-controller/configmap.yaml
-      - equal:
+      - notExists:
           path: data.NATS_TLS_CA_FILE
-          value: /etc/kargo/nats/ca.crt
         template: templates/management-controller/configmap.yaml
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
@@ -465,11 +503,25 @@ tests:
                   items:
                   - key: user.creds
                     path: user.creds
-              - secret:
-                  name: nats-ca
-                  items:
-                  - key: ca.crt
-                    path: ca.crt
+        template: templates/management-controller/deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+        template: templates/management-controller/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+        template: templates/management-controller/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: nats-ca
+              items:
+              - key: ca.crt
+                path: kargo-nats-ca.crt
         template: templates/management-controller/deployment.yaml
 
 ---
@@ -512,9 +564,8 @@ tests:
           path: data.NATS_CREDS_FILE
           value: /etc/kargo/nats/user.creds
         template: templates/kubernetes-webhooks-server/configmap.yaml
-      - equal:
+      - notExists:
           path: data.NATS_TLS_CA_FILE
-          value: /etc/kargo/nats/ca.crt
         template: templates/kubernetes-webhooks-server/configmap.yaml
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
@@ -534,11 +585,25 @@ tests:
                   items:
                   - key: user.creds
                     path: user.creds
-              - secret:
-                  name: nats-ca
-                  items:
-                  - key: ca.crt
-                    path: ca.crt
+        template: templates/kubernetes-webhooks-server/deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+        template: templates/kubernetes-webhooks-server/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+        template: templates/kubernetes-webhooks-server/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: nats-ca
+              items:
+              - key: ca.crt
+                path: kargo-nats-ca.crt
         template: templates/kubernetes-webhooks-server/deployment.yaml
 
 ---

@@ -1,6 +1,7 @@
 {{- if and .Values.workloads.install .Values.controller.enabled }}
 {{- $kc := .Values.controller.kubeconfigSecrets.kargo | default .Values.kubeconfigSecrets.kargo }}
 {{- $argocdKc := .Values.controller.kubeconfigSecrets.argocd | default .Values.kubeconfigSecrets.argocd }}
+{{- $trustStore := dict "component" "controller" "context" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -102,14 +103,8 @@ spec:
           name: git
           readOnly: true
         {{- end }}
-        {{- if (include "kargo.controller.mountsAPIServerCA" .) }}
-        - mountPath: /etc/kargo/api-ca.crt
-          name: api-ca
-          subPath: ca.crt
-          readOnly: true
-        {{- end }}
-        {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName }}
-        {{- include "kargo.cabundle.volumeMount" .Values.controller.cabundle | nindent 8 }}
+        {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+        {{- include "kargo.cabundle.volumeMount" $trustStore | nindent 8 }}
         {{- end }}
         {{- with .Values.controller.volumeMounts }}
           {{- toYaml . | nindent 8 }}
@@ -124,10 +119,10 @@ spec:
       {{- toYaml . | nindent 6 }}
       {{- end }}
 
-      {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName .Values.controller.initContainers }}
+      {{- if or (include "kargo.cabundle.enabled" $trustStore) .Values.controller.initContainers }}
       initContainers:
-      {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName }}
-      {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.controller.cabundle "context" .) | nindent 6 }}
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.initContainer" (merge (dict "securityContext" (.Values.controller.securityContext | default .Values.global.securityContext)) $trustStore) | nindent 6 }}
       {{- end }}
       {{- with .Values.controller.initContainers }}
       {{- toYaml . | nindent 6 }}
@@ -158,22 +153,14 @@ spec:
                 mode: 0644
           {{- end }}
       {{- end }}
-      {{- if or .Values.controller.cabundle.configMapName .Values.controller.cabundle.secretName }}
-      {{- include "kargo.cabundle.volumes" .Values.controller.cabundle | nindent 6 }}
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.volumes" $trustStore | nindent 6 }}
       {{- end }}
       {{- if .Values.controller.gitClient.signingKeySecret.name }}
       - name: git
         secret:
           secretName: {{ .Values.controller.gitClient.signingKeySecret.name }}
           defaultMode: 0644
-      {{- end }}
-      {{- if (include "kargo.controller.mountsAPIServerCA" .) }}
-      - name: api-ca
-        secret:
-          secretName: kargo-api-internal-cert
-          items:
-          - key: ca.crt
-            path: ca.crt
       {{- end }}
       {{- with .Values.controller.volumes }}
         {{- toYaml . | nindent 6 }}

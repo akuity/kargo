@@ -1,5 +1,6 @@
 {{- if and .Values.workloads.install .Values.managementController.enabled }}
 {{- $kc := .Values.managementController.kubeconfigSecrets.kargo | default .Values.kubeconfigSecrets.kargo }}
+{{- $trustStore := dict "component" "managementController" "context" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -85,13 +86,16 @@ spec:
           name: {{ .Values.managementController.metrics.service.portName }}
           protocol: TCP
         {{- end }}
-        {{- if or $kc .Values.managementController.volumeMounts (include "kargo.nats.volume" .) }}
+        {{- if or $kc (include "kargo.cabundle.enabled" $trustStore) .Values.managementController.volumeMounts (include "kargo.nats.volume" .) }}
         volumeMounts:
         {{- include "kargo.nats.volumeMount" . | nindent 8 }}
         {{- if $kc }}
         - mountPath: /etc/kargo/kubeconfigs
           name: kubeconfigs
           readOnly: true
+        {{- end }}
+        {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+        {{- include "kargo.cabundle.volumeMount" $trustStore | nindent 8 }}
         {{- end }}
         {{- with .Values.managementController.volumeMounts }}
         {{- toYaml . | nindent 8 }}
@@ -106,11 +110,16 @@ spec:
       {{- with .Values.managementController.containers }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
-      {{- with .Values.managementController.initContainers }}
+      {{- if or (include "kargo.cabundle.enabled" $trustStore) .Values.managementController.initContainers }}
       initContainers:
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.initContainer" (merge (dict "securityContext" (.Values.managementController.securityContext | default .Values.global.securityContext)) $trustStore) | nindent 6 }}
+      {{- end }}
+      {{- with .Values.managementController.initContainers }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
-      {{- if or $kc .Values.managementController.volumes (include "kargo.nats.volume" .) }}
+      {{- end }}
+      {{- if or $kc (include "kargo.cabundle.enabled" $trustStore) .Values.managementController.volumes (include "kargo.nats.volume" .) }}
       volumes:
       {{- include "kargo.nats.volume" . | nindent 6 }}
       {{- if $kc }}
@@ -123,6 +132,9 @@ spec:
               - key: kubeconfig.yaml
                 path: kubeconfig.yaml
                 mode: 0644
+      {{- end }}
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.volumes" $trustStore | nindent 6 }}
       {{- end }}
       {{- with .Values.managementController.volumes }}
       {{- toYaml . | nindent 6 }}
