@@ -1103,6 +1103,7 @@ func SyncFreight(
 	if verified && verifiedAt.IsZero() {
 		verifiedAt = now
 	}
+	var newlyVerifiedFreight []*kargoapi.Freight
 	for _, fr := range curFreight.References() {
 		f, err := api.GetFreight(
 			ctx,
@@ -1145,7 +1146,11 @@ func SyncFreight(
 		if newlyVerified {
 			observeVerificationLeadTime(f, verifiedAt)
 			emitFreightVerifiedInStage(ctx, eventSender, f, stage.Name)
+			newlyVerifiedFreight = append(newlyVerifiedFreight, f)
 		}
+	}
+	if len(newlyVerifiedFreight) > 0 {
+		setStageLeadTimes(stage, newlyVerifiedFreight, verifiedAt)
 	}
 
 	return nil
@@ -1226,6 +1231,57 @@ func observeVerificationLeadTime(freight *kargoapi.Freight, verifiedAt time.Time
 	metrics.NewFreightMetrics().VerificationLeadTime.WithLabelValues(freight.Namespace).Observe(
 		verifiedAt.Sub(freight.CreationTimestamp.Time).Seconds(),
 	)
+}
+
+// setStageLeadTimes sets the Stage's per-Stage lead time gauges from the
+// Freight just verified in it. When several Freight were verified at once,
+// because the Stage requests Freight from more than one origin, each gauge is
+// set to the longest of their times. Each upstream gauge measures from the
+// Freight's verification in one of the Stages this Stage requests that
+// Freight's origin from; none is set for Freight reaching the Stage only
+// directly from its Warehouse or through a manual approval. Upstream series
+// of Freight not verified this time are kept, and those of Stages this Stage
+// no longer requests Freight from are deleted.
+func setStageLeadTimes(
+	stage *kargoapi.Stage,
+	freight []*kargoapi.Freight,
+	verifiedAt time.Time,
+) {
+	upstreams := map[string]struct{}{}
+	for _, req := range stage.Spec.RequestedFreight {
+		for _, upstream := range req.Sources.Stages {
+			upstreams[upstream] = struct{}{}
+		}
+	}
+	var stageLeadTime float64
+	upstreamLeadTimes := map[string]float64{}
+	for i, f := range freight {
+		leadTime := verifiedAt.Sub(f.CreationTimestamp.Time).Seconds()
+		if i == 0 || leadTime > stageLeadTime {
+			stageLeadTime = leadTime
+		}
+		for _, req := range stage.Spec.RequestedFreight {
+			if !req.Origin.Equals(&f.Origin) {
+				continue
+			}
+			for _, upstream := range req.Sources.Stages {
+				upstreamVerified, ok := f.Status.VerifiedIn[upstream]
+				if !ok || upstreamVerified.VerifiedAt == nil {
+					continue
+				}
+				leadTime := verifiedAt.Sub(upstreamVerified.VerifiedAt.Time).Seconds()
+				if cur, ok := upstreamLeadTimes[upstream]; !ok || leadTime > cur {
+					upstreamLeadTimes[upstream] = leadTime
+				}
+			}
+		}
+	}
+	m := metrics.NewFreightMetrics()
+	m.StageVerificationLeadTime.WithLabelValues(stage.Namespace, stage.Name).Set(stageLeadTime)
+	m.PruneStageUpstreamLeadTimes(stage.Namespace, stage.Name, upstreams)
+	for upstream, leadTime := range upstreamLeadTimes {
+		m.StageUpstreamLeadTime.WithLabelValues(stage.Namespace, stage.Name, upstream).Set(leadTime)
+	}
 }
 
 // newAutoPromotionHold builds an AutoPromotionHold for origin from the
@@ -1651,6 +1707,8 @@ func HandleDelete(
 	if err := api.RemoveFinalizer(ctx, cl, stage); err != nil {
 		return fmt.Errorf("error removing finalizer from Stage: %w", err)
 	}
+
+	metrics.NewFreightMetrics().DeleteStage(stage.Namespace, stage.Name)
 
 	return nil
 }
