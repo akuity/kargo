@@ -89,14 +89,19 @@ managed that way. Otherwise, no change is needed.
 ### Finding kustomizations that rely on `namespace` for Helm charts
 
 Before upgrading to v2.0.0, search the Git repositories that `kustomize-build`
-steps read for `kustomization.yaml` files that inflate a Helm chart:
+steps read for files that inflate a Helm chart. That covers the `helmCharts`
+and legacy `helmChartInflationGenerator` fields of a kustomization, and
+`HelmChartInflationGenerator` resources in files listed under `generators`:
 
 ```shell
-grep -rlE --include=kustomization.yaml 'helmCharts:|HelmChartInflationGenerator' .
+grep -rliE --include='*.yaml' --include='*.yml' --include=Kustomization \
+  'helmCharts:|helmChartInflationGenerator' .
 ```
 
-For each one that also sets `namespace`, or is used by an overlay that does,
-check whether the chart's templates set `metadata.namespace`. If they do, set
-`namespace` on the `helmCharts` entry, which Helm passes to the chart as
-`.Release.Namespace`. If they do not, add the namespace with a patch, as shown
-in [Setting the Namespace of Helm Chart Resources](https://docs.kargo.io/user-guide/reference-docs/promotion-steps/kustomize-build#setting-the-namespace-of-helm-chart-resources).
+When a match is a generator file, look at the kustomization that lists it under
+`generators`. For each kustomization that sets `namespace`, or is used by an
+overlay that does, check whether the chart's templates set
+`metadata.namespace`. If they do, set `namespace` on the `helmCharts` entry or
+generator, which Helm passes to the chart as `.Release.Namespace`. If they do
+not, add the namespace with a patch, as shown
+in [Setting the Namespace of Helm Chart Resources](../50-user-guide/60-reference-docs/30-promotion-steps/kustomize-build.md#setting-the-namespace-of-helm-chart-resources).
