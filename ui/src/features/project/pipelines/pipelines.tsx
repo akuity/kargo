@@ -271,6 +271,7 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
                       project={projectName || ''}
                       warehouses={warehouses}
                       hasWarehouseController={hasWarehouseController}
+                      freightsLoaded={getFreightQuery.data !== undefined}
                     />
                   </div>
                 </div>

@@ -1,0 +1,182 @@
+// Freight that arrives while the timeline is open lights up: its border and
+// background flash and a blue glow spreads in from its edge. The newest of
+// freight arriving together first makes room for itself and slides in from
+// the left, and all of it lights up once that card is all the way in.
+// The card's width comes from the strip (--freight-card-width).
+
+// the strip's gap between cards (gap-1)
+@gap: 4px;
+
+@ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+@enter: 0.42s;
+// The flash and the glow start once the newest card has slid all the way in,
+// after @enter; the flash ends at 1.76s.
+@flash: 1.34s;
+@glow: 0.5s;
+
+// The sliding card's outer box grows from nothing to a card's width, clipping
+// the card as it slides in. It starts with a negative margin as wide as the gap
+// after it, so the cards beside it do not move before it starts to grow.
+.slot {
+  --arrival-gap: calc(-1 * @gap);
+
+  min-width: 0;
+  overflow: hidden;
+  animation: arrival-slot @enter @ease both;
+}
+
+// The last card in its row has no gap after it to make up for. When it is the
+// last of a group, the group makes up for the gap after it (.groupSlot).
+.slot:last-child {
+  --arrival-gap: 0px;
+}
+
+@keyframes arrival-slot {
+  from {
+    width: 0;
+    margin-right: var(--arrival-gap);
+  }
+
+  to {
+    width: var(--freight-card-width);
+    margin-right: 0;
+  }
+}
+
+// Every arriving card flashes. The flash's background: a faint tint of the
+// border's blue on the light theme's white cards, the freightline design's
+// dark blue on the dark theme's.
+.card {
+  --arrival-flash-bg: color-mix(in srgb, var(--kargo-color-info) 3%, #fff);
+
+  animation: arrival-flash @flash ease-in-out @enter;
+}
+
+:root[data-theme='dark'] .card {
+  --arrival-flash-bg: #1f2b40;
+}
+
+// The newest slides in first.
+.card.slide {
+  animation:
+    arrival-in @enter @ease both,
+    arrival-flash @flash ease-in-out @enter;
+}
+
+// The card keeps its full width while the box grows around it, so it slides
+// in whole rather than squeezed. Two classes, to outrank the card's flex-1.
+.slot > .card {
+  flex: none;
+  width: var(--freight-card-width);
+}
+
+@keyframes arrival-in {
+  0% {
+    transform: translateX(-64px);
+    opacity: 0;
+  }
+
+  55% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+// No opening or closing keyframe: the colors ease in from the card's own and
+// back to them, whichever the theme and whether or not it is hovered or
+// selected. The border takes the blue of a discovering Warehouse's, a step
+// stronger: 75% rather than 50%.
+@keyframes arrival-flash {
+  15%,
+  35% {
+    border-color: color-mix(in srgb, var(--kargo-color-info) 75%, transparent);
+    background-color: var(--arrival-flash-bg);
+  }
+}
+
+// The glow spreads inward from the card's edge, inside the card, so that the
+// strip, which clips at the edges of the card, cannot cut it off. It is a layer
+// of its own, over the card's content, rather than the card's own shadow, which
+// shows that it is selected. It is the blue of the flash's border, fainter on
+// the light theme's white cards, where it shows more, than on the dark
+// theme's.
+.glow {
+  --arrival-glow-ring: color-mix(in srgb, var(--kargo-color-info) 20%, transparent);
+  --arrival-glow-halo: color-mix(in srgb, var(--kargo-color-info) 15%, transparent);
+
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: arrival-glow @glow cubic-bezier(0.1, 0.75, 0.3, 1) @enter both;
+}
+
+:root[data-theme='dark'] .glow {
+  --arrival-glow-ring: color-mix(in srgb, var(--kargo-color-info) 35%, transparent);
+  --arrival-glow-halo: color-mix(in srgb, var(--kargo-color-info) 25%, transparent);
+}
+
+@keyframes arrival-glow {
+  from {
+    box-shadow:
+      inset 0 0 0 0 var(--arrival-glow-ring),
+      inset 0 0 0 0 var(--arrival-glow-halo);
+  }
+
+  to {
+    box-shadow:
+      inset 0 0 0 3px transparent,
+      inset 0 0 28px 6px transparent;
+  }
+}
+
+// A group that arrives with its freight makes up for the gap after it, which
+// its last card cannot, and its header fades in with the card.
+.groupSlot {
+  animation: arrival-group-slot @enter @ease both;
+}
+
+@keyframes arrival-group-slot {
+  from {
+    margin-right: -@gap;
+  }
+
+  to {
+    margin-right: 0;
+  }
+}
+
+.header {
+  animation: arrival-fade @enter @ease both;
+}
+
+@keyframes arrival-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+// With reduced motion, nothing moves: arriving freight is in place at once and
+// the glow, which spreads, is off. The flash, a change of color, stays, so that
+// new freight still stands out. It starts at once, as nothing slides in first.
+@media (prefers-reduced-motion: reduce) {
+  .slot,
+  .glow,
+  .groupSlot,
+  .header {
+    animation: none;
+  }
+
+  .slot {
+    overflow: visible;
+  }
+
+  .card,
+  .card.slide {
+    animation: arrival-flash @flash ease-in-out;
+  }
+}
