@@ -167,13 +167,11 @@ func (g *gitlabWebhookReceiver) getHandler(requestBody []byte) http.HandlerFunc 
 // authentication, as opposed to errors in the receiver's own configuration.
 var errGitLabUnauthorized = errors.New("unauthorized")
 
-// authenticate checks the request against the receiver's Secret. When the
-// Secret contains a signing token, the request must carry a valid signature and
-// the X-Gitlab-Token header is ignored: the secret token then serves only to
-// make the receiver's URL hard to guess, and GitLab need not send it at all.
-// Otherwise, the X-Gitlab-Token header must match the secret token. Which check
-// applies depends only on the Secret, never on the request, so a request cannot
-// choose the weaker check.
+// authenticate checks the request against every credential in the receiver's
+// Secret. The X-Gitlab-Token header must always match the secret token. When
+// the Secret also contains a signing token, the request must additionally carry
+// a valid signature. Which checks apply depends only on the Secret, never on the
+// request, so a request cannot opt out of either check.
 func (g *gitlabWebhookReceiver) authenticate(
 	r *http.Request,
 	requestBody []byte,
@@ -183,22 +181,25 @@ func (g *gitlabWebhookReceiver) authenticate(
 	if !ok {
 		return fmt.Errorf("missing data key %q for GitLab WebhookReceiver", gitLabSecretDataKey)
 	}
-	if signingToken, hasSigningToken := g.secretData[gitLabSigningTokenDataKey]; hasSigningToken {
-		key, err := decodeGitLabSigningToken(signingToken)
-		if err != nil {
+	signingToken, hasSigningToken := g.secretData[gitLabSigningTokenDataKey]
+	var key []byte
+	if hasSigningToken {
+		var err error
+		if key, err = decodeGitLabSigningToken(signingToken); err != nil {
 			return fmt.Errorf(
 				"invalid data key %q for GitLab WebhookReceiver: %w",
 				gitLabSigningTokenDataKey,
 				err,
 			)
 		}
-		if err = verifyGitLabSignature(key, r.Header, requestBody, now); err != nil {
-			return fmt.Errorf("%w: %w", errGitLabUnauthorized, err)
-		}
-		return nil
 	}
 	if subtle.ConstantTimeCompare(secretToken, []byte(gl.HookEventToken(r))) != 1 {
 		return fmt.Errorf("%w: secret token mismatch", errGitLabUnauthorized)
+	}
+	if hasSigningToken {
+		if err := verifyGitLabSignature(key, r.Header, requestBody, now); err != nil {
+			return fmt.Errorf("%w: %w", errGitLabUnauthorized, err)
+		}
 	}
 	return nil
 }

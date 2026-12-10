@@ -489,9 +489,43 @@ func TestGitLabHandler(t *testing.T) {
 			req: func() *http.Request {
 				bodyBuf := bytes.NewBuffer([]byte(gitlabMergeRequestEventOpened))
 				req := httptest.NewRequest(http.MethodPost, testURL, bodyBuf)
-				// A matching secret token must not stand in for the signature.
 				req.Header.Set(gitlabTokenHeader, testToken)
 				req.Header.Set(gitlabEventHeader, string(gl.EventTypeMergeRequest))
+				return req
+			},
+			assertions: func(t *testing.T, rr *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusUnauthorized, rr.Code)
+			},
+		},
+		{
+			name: "signing token configured but secret token missing",
+			secretData: map[string][]byte{
+				gitLabSecretDataKey:       []byte(testToken),
+				gitLabSigningTokenDataKey: []byte(gitlabTestSigningToken),
+			},
+			req: func() *http.Request {
+				bodyBuf := bytes.NewBuffer([]byte(gitlabMergeRequestEventOpened))
+				req := httptest.NewRequest(http.MethodPost, testURL, bodyBuf)
+				req.Header.Set(gitlabEventHeader, string(gl.EventTypeMergeRequest))
+				signGitLabRequest(req, time.Now())
+				return req
+			},
+			assertions: func(t *testing.T, rr *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusUnauthorized, rr.Code)
+			},
+		},
+		{
+			name: "signing token configured but secret token wrong",
+			secretData: map[string][]byte{
+				gitLabSecretDataKey:       []byte(testToken),
+				gitLabSigningTokenDataKey: []byte(gitlabTestSigningToken),
+			},
+			req: func() *http.Request {
+				bodyBuf := bytes.NewBuffer([]byte(gitlabMergeRequestEventOpened))
+				req := httptest.NewRequest(http.MethodPost, testURL, bodyBuf)
+				req.Header.Set(gitlabTokenHeader, "some other token")
+				req.Header.Set(gitlabEventHeader, string(gl.EventTypeMergeRequest))
+				signGitLabRequest(req, time.Now())
 				return req
 			},
 			assertions: func(t *testing.T, rr *httptest.ResponseRecorder) {
@@ -507,6 +541,7 @@ func TestGitLabHandler(t *testing.T) {
 			req: func() *http.Request {
 				bodyBuf := bytes.NewBuffer([]byte(gitlabMergeRequestEventOpened))
 				req := httptest.NewRequest(http.MethodPost, testURL, bodyBuf)
+				req.Header.Set(gitlabTokenHeader, testToken)
 				req.Header.Set(gitlabEventHeader, string(gl.EventTypeMergeRequest))
 				signGitLabRequest(req, time.Now().Add(-time.Hour))
 				return req
@@ -516,7 +551,7 @@ func TestGitLabHandler(t *testing.T) {
 			},
 		},
 		{
-			name: "signing token configured and request signed",
+			name: "signing token configured and both checks pass",
 			secretData: map[string][]byte{
 				gitLabSecretDataKey:       []byte(testToken),
 				gitLabSigningTokenDataKey: []byte(gitlabTestSigningToken),
@@ -524,26 +559,7 @@ func TestGitLabHandler(t *testing.T) {
 			req: func() *http.Request {
 				bodyBuf := bytes.NewBuffer([]byte(gitlabMergeRequestEventOpened))
 				req := httptest.NewRequest(http.MethodPost, testURL, bodyBuf)
-				// GitLab does not send a secret token when none is configured.
-				req.Header.Set(gitlabEventHeader, string(gl.EventTypeMergeRequest))
-				signGitLabRequest(req, time.Now())
-				return req
-			},
-			assertions: func(t *testing.T, rr *httptest.ResponseRecorder) {
-				require.Equal(t, http.StatusOK, rr.Code)
-				require.JSONEq(t, "{}", rr.Body.String())
-			},
-		},
-		{
-			name: "signing token configured and secret token header ignored",
-			secretData: map[string][]byte{
-				gitLabSecretDataKey:       []byte(testToken),
-				gitLabSigningTokenDataKey: []byte(gitlabTestSigningToken),
-			},
-			req: func() *http.Request {
-				bodyBuf := bytes.NewBuffer([]byte(gitlabMergeRequestEventOpened))
-				req := httptest.NewRequest(http.MethodPost, testURL, bodyBuf)
-				req.Header.Set(gitlabTokenHeader, "some other token")
+				req.Header.Set(gitlabTokenHeader, testToken)
 				req.Header.Set(gitlabEventHeader, string(gl.EventTypeMergeRequest))
 				signGitLabRequest(req, time.Now())
 				return req
