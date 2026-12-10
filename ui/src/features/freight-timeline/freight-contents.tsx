@@ -19,7 +19,10 @@ export const FreightContents = (props: {
   fullContentVisibility?: boolean;
 }) => {
   const { freight, highlighted, horizontal, dark } = props;
-  const linkClass = `${highlighted ? 'text-blue-500' : 'text-gray-400 dark:text-neutral-500'} hover:text-blue-400 hover:underline max-w-full min-w-0 flex-shrink`;
+  // Not highlighted is a step quieter than highlighted, but still reads on the
+  // chip it sits on (gray-200 / neutral-700): the old gray-400 and neutral-500
+  // were under 2:1 there. Highlighted and hovered take the theme's link color.
+  const linkClass = `${highlighted ? 'text-[color:var(--kargo-color-link)]' : 'text-gray-600 dark:text-neutral-300'} hover:text-[color:var(--kargo-color-link-hover)] hover:underline max-w-full min-w-0 flex-shrink`;
 
   return (
     <div
@@ -28,7 +31,7 @@ export const FreightContents = (props: {
         {
           'text-gray-700 dark:text-neutral-200 hover:text-gray-800 dark:hover:text-neutral-100':
             highlighted,
-          'text-gray-400 dark:text-neutral-500 hover:text-gray-500 dark:hover:text-neutral-400':
+          'text-gray-600 dark:text-neutral-300 hover:text-gray-700 dark:hover:text-neutral-200':
             !highlighted,
           'flex-col w-44 overflow-y-auto flex-grow-0 flex-nowrap': !horizontal
         }

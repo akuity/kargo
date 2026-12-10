@@ -156,7 +156,7 @@
     margin: calc(var(--stage-head-pull, 8px) * -1) -10px 0;
     padding: var(--stage-head-pull, 8px) 10px 8px;
     border-radius: 7px 7px 0 0;
-    background: color-mix(in srgb, var(--stage-accent) 6%, transparent);
+    background: color-mix(in srgb, var(--stage-accent) 10%, transparent);
 }
 
 // A Stage with no color -- one carrying control flow, or any Stage at all
@@ -166,8 +166,8 @@
     border-bottom: 1px solid var(--kargo-color-border-secondary, #f0f0f0);
 }
 
-// The same wash that reads as a tint on a white card barely registers against
-// a dark one, so it is given more of the hue there.
+// On a dark card the same share of the hue glows rather than tints, so dark
+// takes a little less of it.
 :root[data-theme='dark'] .header {
     background: color-mix(in srgb, var(--stage-accent) 9%, transparent);
 }
@@ -264,7 +264,7 @@ a.menuLink:hover {
 // beside a failed verification.
 a.statusLink {
     flex: none;
-    color: var(--kargo-color-link, #1677ff);
+    color: var(--kargo-color-link, #1d39c4);
     font-size: 10px;
     line-height: 17px;
     white-space: nowrap;
@@ -453,7 +453,7 @@ a.statusValueLink {
     height: 24px;
     padding: 0 8px;
     border-radius: 6px;
-    color: var(--kargo-color-link, #1677ff);
+    color: var(--kargo-color-link, #1d39c4);
     background: color-mix(in srgb, currentColor 12%, transparent);
     transition: background 0.1s ease;
 }
@@ -520,8 +520,9 @@ a.footerLink:hover {
 
 // The time is what the promotion the line opens is identified by, so it is
 // the part that looks like the link. Set on the span rather than the anchor,
-// it holds through the anchor's hover state as well.
+// it holds through the anchor's hover state as well. A touch heavier than the
+// footer around it, short of bold.
 .footerTime {
-    font-weight: 600;
-    color: var(--kargo-color-link, #1677ff);
+    font-weight: 500;
+    color: var(--kargo-color-link, #1d39c4);
 }

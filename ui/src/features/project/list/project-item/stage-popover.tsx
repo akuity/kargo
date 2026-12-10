@@ -58,7 +58,7 @@ export const StagePopover = ({ project, stage }: { project?: string; stage?: Sta
           e.preventDefault();
           navigate(generatePath(paths.stage, { name: project, stageName: stage?.metadata?.name }));
         }}
-        className='underline text-blue-400 font-semibold w-full text-center cursor-pointer'
+        className='underline text-[color:var(--kargo-color-link)] font-semibold w-full text-center cursor-pointer'
       >
         DETAILS
       </div>

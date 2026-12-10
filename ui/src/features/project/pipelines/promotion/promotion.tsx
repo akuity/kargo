@@ -230,8 +230,14 @@ const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
             <span>{freightName}</span>
           )}
           {freightDiscoveredAt && (
-            <Typography.Text type='secondary' title={freightDiscoveredAt.toString()}>
-              {formatDistanceToNow(freightDiscoveredAt, { addSuffix: true })}
+            <Typography.Text
+              type='secondary'
+              className='text-xs'
+              title={freightDiscoveredAt.toString()}
+            >
+              {/* "discovered", as the Warehouse node puts it: a bare time
+                  beside the name leaves open what happened then */}
+              discovered {formatDistanceToNow(freightDiscoveredAt, { addSuffix: true })}
             </Typography.Text>
           )}
         </Flex>

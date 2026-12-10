@@ -140,6 +140,24 @@ body {
     color: #fff;
 }
 
+// Popovers and tooltips blend into what they open over, like the other popups,
+// but take no boxShadowSecondary: they cast a drop-shadow filter instead. Give
+// their surface the edge and shadow that token gives the rest (themeConfig.ts).
+:root[data-theme='dark'] .ant-popover-container,
+:root[data-theme='dark'] .ant-tooltip-container {
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+        0 6px 16px 0 rgba(0, 0, 0, 0.25);
+}
+
+// Cards take a softer border on dark (darkCardBorder in themeConfig.ts), which
+// holds on the page but all but vanishes on a drawer or modal (#333333). There
+// they keep the secondary border, as the descriptions and collapses beside them
+// do.
+:root[data-theme='dark'] :is(.ant-drawer, .ant-modal) .ant-card-bordered {
+    border-color: var(--kargo-color-border-secondary);
+}
+
 // Spin has no color token; recolor the loader (dots + text) to secondary grey.
 :root[data-theme='dark'] .ant-spin,
 :root[data-theme='dark'] .ant-spin-section,
