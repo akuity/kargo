@@ -684,9 +684,11 @@ Usage:
 kargo.cabundle.initContainer renders the `parse-cabundle` init container that
 builds a trust store at /tmp/target from the kargo image's own CA certs and
 those the named component trusts beyond them, mounted at /tmp/source. It
-copies the image's /etc/ssl/certs and appends every source file to its
-ca-certificates.crt, so it needs no root. Pair with kargo.cabundle.volumes
-which exposes the `cabundle` and `certs` volumes the init container expects.
+copies the image's /etc/ssl/certs and appends the whole PEM-encoded certs from
+every source file to its ca-certificates.crt, so it needs no root. Anything
+else a source file holds, such as a private key in a user-supplied Secret, is
+left out. Pair with kargo.cabundle.volumes which exposes the `cabundle` and `certs`
+volumes the init container expects.
 
 Args (dict):
   component       — as for kargo.cabundle.sources
@@ -721,7 +723,17 @@ Usage:
     rm -f /tmp/target/ca-certificates.crt
     awk 1 /etc/ssl/certs/ca-certificates.crt > /tmp/target/ca-certificates.crt
     for f in /tmp/source/*; do
-      if [ -e "$f" ]; then awk 1 "$f" >> /tmp/target/ca-certificates.crt; fi
+      if [ -e "$f" ]; then
+        # Copy only whole certs. Each BEGIN line starts a new block, which is
+        # collected only if it is a cert. A collected block is written out
+        # when its END line arrives. Anything else, such as a key, other text,
+        # or a cert cut off before its END line, is never written.
+        awk '
+          /^-----BEGIN / { cert = ""; keep = ($0 ~ /^-----BEGIN CERTIFICATE-----/) }
+          keep { cert = cert $0 "\n" }
+          keep && /^-----END CERTIFICATE-----/ { printf "%s", cert; keep = 0 }
+        ' "$f" >> /tmp/target/ca-certificates.crt
+      fi
     done
   volumeMounts:
   - name: cabundle
