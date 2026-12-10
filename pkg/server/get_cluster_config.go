@@ -10,6 +10,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // @id GetClusterConfig
@@ -54,18 +55,19 @@ func (s *server) watchClusterConfig(c *gin.Context) {
 		return
 	}
 
-	watcher, err := s.watchK8sResources[*kargoapi.ClusterConfig](
+	resourceWatcher, err := watcher.WatchK8sResources[*kargoapi.ClusterConfig](
 		ctx,
+		s.client,
 		&kargoapi.ClusterConfigList{},
 		client.MatchingFields{"metadata.name": api.ClusterConfigName},
 	)
 	if err != nil {
-		if SendSSEWatchStartError(c, err) {
+		if watcher.SendSSEWatchStartError(c, err) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
 		_ = c.Error(fmt.Errorf("watch cluster config: %w", err))
 		return
 	}
-	s.watchResources(c, watcher, nil)
+	watcher.WatchResources(c, resourceWatcher, nil)
 }

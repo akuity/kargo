@@ -15,8 +15,8 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	libhttp "github.com/akuity/kargo/pkg/http"
-	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/server/auth/can"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 type freightGroupList struct {
@@ -229,8 +229,8 @@ func (s *server) queryFreight(c *gin.Context) {
 		// than a single watchable namespace list, so ResourceVersion is left
 		// empty and clients fall back to an unseeded watch for this view.
 
-		// TODO: we could fix that going to DB
 	} else {
+		// TODO: add filter field to filter by warehouses in the query
 		freight, resourceVersion, err = s.listFreightForWatchSeed(ctx, project)
 		if err != nil {
 			_ = c.Error(fmt.Errorf("list freight: %w", err))
@@ -272,19 +272,10 @@ func (s *server) queryFreight(c *gin.Context) {
 // every existing Freight as an ADDED event.
 func (s *server) watchFreight(c *gin.Context, project string, origins []string, resourceVersion string) {
 	ctx := c.Request.Context()
-	logger := logging.LoggerFromContext(ctx)
 
-	watcher, err := s.watchFreightEvents(ctx, project, resourceVersion)
-	if err != nil {
-		if SendSSEWatchStartError(c, err) {
-			return
-		}
-		logger.Error(err, "failed to start watch")
-		_ = c.Error(fmt.Errorf("watch freight: %w", err))
-		return
-	}
+	resourceWatcher := watcher.WatchFreightEvents(ctx, s.storageClient, project, resourceVersion)
 
-	s.watchResources(c, watcher, func(freight *kargoapi.Freight) bool {
+	watcher.WatchResources(c, resourceWatcher, func(freight *kargoapi.Freight) bool {
 		if len(origins) > 0 {
 			return slices.Contains(origins, freight.Origin.Name)
 		}
@@ -295,11 +286,7 @@ func (s *server) watchFreight(c *gin.Context, project string, origins []string, 
 // filterFreightByOrigins returns Freight whose origin Warehouse is one of the
 // provided origins.
 //
-// Origin filtering is done in-process rather than via the FreightByWarehouse
-// field index because the watch-seed list goes through listForWatchSeed's
-// uncached reader, which cannot serve controller-runtime field indexes. This
-// over-fetches the whole namespace, but it matches the (also unfiltered)
-// follow-up watch and keeps the returned ResourceVersion watchable.
+// Temporary measure before we add filters to the query itself
 func filterFreightByOrigins(freight []kargoapi.Freight, origins []string) []kargoapi.Freight {
 	filtered := make([]kargoapi.Freight, 0, len(freight))
 	for _, f := range freight {

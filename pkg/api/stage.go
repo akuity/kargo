@@ -14,7 +14,6 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
-	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
@@ -94,16 +93,6 @@ func AuthorizedStages(value string) ([]types.NamespacedName, error) {
 		return nil, fmt.Errorf("no authorized Stages found in %q", value)
 	}
 	return stages, nil
-}
-
-// TODO: this function needs to be removed when switching controlplane comoponents to DB freightstore
-func ListFreightAvailableToStageWithClient(
-	ctx context.Context,
-	c client.Client,
-	s *kargoapi.Stage,
-) ([]kargoapi.Freight, error) {
-	store := freightstore.NewFreightStore(c, nil)
-	return ListFreightAvailableToStage(ctx, store, s)
 }
 
 // ListFreightAvailableToStage lists all Freight available to the Stage for any

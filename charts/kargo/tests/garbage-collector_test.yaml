@@ -75,6 +75,49 @@ tests:
       - hasDocuments:
           count: 0
 
+  - it: points at the bundled PostgreSQL by default
+    template: templates/garbage-collector/cron-job.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_HOST
+            value: kargo-postgres.NAMESPACE.svc
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: kargo-postgres
+                key: password
+      - notContains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_URL
+          any: true
+
+  - it: reads an external database connection string from its Secret
+    template: templates/garbage-collector/cron-job.yaml
+    set:
+      database.postgres.enabled: false
+      database.external.secretName: my-database
+      database.external.secretKey: url
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: my-database
+                key: url
+      - notContains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_HOST
+          any: true
+
   - it: mounts a service account token in the pod by default
     template: templates/garbage-collector/cron-job.yaml
     asserts:

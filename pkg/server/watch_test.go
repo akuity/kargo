@@ -17,9 +17,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
+)
+
+const (
+	// watchStartTimeout bounds how long a watch test waits for the handler
+	// to start watching before it cancels the request.
+	watchStartTimeout = 5 * time.Second
+	// watchStreamWindow is how long a watch test lets the handler stream
+	// after its operations have run.
+	watchStreamWindow = 100 * time.Millisecond
 )
 
 // restWatchTestCase represents a test case for a REST watch endpoint that uses
@@ -30,6 +40,12 @@ type restWatchTestCase struct {
 	headers       map[string]string
 	clientBuilder *fake.ClientBuilder
 	serverConfig  *config.ServerConfig
+	// freightStorage optionally replaces the server's Freight storage. When
+	// nil, an empty mockFreightStorage is used.
+	freightStorage freightStorage
+	// serverSetup is an optional function that can be used to perform additional
+	// case-specific server initialization.
+	serverSetup func(*testing.T, *server)
 	// operations is an optional function that performs operations on the client
 	// asynchronously after the watch has been established. This allows tests to
 	// trigger events (Create, Update, Delete) that the watch will observe.
@@ -71,9 +87,10 @@ func testRESTWatchEndpoint(
 				WithScheme(testScheme).
 				WithRESTMapper(testRESTMapper(testScheme)).
 				Build()
+			started := &watchStarted{ch: make(chan struct{})}
 			watching := &watchStartedClient{
-				WithWatch: internalClient,
-				started:   make(chan struct{}),
+				WithWatch:    internalClient,
+				watchStarted: started,
 			}
 			var err error
 			s.client, err = kubernetes.NewClient(
@@ -98,6 +115,18 @@ func testRESTWatchEndpoint(
 				s.client,
 				rbac.RolesDatabaseConfig{KargoNamespace: testKargoNamespace},
 			)
+			var storage freightStorage = &mockFreightStorage{}
+			if testCase.freightStorage != nil {
+				storage = testCase.freightStorage
+			}
+			s.storageClient = &watchStartedFreightStorage{
+				freightStorage: storage,
+				watchStarted:   started,
+			}
+
+			if testCase.serverSetup != nil {
+				testCase.serverSetup(t, s)
+			}
 
 			u := url
 			if testCase.url != "" {
@@ -121,7 +150,7 @@ func testRESTWatchEndpoint(
 			go func() {
 				defer cancel()
 				select {
-				case <-watching.started:
+				case <-started.ch:
 				case <-time.After(watchStartTimeout):
 					return
 				case <-ctx.Done():
@@ -144,22 +173,23 @@ func testRESTWatchEndpoint(
 	}
 }
 
-const (
-	// watchStartTimeout bounds how long a watch test waits for the handler
-	// to start watching before it cancels the request.
-	watchStartTimeout = 5 * time.Second
-	// watchStreamWindow is how long a watch test lets the handler stream
-	// after its operations have run.
-	watchStreamWindow = 100 * time.Millisecond
-)
+// watchStarted is closed once the handler under test has started its first
+// watch, whether of Kubernetes resources or of Freight in the database, so
+// that a test's operations are never made before the watch can observe them.
+type watchStarted struct {
+	once sync.Once
+	ch   chan struct{}
+}
 
-// watchStartedClient closes started once the handler under test has
-// registered its first watch, so that a test's operations are never made
-// before the watch can observe them.
+func (w *watchStarted) signal() {
+	w.once.Do(func() { close(w.ch) })
+}
+
+// watchStartedClient signals watchStarted once the handler under test has
+// registered its first Kubernetes watch.
 type watchStartedClient struct {
 	client.WithWatch
-	once    sync.Once
-	started chan struct{}
+	*watchStarted
 }
 
 func (c *watchStartedClient) Watch(
@@ -168,6 +198,24 @@ func (c *watchStartedClient) Watch(
 	opts ...client.ListOption,
 ) (watch.Interface, error) {
 	w, err := c.WithWatch.Watch(ctx, list, opts...)
-	c.once.Do(func() { close(c.started) })
+	c.signal()
 	return w, err
+}
+
+// watchStartedFreightStorage signals watchStarted once the handler under test
+// has polled for Freight changes for the first time, which is when a Freight
+// watch backed by the database has started.
+type watchStartedFreightStorage struct {
+	freightStorage
+	*watchStarted
+}
+
+func (s *watchStartedFreightStorage) ListFreightWatch(
+	ctx context.Context,
+	project string,
+	continueToken string,
+) ([]freightstore.FreightDBWatchEvent, string, error) {
+	events, nextToken, err := s.freightStorage.ListFreightWatch(ctx, project, continueToken)
+	s.signal()
+	return events, nextToken, err
 }

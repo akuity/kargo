@@ -1,4 +1,4 @@
-package server
+package watcher
 
 import (
 	"errors"
@@ -81,7 +81,7 @@ func Test_convertAndSendWatchEvent_errorEvent(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
 
 	keepGoing := convertAndSendWatchEventFiltered(c,
-		storageEventsWatcherK8s[any]{},
+		&storageEventsWatcherK8s[any]{},
 		watch.Event{
 			Type: watch.Error,
 			Object: &metav1.Status{

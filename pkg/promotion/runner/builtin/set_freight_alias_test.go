@@ -109,7 +109,6 @@ func Test_setFreightAlias_run(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      testFreight,
 				Namespace: testProject,
-				Labels:    map[string]string{kargoapi.LabelKeyAlias: oldAlias},
 			},
 			Alias: oldAlias,
 		}, nil

@@ -25,11 +25,6 @@ import (
 const (
 	EventsByInvolvedObjectAPIGroupField = "involvedObject.apiGroup"
 
-	FreightByWarehouseField       = "warehouse"
-	FreightByCurrentStagesField   = "currentlyIn"
-	FreightByVerifiedStagesField  = "verifiedIn"
-	FreightApprovedForStagesField = "approvedFor"
-
 	PromotionsByStageAndFreightField = "stageAndFreight"
 	PromotionsByStageField           = "stage"
 	PromotionsByTerminalField        = "terminal"
@@ -447,71 +442,6 @@ func PromotionsByStageAndFreight(obj client.Object) []string {
 // Freight.
 func StageAndFreightKey(stage, freight string) string {
 	return fmt.Sprintf("%s:%s", stage, freight)
-}
-
-// FreightByWarehouse is a client.IndexerFunc that indexes Freight by the
-// Warehouse it is associated with.
-func FreightByWarehouse(obj client.Object) []string {
-	freight, ok := obj.(*kargoapi.Freight)
-	if !ok {
-		return nil
-	}
-
-	if freight.Origin.Kind == kargoapi.FreightOriginKindWarehouse {
-		return []string{freight.Origin.Name}
-	}
-	return nil
-}
-
-// FreightByCurrentStages is a client.IndexerFunc that indexes Freight by the
-// Stages in which it is currently in use.
-func FreightByCurrentStages(obj client.Object) []string {
-	freight, ok := obj.(*kargoapi.Freight)
-	if !ok {
-		return nil
-	}
-
-	currentStages := make([]string, len(freight.Status.CurrentlyIn))
-	var i int
-	for stage := range freight.Status.CurrentlyIn {
-		currentStages[i] = stage
-		i++
-	}
-	return currentStages
-}
-
-// FreightByVerifiedStages is a client.IndexerFunc that indexes Freight by the
-// Stages in which it has been verified.
-func FreightByVerifiedStages(obj client.Object) []string {
-	freight, ok := obj.(*kargoapi.Freight)
-	if !ok {
-		return nil
-	}
-
-	verifiedStages := make([]string, len(freight.Status.VerifiedIn))
-	var i int
-	for stage := range freight.Status.VerifiedIn {
-		verifiedStages[i] = stage
-		i++
-	}
-	return verifiedStages
-}
-
-// FreightApprovedForStages is a client.IndexerFunc that indexes Freight by the
-// Stages for which it has been (manually) approved.
-func FreightApprovedForStages(obj client.Object) []string {
-	freight, ok := obj.(*kargoapi.Freight)
-	if !ok {
-		return nil
-	}
-
-	approvedStages := make([]string, len(freight.Status.ApprovedFor))
-	var i int
-	for stages := range freight.Status.ApprovedFor {
-		approvedStages[i] = stages
-		i++
-	}
-	return approvedStages
 }
 
 // StagesByFreight is a client.IndexerFunc that indexes Stages by the Freight

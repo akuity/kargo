@@ -14,6 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/garbage"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
@@ -25,6 +27,7 @@ import (
 )
 
 type garbageCollectorOptions struct {
+	Database   database.Config
 	KubeConfig string
 	QPS        float32
 	Burst      int
@@ -69,6 +72,7 @@ func newGarbageCollectorCommand() *cobra.Command {
 }
 
 func (o *garbageCollectorOptions) complete() {
+	o.Database = database.ConfigFromEnv()
 	o.KubeConfig = os.GetEnv("KUBECONFIG", "")
 	o.QPS = types.MustParseFloat32(os.GetEnv("KUBE_API_QPS", "50.0"))
 	o.Burst = types.MustParseInt(os.GetEnv("KUBE_API_BURST", "300"))
@@ -109,8 +113,20 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 		return errors.New("error waiting for cache sync")
 	}
 
+	var db *database.Queries
+	if !o.Database.Configured() {
+		return fmt.Errorf("no database is configured")
+	}
+	pool, poolErr := database.Open(ctx, o.Database, "garbage-collector")
+	if poolErr != nil {
+		return poolErr
+	}
+	defer pool.Close()
+	db = database.New(pool)
+	storageClient := freightstore.NewFreightStore(mgr.GetClient(), nil, db, nil)
+
 	cfg := garbage.CollectorConfigFromEnv()
-	return garbage.NewCollector(mgr.GetClient(), cfg).Run(ctx)
+	return garbage.NewCollector(mgr.GetClient(), storageClient, cfg).Run(ctx)
 }
 
 func (o *garbageCollectorOptions) setupManager(ctx context.Context) (manager.Manager, error) {
@@ -150,16 +166,6 @@ func (o *garbageCollectorOptions) setupManager(ctx context.Context) (manager.Man
 		indexer.PromotionsByStage,
 	); err != nil {
 		return nil, fmt.Errorf("error indexing Promotions by Stage: %w", err)
-	}
-
-	// Index Freight by Warehouse
-	if err = mgr.GetFieldIndexer().IndexField(
-		ctx,
-		&kargoapi.Freight{},
-		indexer.FreightByWarehouseField,
-		indexer.FreightByWarehouse,
-	); err != nil {
-		return nil, fmt.Errorf("error indexing Freight by Warehouse: %w", err)
 	}
 
 	// Index Stages by Freight

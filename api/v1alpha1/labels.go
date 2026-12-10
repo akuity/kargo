@@ -1,12 +1,6 @@
 package v1alpha1
 
 const (
-	// LabelKeyAlias is used to identify the alias of a resource.
-	// For example, Freight may have an alias that is easier to remember than
-	// the computed name of the resource. For details about the behavior of
-	// setting this label, refer to Freight.Alias.
-	LabelKeyAlias = "kargo.akuity.io/alias"
-
 	// LabelKeyCredentialType is used to identify the type of credential
 	// a Secret contains. For example, a Git credential may be used to access a
 	// private repository, while a Helm credential may be used to access a

@@ -3,7 +3,6 @@ import { describe, expect, it, test } from 'vitest';
 import { Freight, FreightReference, Stage } from '../../gen/api/v2/models';
 
 import {
-  ALIAS_LABEL_KEY,
   getCurrentFreightByWarehouse,
   getCurrentFreightForComparison,
   getShortFreightLabel
@@ -110,23 +109,6 @@ describe('getCurrentFreightByWarehouse', () => {
 
     expect(getCurrentFreightByWarehouse(stage, freightMap)['Warehouse/w-1'].alias).toBe(
       'tasty-tiger'
-    );
-  });
-
-  it('falls back to the alias label when the alias field is empty', () => {
-    const stage = {
-      status: {
-        freightHistory: [{ items: { 'Warehouse/w-1': { name: 'freight-aaa' } } }]
-      }
-    } as unknown as Stage;
-    const freightMap: Record<string, Freight> = {
-      'freight-aaa': {
-        metadata: { labels: { [ALIAS_LABEL_KEY]: 'brave-bear' } }
-      } as unknown as Freight
-    };
-
-    expect(getCurrentFreightByWarehouse(stage, freightMap)['Warehouse/w-1'].alias).toBe(
-      'brave-bear'
     );
   });
 

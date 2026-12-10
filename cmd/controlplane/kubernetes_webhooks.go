@@ -11,11 +11,12 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/event"
 	natsevent "github.com/akuity/kargo/pkg/event/nats"
 	"github.com/akuity/kargo/pkg/indexer"
@@ -39,6 +40,7 @@ import (
 )
 
 type kubernetesWebhooksServerOptions struct {
+	Database   database.Config
 	KubeConfig string
 	QPS        float32
 	Burst      int
@@ -83,6 +85,7 @@ func newKubernetesWebhooksServerCommand() *cobra.Command {
 }
 
 func (o *kubernetesWebhooksServerOptions) complete() {
+	o.Database = database.ConfigFromEnv()
 	o.KubeConfig = os.GetEnv("KUBECONFIG", "")
 	o.QPS = types.MustParseFloat32(os.GetEnv("KUBE_API_QPS", "50.0"))
 	o.Burst = types.MustParseInt(os.GetEnv("KUBE_API_BURST", "300"))
@@ -140,6 +143,17 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 		return fmt.Errorf("add kargo api to scheme: %w", err)
 	}
 
+	var db *database.Queries
+	if !o.Database.Configured() {
+		return fmt.Errorf("no database is configured")
+	}
+	pool, poolErr := database.Open(ctx, o.Database, "kargo-webhooks")
+	if poolErr != nil {
+		return poolErr
+	}
+	defer pool.Close()
+	db = database.New(pool)
+
 	mgr, err := ctrl.NewManager(
 		restCfg,
 		ctrl.Options{
@@ -159,28 +173,6 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 		return fmt.Errorf("new manager: %w", err)
 	}
 
-	// The Promotion webhook may receive spec.origin without spec.freight. To
-	// resolve that origin, it lists the same available Freight the Stage
-	// controller considers for auto-promotion, so it needs those Freight indexes.
-	for _, freightIndex := range []struct {
-		field string
-		fn    client.IndexerFunc
-	}{
-		{field: indexer.FreightByWarehouseField, fn: indexer.FreightByWarehouse},
-		{field: indexer.FreightByCurrentStagesField, fn: indexer.FreightByCurrentStages},
-		{field: indexer.FreightByVerifiedStagesField, fn: indexer.FreightByVerifiedStages},
-		{field: indexer.FreightApprovedForStagesField, fn: indexer.FreightApprovedForStages},
-	} {
-		if err = mgr.GetFieldIndexer().IndexField(
-			ctx,
-			&kargoapi.Freight{},
-			freightIndex.field,
-			freightIndex.fn,
-		); err != nil {
-			return fmt.Errorf("index Freight by %s: %w", freightIndex.field, err)
-		}
-	}
-
 	// Index Stages by Freight
 	if err = mgr.GetFieldIndexer().IndexField(
 		ctx,
@@ -197,10 +189,10 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = clusterpromotiontask.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup ClusterPromotionTask webhook: %w", err)
 	}
+	freightFreightStore := freightstore.NewFreightStore(mgr.GetClient(), nil, db, nil)
 	if err = freight.SetupWebhookWithManager(
-		webhookCfg,
 		mgr,
-		event.NewDefaultingSender(eventSender, "freight-webhook"),
+		freightFreightStore,
 	); err != nil {
 		return fmt.Errorf("setup Freight webhook: %w", err)
 	}
@@ -210,10 +202,13 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = projectconfig.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup ProjectConfig webhook: %w", err)
 	}
+	promoEventSender := event.NewDefaultingSender(eventSender, "promotion-webhook")
+	promoFreightStore := freightstore.NewFreightStore(mgr.GetClient(), promoEventSender, db, nil)
 	if err = promotion.SetupWebhookWithManager(
 		webhookCfg,
 		mgr,
-		event.NewDefaultingSender(eventSender, "promotion-webhook"),
+		promoEventSender,
+		promoFreightStore,
 	); err != nil {
 		return fmt.Errorf("setup Promotion webhook: %w", err)
 	}
