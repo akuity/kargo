@@ -12,7 +12,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
 
-func TestGenerateVerificationRolloutName(t *testing.T) {
+func TestGenerateAnalysisRunBatchName(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -61,7 +61,7 @@ func TestGenerateVerificationRolloutName(t *testing.T) {
 			t.Parallel()
 			testCase.assertions(
 				t,
-				GenerateVerificationRolloutName(
+				GenerateAnalysisRunBatchName(
 					testCase.stageName,
 					testCase.freightCollectionID,
 				),
@@ -70,22 +70,22 @@ func TestGenerateVerificationRolloutName(t *testing.T) {
 	}
 }
 
-func TestGenerateVerificationRolloutAnalysisRunName(t *testing.T) {
+func TestGenerateAnalysisRunBatchRunName(t *testing.T) {
 	t.Parallel()
 
-	const rolloutID = "0B9F4A3E-6c1d-4a8e-9f2b-3c4d5e6f7a8b"
+	const batchID = "0B9F4A3E-6c1d-4a8e-9f2b-3c4d5e6f7a8b"
 
 	testCases := []struct {
 		name       string
 		stageName  string
 		targetName string
-		rolloutID  string
+		batchID    string
 		assertions func(*testing.T, string)
 	}{
 		{
 			name:       "empty Stage name",
 			targetName: "us-east",
-			rolloutID:  rolloutID,
+			batchID:    batchID,
 			assertions: func(t *testing.T, name string) {
 				require.Empty(t, name)
 			},
@@ -93,13 +93,13 @@ func TestGenerateVerificationRolloutAnalysisRunName(t *testing.T) {
 		{
 			name:      "empty Target name",
 			stageName: "prod",
-			rolloutID: rolloutID,
+			batchID:   batchID,
 			assertions: func(t *testing.T, name string) {
 				require.Empty(t, name)
 			},
 		},
 		{
-			name:       "empty VerificationRollout id",
+			name:       "empty AnalysisRunBatch id",
 			stageName:  "prod",
 			targetName: "us-east",
 			assertions: func(t *testing.T, name string) {
@@ -107,23 +107,23 @@ func TestGenerateVerificationRolloutAnalysisRunName(t *testing.T) {
 			},
 		},
 		{
-			name:       "Stage, Target and VerificationRollout id, lowercased",
+			name:       "Stage, Target and AnalysisRunBatch id, lowercased",
 			stageName:  "prod",
 			targetName: "us-east",
-			rolloutID:  rolloutID,
+			batchID:    batchID,
 			assertions: func(t *testing.T, name string) {
-				require.Equal(t, "prod.us-east."+strings.ToLower(rolloutID), name)
+				require.Equal(t, "prod.us-east."+strings.ToLower(batchID), name)
 			},
 		},
 		{
 			name:       "the same inputs give the same name",
 			stageName:  "prod",
 			targetName: "us-east",
-			rolloutID:  rolloutID,
+			batchID:    batchID,
 			assertions: func(t *testing.T, name string) {
 				require.Equal(
 					t,
-					GenerateVerificationRolloutAnalysisRunName("prod", "us-east", rolloutID),
+					GenerateAnalysisRunBatchRunName("prod", "us-east", batchID),
 					name,
 				)
 			},
@@ -132,16 +132,16 @@ func TestGenerateVerificationRolloutAnalysisRunName(t *testing.T) {
 			name:       "an over-long name is shortened to a valid one",
 			stageName:  "prod",
 			targetName: strings.Repeat("a", 300),
-			rolloutID:  rolloutID,
+			batchID:    batchID,
 			assertions: func(t *testing.T, name string) {
 				require.LessOrEqual(t, len(name), 253)
 				require.Empty(t, validation.IsDNS1123Subdomain(name))
-				require.True(t, strings.HasSuffix(name, "."+strings.ToLower(rolloutID)))
+				require.True(t, strings.HasSuffix(name, "."+strings.ToLower(batchID)))
 				// Targets whose names differ only past the cut stay distinct.
-				other := GenerateVerificationRolloutAnalysisRunName(
+				other := GenerateAnalysisRunBatchRunName(
 					"prod",
 					strings.Repeat("a", 299)+"b",
-					rolloutID,
+					batchID,
 				)
 				require.NotEqual(t, other, name)
 			},
@@ -152,17 +152,17 @@ func TestGenerateVerificationRolloutAnalysisRunName(t *testing.T) {
 			t.Parallel()
 			testCase.assertions(
 				t,
-				GenerateVerificationRolloutAnalysisRunName(
+				GenerateAnalysisRunBatchRunName(
 					testCase.stageName,
 					testCase.targetName,
-					testCase.rolloutID,
+					testCase.batchID,
 				),
 			)
 		})
 	}
 }
 
-func TestVerificationRolloutLimits(t *testing.T) {
+func TestAnalysisRunBatchLimits(t *testing.T) {
 	t.Parallel()
 
 	newStage := func(strategy kargoapi.TargetUpdateStrategy) *kargoapi.Stage {
@@ -236,7 +236,7 @@ func TestVerificationRolloutLimits(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			maxConcurrent, maxFailures, err := VerificationRolloutLimits(
+			maxConcurrent, maxFailures, err := AnalysisRunBatchLimits(
 				testCase.stage,
 				testCase.targetCount,
 			)

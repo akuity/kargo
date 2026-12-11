@@ -11,6 +11,39 @@ import (
 	"github.com/google/uuid"
 )
 
+type AnalysisRunBatchRow struct {
+	ID                           uuid.UUID
+	ProjectName                  string
+	Name                         string
+	StageID                      string
+	StageName                    string
+	FreightCollectionID          string
+	PromotionName                string
+	RolloutsControllerInstanceID string
+	MaxConcurrent                int64
+	MaxFailures                  int64
+	CreatedBy                    string
+	CreatedAt                    time.Time
+	UpdatedAt                    time.Time
+	StatusPhase                  string
+	StatusMessage                string
+	StatusStartedAt              *time.Time
+	StatusFinishedAt             *time.Time
+	AbortRequestedAt             *time.Time
+	AbortRequestedBy             string
+}
+
+type AnalysisRunBatchTargetRow struct {
+	AnalysisRunBatchID uuid.UUID
+	TargetName         string
+	TargetID           *uuid.UUID
+	AnalysisRunName    string
+	Phase              string
+	Message            string
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+}
+
 type ProjectRow struct {
 	ID        string
 	Name      string
@@ -94,37 +127,4 @@ type TargetRow struct {
 	TargetSetName string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
-}
-
-type VerificationRolloutRow struct {
-	ID                           uuid.UUID
-	ProjectName                  string
-	Name                         string
-	StageID                      string
-	StageName                    string
-	FreightCollectionID          string
-	PromotionName                string
-	RolloutsControllerInstanceID string
-	MaxConcurrent                int64
-	MaxFailures                  int64
-	CreatedBy                    string
-	CreatedAt                    time.Time
-	UpdatedAt                    time.Time
-	StatusPhase                  string
-	StatusMessage                string
-	StatusStartedAt              *time.Time
-	StatusFinishedAt             *time.Time
-	AbortRequestedAt             *time.Time
-	AbortRequestedBy             string
-}
-
-type VerificationRolloutTargetRow struct {
-	VerificationRolloutID uuid.UUID
-	TargetName            string
-	TargetID              *uuid.UUID
-	AnalysisRunName       string
-	Phase                 string
-	Message               string
-	StartedAt             *time.Time
-	FinishedAt            *time.Time
 }

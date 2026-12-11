@@ -1,4 +1,4 @@
-package verificationrolloutstore
+package analysisrunbatchstore
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 // published is an event a store published, as a subscriber decodes it.
 type published struct {
 	subject string
-	event   nats.Event[Key, database.VerificationRolloutRow]
+	event   nats.Event[Key, database.AnalysisRunBatchRow]
 }
 
 // newRecordingSender returns a sender that records every event published
@@ -40,7 +40,7 @@ func decodePublished(t *testing.T, sender *fake.Sender) []published {
 
 func TestPublish(t *testing.T) {
 	t.Parallel()
-	old := database.VerificationRolloutRow{
+	old := database.AnalysisRunBatchRow{
 		ID:                  uuid.New(),
 		ProjectName:         "demo",
 		Name:                "prod.01A.abc",
@@ -58,7 +58,7 @@ func TestPublish(t *testing.T) {
 		assert  func(*testing.T, *fake.Sender)
 	}{
 		{
-			name:   "created carries the row under the VerificationRollout's key",
+			name:   "created carries the row under the AnalysisRunBatch's key",
 			sender: newRecordingSender(),
 			publish: func(s *store) {
 				s.publishCreated(context.Background(), old)
@@ -67,7 +67,7 @@ func TestPublish(t *testing.T) {
 				events := decodePublished(t, sender)
 				require.Len(t, events, 1)
 				e := events[0]
-				require.Equal(t, "akuity.kargo.internal.verification.rollout.created", e.subject)
+				require.Equal(t, "akuity.kargo.internal.analysis.run.batch.created", e.subject)
 				require.Equal(t, nats.Created, e.event.Kind)
 				require.Equal(t, Key{Project: "demo", Name: "prod.01A.abc"}, e.event.Key)
 				require.Nil(t, e.event.Old)
@@ -84,7 +84,7 @@ func TestPublish(t *testing.T) {
 				events := decodePublished(t, sender)
 				require.Len(t, events, 1)
 				e := events[0]
-				require.Equal(t, "akuity.kargo.internal.verification.rollout.updated", e.subject)
+				require.Equal(t, "akuity.kargo.internal.analysis.run.batch.updated", e.subject)
 				require.Equal(t, nats.Updated, e.event.Kind)
 				require.Equal(t, Key{Project: "demo", Name: "prod.01A.abc"}, e.event.Key)
 				require.Equal(t, old, *e.event.Old)
