@@ -12,7 +12,6 @@
 ################################################################################
 
 HACK_DIR        ?= $(shell dirname $(abspath $(lastword $(MAKEFILE_LIST))))
-GO_MOD_FILE     := $(HACK_DIR)/../go.mod
 BIN_DIR			?= $(HACK_DIR)/bin
 
 # Detect OS and architecture
@@ -28,9 +27,10 @@ ARCH	:= $(shell uname -m)
 # linters, a source build can produce different results than the release binary.
 # It is bumped manually as new lints surface, so the version is pinned here.
 GOLANGCI_LINT_VERSION	?= v2.14.0
-# Helm is distributed as a prebuilt binary, but we keep its version in sync with
-# the helm.sh/helm/v3 module pinned in the main go.mod.
-HELM_VERSION            ?= $(shell grep -m 1 -E '^[[:space:]]+helm.sh/helm/v3 v' $(GO_MOD_FILE) | awk '{print $$2}')
+# The Kargo image gets helm from Wolfi's unpinned helm-4 package
+# (kargo-base.apko.yaml), which Kustomize runs to inflate charts. Keep this on
+# the same major version, so tests run the Helm the image ships.
+HELM_VERSION            ?= v4.3.3
 QUILL_VERSION			?= v0.5.1
 TILT_VERSION			?= v0.36.3
 K3D_VERSION				?= v5.8.3
@@ -187,7 +187,7 @@ define install-helm
 	TMP_DIR=$$(mktemp -d) ;\
 	cd $$TMP_DIR ;\
 	echo "Installing helm $(2) to $(1)" ;\
-	curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 ;\
+	curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 ;\
 	chmod 0700 get_helm.sh ;\
 	PATH="$$TMP_DIR:$$PATH" HELM_INSTALL_DIR=$$TMP_DIR USE_SUDO="false" DESIRED_VERSION="$(2)" ./get_helm.sh ;\
 	mkdir -p $(dir $(1)) ;\
