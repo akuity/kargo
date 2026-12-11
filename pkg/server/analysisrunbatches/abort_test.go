@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"encoding/json"
@@ -31,10 +31,10 @@ func TestAbort(t *testing.T) {
 	var calls []can.Access
 
 	abortURL := func(name string) string { return collectionURL("/" + name + "/abort") }
-	decode := func(t *testing.T, w *httptest.ResponseRecorder) database.VerificationRolloutRow {
+	decode := func(t *testing.T, w *httptest.ResponseRecorder) database.AnalysisRunBatchRow {
 		t.Helper()
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		row := database.VerificationRolloutRow{}
+		row := database.AnalysisRunBatchRow{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &row))
 		return row
 	}
@@ -100,7 +100,7 @@ func TestAbort(t *testing.T) {
 				// AnalysisRuns: the response says nothing of them.
 				require.Equal(
 					t,
-					[]can.Access{can.Update().VerificationRollout(testProject, "prod.01B.abc")},
+					[]can.Access{can.Update().AnalysisRunBatch(testProject, "prod.01B.abc")},
 					calls,
 				)
 				require.Equal(t, "prod.01B.abc", row.Name)

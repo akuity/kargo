@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"encoding/json"
@@ -83,7 +83,7 @@ func TestGet(t *testing.T) {
 			url:    collectionURL("/prod.01A.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusOK, w.Code)
-				row := database.VerificationRolloutRow{}
+				row := database.AnalysisRunBatchRow{}
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &row))
 				require.Equal(t, testProject, row.ProjectName)
 				require.Equal(t, "prod.01A.abc", row.Name)
@@ -146,7 +146,7 @@ func TestListTargets(t *testing.T) {
 			},
 		},
 		{
-			name:   "a VerificationRollout that does not exist is not one with no Targets",
+			name:   "an AnalysisRunBatch that does not exist is not one with no Targets",
 			store:  newStore(),
 			method: http.MethodGet,
 			url:    targetsURL("prod.01Z.abc"),
@@ -180,7 +180,7 @@ func TestListTargets(t *testing.T) {
 			url:    targetsURL("prod.01A.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusOK, w.Code)
-				var rows []database.VerificationRolloutTargetRow
+				var rows []database.AnalysisRunBatchTargetRow
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
 				require.Len(t, rows, 2)
 				require.Equal(t, "us-east", rows[0].TargetName)

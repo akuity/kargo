@@ -22,17 +22,20 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AnalysisRunBatch,
+  AnalysisRunBatchTarget,
   ApproveFreightParams,
   ClusterPromotionTask,
   ClusterPromotionTaskList,
+  CreateAnalysisRunBatchRequest,
   CreateConfigMapRequest,
   CreatePromotionRolloutRequest,
-  CreateVerificationRolloutRequest,
   Freight,
   FreightCollection,
   GetFreightLinksResponse,
   GetStageLinksResponse,
   GetTargetStatusSummaryParams,
+  ListAnalysisRunBatchesParams,
   ListImages200,
   ListProjectsParams,
   ListProjectsResponse,
@@ -42,7 +45,6 @@ import type {
   ListTargetPromotionsParams,
   ListTargetStatusesParams,
   ListTargetsParams,
-  ListVerificationRolloutsParams,
   PatchConfigMapRequest,
   PatchFreightAliasParams,
   PkgServerQueryFreightsResponse,
@@ -67,8 +69,6 @@ import type {
   UpdateConfigMapRequest,
   V1ConfigMap,
   V1ConfigMapList,
-  VerificationRollout,
-  VerificationRolloutTarget,
   Warehouse,
   WarehouseList
 } from '../models';
@@ -461,6 +461,749 @@ export const useDeleteProject = <TError = ErrorType<unknown>, TContext = unknown
 > => {
   return useMutation(getDeleteProjectMutationOptions(options), queryClient);
 };
+export type listAnalysisRunBatchesResponse200 = {
+  data: AnalysisRunBatch[];
+  status: 200;
+};
+
+export type listAnalysisRunBatchesResponseSuccess = listAnalysisRunBatchesResponse200 & {
+  headers: Headers;
+};
+export type listAnalysisRunBatchesResponse = listAnalysisRunBatchesResponseSuccess;
+
+export const getListAnalysisRunBatchesUrl = (
+  project: string,
+  params?: ListAnalysisRunBatchesParams
+) => {
+  const stringifiedParams = serializeParams(params);
+
+  return stringifiedParams.length > 0
+    ? `/v1beta1/projects/${project}/analysis-run-batches?${stringifiedParams}`
+    : `/v1beta1/projects/${project}/analysis-run-batches`;
+};
+
+/**
+ * List a project's AnalysisRunBatches, one page at a time,
+ * each as it is stored. A Project or a Stage may have had any
+ * number of them, so a list is never more than one page, newest
+ * first: the Project's, or a Stage's, or a Stage's
+ * verifications of one FreightCollection, the first of which
+ * is the latest. A page as long as the limit may have another
+ * after it; pass the name of its last AnalysisRunBatch as
+ * continue to read on.
+ * @summary List AnalysisRunBatches
+ */
+export const listAnalysisRunBatches = async (
+  project: string,
+  params?: ListAnalysisRunBatchesParams,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<listAnalysisRunBatchesResponse> => {
+  return customFetch<listAnalysisRunBatchesResponse>(
+    getListAnalysisRunBatchesUrl(project, params),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getListAnalysisRunBatchesQueryKey = (
+  project: string,
+  params?: ListAnalysisRunBatchesParams
+) => {
+  return [
+    `/v1beta1/projects/${project}/analysis-run-batches`,
+    ...(params ? [params] : [])
+  ] as const;
+};
+
+export const getListAnalysisRunBatchesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params?: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAnalysisRunBatchesQueryKey(project, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAnalysisRunBatches>>> = () =>
+    listAnalysisRunBatches(project, params, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: project !== null && project !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ListAnalysisRunBatchesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAnalysisRunBatches>>
+>;
+export type ListAnalysisRunBatchesQueryError = ErrorType<unknown>;
+
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params: undefined | ListAnalysisRunBatchesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params?: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params?: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary List AnalysisRunBatches
+ */
+
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params?: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListAnalysisRunBatchesQueryOptions(project, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type createAnalysisRunBatchResponse201 = {
+  data: AnalysisRunBatch;
+  status: 201;
+};
+
+export type createAnalysisRunBatchResponseSuccess = createAnalysisRunBatchResponse201 & {
+  headers: Headers;
+};
+export type createAnalysisRunBatchResponse = createAnalysisRunBatchResponseSuccess;
+
+export const getCreateAnalysisRunBatchUrl = (project: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches`;
+};
+
+/**
+ * Create an AnalysisRunBatch, which verifies the Freight a
+ * Stage holds on each of the Targets the Stage governs, with
+ * one AnalysisRun for each. AnalysisRunBatches are managed
+ * through this API rather than as Kubernetes resources, and
+ * are created by the controller of the Stage they verify.
+ * The Stage must select Targets, define a verification, and
+ * verify per Target; the FreightCollection must be the one the
+ * Stage holds. The Stage's selectors are resolved against the
+ * project's Targets as the AnalysisRunBatch is created, and
+ * its update strategy against how many that is; both are
+ * recorded for good. While the Stage governs no Targets the
+ * response is a 409. Creating one asks the Stage's older
+ * AnalysisRunBatches that have not finished to abort. A
+ * server that runs nothing to carry AnalysisRunBatches out
+ * responds 501.
+ * @summary Create an AnalysisRunBatch
+ */
+export const createAnalysisRunBatch = async (
+  project: string,
+  createAnalysisRunBatchRequest: CreateAnalysisRunBatchRequest,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<createAnalysisRunBatchResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
+  return customFetch<createAnalysisRunBatchResponse>(getCreateAnalysisRunBatchUrl(project), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createAnalysisRunBatchRequest)
+  });
+};
+
+export const getCreateAnalysisRunBatchMutationKey = () => ['createAnalysisRunBatch'] as const;
+
+export const getCreateAnalysisRunBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+    TError,
+    CreateAnalysisRunBatchMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+  TError,
+  CreateAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateAnalysisRunBatchMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+    CreateAnalysisRunBatchMutationVariables
+  > = (props) => {
+    const { project, data } = props ?? {};
+
+    return createAnalysisRunBatch(project, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateAnalysisRunBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createAnalysisRunBatch>>
+>;
+export type CreateAnalysisRunBatchMutationBody = CreateAnalysisRunBatchRequest;
+export type CreateAnalysisRunBatchMutationError = ErrorType<unknown>;
+export type CreateAnalysisRunBatchMutationVariables = {
+  project: string;
+  data: CreateAnalysisRunBatchRequest;
+};
+
+/**
+ * @summary Create an AnalysisRunBatch
+ */
+export const useCreateAnalysisRunBatch = <TError = ErrorType<unknown>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+      TError,
+      CreateAnalysisRunBatchMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+  TError,
+  CreateAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateAnalysisRunBatchMutationOptions(options), queryClient);
+};
+export type getAnalysisRunBatchResponse200 = {
+  data: AnalysisRunBatch;
+  status: 200;
+};
+
+export type getAnalysisRunBatchResponseSuccess = getAnalysisRunBatchResponse200 & {
+  headers: Headers;
+};
+export type getAnalysisRunBatchResponse = getAnalysisRunBatchResponseSuccess;
+
+export const getGetAnalysisRunBatchUrl = (project: string, analysisRunBatch: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}`;
+};
+
+/**
+ * Retrieve an AnalysisRunBatch by name: the verification of
+ * the Freight a Stage holds, rolled out across the Stage's
+ * Targets as one AnalysisRun for each. It is served as it is
+ * stored. Its status summarizes those AnalysisRuns; where each
+ * Target stands is listed separately.
+ * @summary Retrieve an AnalysisRunBatch
+ */
+export const getAnalysisRunBatch = async (
+  project: string,
+  analysisRunBatch: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<getAnalysisRunBatchResponse> => {
+  return customFetch<getAnalysisRunBatchResponse>(
+    getGetAnalysisRunBatchUrl(project, analysisRunBatch),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getGetAnalysisRunBatchQueryKey = (project: string, analysisRunBatch: string) => {
+  return [`/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}`] as const;
+};
+
+export const getGetAnalysisRunBatchQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAnalysisRunBatchQueryKey(project, analysisRunBatch);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAnalysisRunBatch>>> = () =>
+    getAnalysisRunBatch(project, analysisRunBatch, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      project !== null &&
+      project !== undefined &&
+      analysisRunBatch !== null &&
+      analysisRunBatch !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GetAnalysisRunBatchQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAnalysisRunBatch>>
+>;
+export type GetAnalysisRunBatchQueryError = ErrorType<unknown>;
+
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+          TError,
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+          TError,
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary Retrieve an AnalysisRunBatch
+ */
+
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetAnalysisRunBatchQueryOptions(project, analysisRunBatch, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type abortAnalysisRunBatchResponse200 = {
+  data: AnalysisRunBatch;
+  status: 200;
+};
+
+export type abortAnalysisRunBatchResponseSuccess = abortAnalysisRunBatchResponse200 & {
+  headers: Headers;
+};
+export type abortAnalysisRunBatchResponse = abortAnalysisRunBatchResponseSuccess;
+
+export const getAbortAnalysisRunBatchUrl = (project: string, analysisRunBatch: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}/abort`;
+};
+
+/**
+ * Abort an AnalysisRunBatch by name. A Pending one has created
+ * no AnalysisRuns, so it ends at once, as Aborted. A Running one
+ * is asked to stop: it creates no more AnalysisRuns, those still
+ * running are terminated, and it ends as Aborted once they have
+ * stopped. Until then the request is served as its
+ * abortRequestedAt and abortRequestedBy. Asking again changes
+ * nothing. One that has already finished cannot be aborted,
+ * and the response is a 409. The response is the
+ * AnalysisRunBatch as it now stands.
+ * @summary Abort an AnalysisRunBatch
+ */
+export const abortAnalysisRunBatch = async (
+  project: string,
+  analysisRunBatch: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<abortAnalysisRunBatchResponse> => {
+  return customFetch<abortAnalysisRunBatchResponse>(
+    getAbortAnalysisRunBatchUrl(project, analysisRunBatch),
+    {
+      ...options,
+      method: 'POST'
+    }
+  );
+};
+
+export const getAbortAnalysisRunBatchMutationKey = () => ['abortAnalysisRunBatch'] as const;
+
+export const getAbortAnalysisRunBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+    TError,
+    AbortAnalysisRunBatchMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+  TError,
+  AbortAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAbortAnalysisRunBatchMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+    AbortAnalysisRunBatchMutationVariables
+  > = (props) => {
+    const { project, analysisRunBatch } = props ?? {};
+
+    return abortAnalysisRunBatch(project, analysisRunBatch, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AbortAnalysisRunBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof abortAnalysisRunBatch>>
+>;
+
+export type AbortAnalysisRunBatchMutationError = ErrorType<unknown>;
+export type AbortAnalysisRunBatchMutationVariables = { project: string; analysisRunBatch: string };
+
+/**
+ * @summary Abort an AnalysisRunBatch
+ */
+export const useAbortAnalysisRunBatch = <TError = ErrorType<unknown>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+      TError,
+      AbortAnalysisRunBatchMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+  TError,
+  AbortAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  return useMutation(getAbortAnalysisRunBatchMutationOptions(options), queryClient);
+};
+export type listAnalysisRunBatchTargetsResponse200 = {
+  data: AnalysisRunBatchTarget[];
+  status: 200;
+};
+
+export type listAnalysisRunBatchTargetsResponseSuccess = listAnalysisRunBatchTargetsResponse200 & {
+  headers: Headers;
+};
+export type listAnalysisRunBatchTargetsResponse = listAnalysisRunBatchTargetsResponseSuccess;
+
+export const getListAnalysisRunBatchTargetsUrl = (project: string, analysisRunBatch: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}/targets`;
+};
+
+/**
+ * List the Targets an AnalysisRunBatch verifies, by name:
+ * each with the AnalysisRun verifying it, if one has been
+ * created, and that run's phase. The Targets are the ones the
+ * Stage governed when the AnalysisRunBatch was created, and
+ * one that has since been deleted is still listed.
+ * @summary List an AnalysisRunBatch's Targets
+ */
+export const listAnalysisRunBatchTargets = async (
+  project: string,
+  analysisRunBatch: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<listAnalysisRunBatchTargetsResponse> => {
+  return customFetch<listAnalysisRunBatchTargetsResponse>(
+    getListAnalysisRunBatchTargetsUrl(project, analysisRunBatch),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getListAnalysisRunBatchTargetsQueryKey = (
+  project: string,
+  analysisRunBatch: string
+) => {
+  return [`/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}/targets`] as const;
+};
+
+export const getListAnalysisRunBatchTargetsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAnalysisRunBatchTargetsQueryKey(project, analysisRunBatch);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>> = () =>
+    listAnalysisRunBatchTargets(project, analysisRunBatch, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      project !== null &&
+      project !== undefined &&
+      analysisRunBatch !== null &&
+      analysisRunBatch !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ListAnalysisRunBatchTargetsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>
+>;
+export type ListAnalysisRunBatchTargetsQueryError = ErrorType<unknown>;
+
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary List an AnalysisRunBatch's Targets
+ */
+
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListAnalysisRunBatchTargetsQueryOptions(
+    project,
+    analysisRunBatch,
+    options
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export type getProjectConfigResponse200 = {
   data: ProjectConfig;
   status: 200;
@@ -5955,761 +6698,6 @@ export function useListTargetPromotions<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getListTargetPromotionsQueryOptions(project, targetName, params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type listVerificationRolloutsResponse200 = {
-  data: VerificationRollout[];
-  status: 200;
-};
-
-export type listVerificationRolloutsResponseSuccess = listVerificationRolloutsResponse200 & {
-  headers: Headers;
-};
-export type listVerificationRolloutsResponse = listVerificationRolloutsResponseSuccess;
-
-export const getListVerificationRolloutsUrl = (
-  project: string,
-  params?: ListVerificationRolloutsParams
-) => {
-  const stringifiedParams = serializeParams(params);
-
-  return stringifiedParams.length > 0
-    ? `/v1beta1/projects/${project}/verification-rollouts?${stringifiedParams}`
-    : `/v1beta1/projects/${project}/verification-rollouts`;
-};
-
-/**
- * List a project's VerificationRollouts, one page at a time,
- * each as it is stored. A Project or a Stage may have had any
- * number of them, so a list is never more than one page, newest
- * first: the Project's, or a Stage's, or a Stage's
- * verifications of one FreightCollection, the first of which
- * is the latest. A page as long as the limit may have another
- * after it; pass the name of its last VerificationRollout as
- * continue to read on.
- * @summary List VerificationRollouts
- */
-export const listVerificationRollouts = async (
-  project: string,
-  params?: ListVerificationRolloutsParams,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<listVerificationRolloutsResponse> => {
-  return customFetch<listVerificationRolloutsResponse>(
-    getListVerificationRolloutsUrl(project, params),
-    {
-      ...options,
-      method: 'GET'
-    }
-  );
-};
-
-export const getListVerificationRolloutsQueryKey = (
-  project: string,
-  params?: ListVerificationRolloutsParams
-) => {
-  return [
-    `/v1beta1/projects/${project}/verification-rollouts`,
-    ...(params ? [params] : [])
-  ] as const;
-};
-
-export const getListVerificationRolloutsQueryOptions = <
-  TData = Awaited<ReturnType<typeof listVerificationRollouts>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListVerificationRolloutsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRollouts>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  }
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getListVerificationRolloutsQueryKey(project, params);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listVerificationRollouts>>> = () =>
-    listVerificationRollouts(project, params, requestOptions);
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: project !== null && project !== undefined,
-    ...queryOptions
-  } as UseQueryOptions<Awaited<ReturnType<typeof listVerificationRollouts>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type ListVerificationRolloutsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof listVerificationRollouts>>
->;
-export type ListVerificationRolloutsQueryError = ErrorType<unknown>;
-
-export function useListVerificationRollouts<
-  TData = Awaited<ReturnType<typeof listVerificationRollouts>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params: undefined | ListVerificationRolloutsParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRollouts>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listVerificationRollouts>>,
-          TError,
-          Awaited<ReturnType<typeof listVerificationRollouts>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListVerificationRollouts<
-  TData = Awaited<ReturnType<typeof listVerificationRollouts>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListVerificationRolloutsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRollouts>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listVerificationRollouts>>,
-          TError,
-          Awaited<ReturnType<typeof listVerificationRollouts>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListVerificationRollouts<
-  TData = Awaited<ReturnType<typeof listVerificationRollouts>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListVerificationRolloutsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRollouts>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/**
- * @summary List VerificationRollouts
- */
-
-export function useListVerificationRollouts<
-  TData = Awaited<ReturnType<typeof listVerificationRollouts>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  params?: ListVerificationRolloutsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRollouts>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getListVerificationRolloutsQueryOptions(project, params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type createVerificationRolloutResponse201 = {
-  data: VerificationRollout;
-  status: 201;
-};
-
-export type createVerificationRolloutResponseSuccess = createVerificationRolloutResponse201 & {
-  headers: Headers;
-};
-export type createVerificationRolloutResponse = createVerificationRolloutResponseSuccess;
-
-export const getCreateVerificationRolloutUrl = (project: string) => {
-  return `/v1beta1/projects/${project}/verification-rollouts`;
-};
-
-/**
- * Create a VerificationRollout, which verifies the Freight a
- * Stage holds on each of the Targets the Stage governs, with
- * one AnalysisRun for each. VerificationRollouts are managed
- * through this API rather than as Kubernetes resources, and
- * are created by the controller of the Stage they verify.
- * The Stage must select Targets, define a verification, and
- * verify per Target; the FreightCollection must be the one the
- * Stage holds. The Stage's selectors are resolved against the
- * project's Targets as the VerificationRollout is created, and
- * its update strategy against how many that is; both are
- * recorded for good. While the Stage governs no Targets the
- * response is a 409. Creating one asks the Stage's older
- * VerificationRollouts that have not finished to abort. A
- * server that runs nothing to carry VerificationRollouts out
- * responds 501.
- * @summary Create a VerificationRollout
- */
-export const createVerificationRollout = async (
-  project: string,
-  createVerificationRolloutRequest: CreateVerificationRolloutRequest,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<createVerificationRolloutResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
-  return customFetch<createVerificationRolloutResponse>(getCreateVerificationRolloutUrl(project), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(createVerificationRolloutRequest)
-  });
-};
-
-export const getCreateVerificationRolloutMutationKey = () => ['createVerificationRollout'] as const;
-
-export const getCreateVerificationRolloutMutationOptions = <
-  TError = ErrorType<unknown>,
-  TContext = unknown
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createVerificationRollout>>,
-    TError,
-    CreateVerificationRolloutMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof createVerificationRollout>>,
-  TError,
-  CreateVerificationRolloutMutationVariables,
-  TContext
-> => {
-  const mutationKey = getCreateVerificationRolloutMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof createVerificationRollout>>,
-    CreateVerificationRolloutMutationVariables
-  > = (props) => {
-    const { project, data } = props ?? {};
-
-    return createVerificationRollout(project, data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type CreateVerificationRolloutMutationResult = NonNullable<
-  Awaited<ReturnType<typeof createVerificationRollout>>
->;
-export type CreateVerificationRolloutMutationBody = CreateVerificationRolloutRequest;
-export type CreateVerificationRolloutMutationError = ErrorType<unknown>;
-export type CreateVerificationRolloutMutationVariables = {
-  project: string;
-  data: CreateVerificationRolloutRequest;
-};
-
-/**
- * @summary Create a VerificationRollout
- */
-export const useCreateVerificationRollout = <TError = ErrorType<unknown>, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof createVerificationRollout>>,
-      TError,
-      CreateVerificationRolloutMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof createVerificationRollout>>,
-  TError,
-  CreateVerificationRolloutMutationVariables,
-  TContext
-> => {
-  return useMutation(getCreateVerificationRolloutMutationOptions(options), queryClient);
-};
-export type getVerificationRolloutResponse200 = {
-  data: VerificationRollout;
-  status: 200;
-};
-
-export type getVerificationRolloutResponseSuccess = getVerificationRolloutResponse200 & {
-  headers: Headers;
-};
-export type getVerificationRolloutResponse = getVerificationRolloutResponseSuccess;
-
-export const getGetVerificationRolloutUrl = (project: string, verificationRollout: string) => {
-  return `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}`;
-};
-
-/**
- * Retrieve a VerificationRollout by name: the verification of
- * the Freight a Stage holds, rolled out across the Stage's
- * Targets as one AnalysisRun for each. It is served as it is
- * stored. Its status summarizes those AnalysisRuns; where each
- * Target stands is listed separately.
- * @summary Retrieve a VerificationRollout
- */
-export const getVerificationRollout = async (
-  project: string,
-  verificationRollout: string,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<getVerificationRolloutResponse> => {
-  return customFetch<getVerificationRolloutResponse>(
-    getGetVerificationRolloutUrl(project, verificationRollout),
-    {
-      ...options,
-      method: 'GET'
-    }
-  );
-};
-
-export const getGetVerificationRolloutQueryKey = (project: string, verificationRollout: string) => {
-  return [`/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}`] as const;
-};
-
-export const getGetVerificationRolloutQueryOptions = <
-  TData = Awaited<ReturnType<typeof getVerificationRollout>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  }
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey =
-    queryOptions?.queryKey ?? getGetVerificationRolloutQueryKey(project, verificationRollout);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getVerificationRollout>>> = () =>
-    getVerificationRollout(project, verificationRollout, requestOptions);
-
-  return {
-    queryKey,
-    queryFn,
-    enabled:
-      project !== null &&
-      project !== undefined &&
-      verificationRollout !== null &&
-      verificationRollout !== undefined,
-    ...queryOptions
-  } as UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type GetVerificationRolloutQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getVerificationRollout>>
->;
-export type GetVerificationRolloutQueryError = ErrorType<unknown>;
-
-export function useGetVerificationRollout<
-  TData = Awaited<ReturnType<typeof getVerificationRollout>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getVerificationRollout>>,
-          TError,
-          Awaited<ReturnType<typeof getVerificationRollout>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useGetVerificationRollout<
-  TData = Awaited<ReturnType<typeof getVerificationRollout>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getVerificationRollout>>,
-          TError,
-          Awaited<ReturnType<typeof getVerificationRollout>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useGetVerificationRollout<
-  TData = Awaited<ReturnType<typeof getVerificationRollout>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/**
- * @summary Retrieve a VerificationRollout
- */
-
-export function useGetVerificationRollout<
-  TData = Awaited<ReturnType<typeof getVerificationRollout>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getVerificationRollout>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getGetVerificationRolloutQueryOptions(project, verificationRollout, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type abortVerificationRolloutResponse200 = {
-  data: VerificationRollout;
-  status: 200;
-};
-
-export type abortVerificationRolloutResponseSuccess = abortVerificationRolloutResponse200 & {
-  headers: Headers;
-};
-export type abortVerificationRolloutResponse = abortVerificationRolloutResponseSuccess;
-
-export const getAbortVerificationRolloutUrl = (project: string, verificationRollout: string) => {
-  return `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}/abort`;
-};
-
-/**
- * Abort a VerificationRollout by name. A Pending one has created
- * no AnalysisRuns, so it ends at once, as Aborted. A Running one
- * is asked to stop: it creates no more AnalysisRuns, those still
- * running are terminated, and it ends as Aborted once they have
- * stopped. Until then the request is served as its
- * abortRequestedAt and abortRequestedBy. Asking again changes
- * nothing. One that has already finished cannot be aborted,
- * and the response is a 409. The response is the
- * VerificationRollout as it now stands.
- * @summary Abort a VerificationRollout
- */
-export const abortVerificationRollout = async (
-  project: string,
-  verificationRollout: string,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<abortVerificationRolloutResponse> => {
-  return customFetch<abortVerificationRolloutResponse>(
-    getAbortVerificationRolloutUrl(project, verificationRollout),
-    {
-      ...options,
-      method: 'POST'
-    }
-  );
-};
-
-export const getAbortVerificationRolloutMutationKey = () => ['abortVerificationRollout'] as const;
-
-export const getAbortVerificationRolloutMutationOptions = <
-  TError = ErrorType<unknown>,
-  TContext = unknown
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof abortVerificationRollout>>,
-    TError,
-    AbortVerificationRolloutMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof abortVerificationRollout>>,
-  TError,
-  AbortVerificationRolloutMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAbortVerificationRolloutMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof abortVerificationRollout>>,
-    AbortVerificationRolloutMutationVariables
-  > = (props) => {
-    const { project, verificationRollout } = props ?? {};
-
-    return abortVerificationRollout(project, verificationRollout, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AbortVerificationRolloutMutationResult = NonNullable<
-  Awaited<ReturnType<typeof abortVerificationRollout>>
->;
-
-export type AbortVerificationRolloutMutationError = ErrorType<unknown>;
-export type AbortVerificationRolloutMutationVariables = {
-  project: string;
-  verificationRollout: string;
-};
-
-/**
- * @summary Abort a VerificationRollout
- */
-export const useAbortVerificationRollout = <TError = ErrorType<unknown>, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof abortVerificationRollout>>,
-      TError,
-      AbortVerificationRolloutMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof abortVerificationRollout>>,
-  TError,
-  AbortVerificationRolloutMutationVariables,
-  TContext
-> => {
-  return useMutation(getAbortVerificationRolloutMutationOptions(options), queryClient);
-};
-export type listVerificationRolloutTargetsResponse200 = {
-  data: VerificationRolloutTarget[];
-  status: 200;
-};
-
-export type listVerificationRolloutTargetsResponseSuccess =
-  listVerificationRolloutTargetsResponse200 & {
-    headers: Headers;
-  };
-export type listVerificationRolloutTargetsResponse = listVerificationRolloutTargetsResponseSuccess;
-
-export const getListVerificationRolloutTargetsUrl = (
-  project: string,
-  verificationRollout: string
-) => {
-  return `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}/targets`;
-};
-
-/**
- * List the Targets a VerificationRollout verifies, by name:
- * each with the AnalysisRun verifying it, if one has been
- * created, and that run's phase. The Targets are the ones the
- * Stage governed when the VerificationRollout was created, and
- * one that has since been deleted is still listed.
- * @summary List a VerificationRollout's Targets
- */
-export const listVerificationRolloutTargets = async (
-  project: string,
-  verificationRollout: string,
-  options?: Parameters<typeof customFetch>[1]
-): Promise<listVerificationRolloutTargetsResponse> => {
-  return customFetch<listVerificationRolloutTargetsResponse>(
-    getListVerificationRolloutTargetsUrl(project, verificationRollout),
-    {
-      ...options,
-      method: 'GET'
-    }
-  );
-};
-
-export const getListVerificationRolloutTargetsQueryKey = (
-  project: string,
-  verificationRollout: string
-) => {
-  return [
-    `/v1beta1/projects/${project}/verification-rollouts/${verificationRollout}/targets`
-  ] as const;
-};
-
-export const getListVerificationRolloutTargetsQueryOptions = <
-  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  }
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey =
-    queryOptions?.queryKey ??
-    getListVerificationRolloutTargetsQueryKey(project, verificationRollout);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listVerificationRolloutTargets>>> = () =>
-    listVerificationRolloutTargets(project, verificationRollout, requestOptions);
-
-  return {
-    queryKey,
-    queryFn,
-    enabled:
-      project !== null &&
-      project !== undefined &&
-      verificationRollout !== null &&
-      verificationRollout !== undefined,
-    ...queryOptions
-  } as UseQueryOptions<
-    Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type ListVerificationRolloutTargetsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof listVerificationRolloutTargets>>
->;
-export type ListVerificationRolloutTargetsQueryError = ErrorType<unknown>;
-
-export function useListVerificationRolloutTargets<
-  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-          TError,
-          Awaited<ReturnType<typeof listVerificationRolloutTargets>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListVerificationRolloutTargets<
-  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-          TError,
-          Awaited<ReturnType<typeof listVerificationRolloutTargets>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListVerificationRolloutTargets<
-  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/**
- * @summary List a VerificationRollout's Targets
- */
-
-export function useListVerificationRolloutTargets<
-  TData = Awaited<ReturnType<typeof listVerificationRolloutTargets>>,
-  TError = ErrorType<unknown>
->(
-  project: string,
-  verificationRollout: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listVerificationRolloutTargets>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getListVerificationRolloutTargetsQueryOptions(
-    project,
-    verificationRollout,
-    options
-  );
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

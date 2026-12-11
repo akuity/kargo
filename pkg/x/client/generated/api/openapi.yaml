@@ -184,6 +184,212 @@ paths:
       summary: Retrieve a Project resource
       tags:
       - Core
+  /v1beta1/projects/{project}/analysis-run-batches:
+    get:
+      description: |-
+        List a project's AnalysisRunBatches, one page at a time,
+        each as it is stored. A Project or a Stage may have had any
+        number of them, so a list is never more than one page, newest
+        first: the Project's, or a Stage's, or a Stage's
+        verifications of one FreightCollection, the first of which
+        is the latest. A page as long as the limit may have another
+        after it; pass the name of its last AnalysisRunBatch as
+        continue to read on.
+      operationId: ListAnalysisRunBatches
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Only AnalysisRunBatches of this Stage
+        in: query
+        name: stage
+        schema:
+          type: string
+      - description: Only those of the FreightCollection with this ID; requires stage
+        in: query
+        name: freightCollection
+        schema:
+          type: string
+      - description: Name of the last AnalysisRunBatch of the previous page
+        in: query
+        name: continue
+        schema:
+          type: string
+      - description: "The page size, at most 500; 50 if omitted"
+        in: query
+        name: limit
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/AnalysisRunBatch"
+                type: array
+          description: A page of AnalysisRunBatches
+      security:
+      - BearerAuth: []
+      summary: List AnalysisRunBatches
+      tags:
+      - Core
+    post:
+      description: |-
+        Create an AnalysisRunBatch, which verifies the Freight a
+        Stage holds on each of the Targets the Stage governs, with
+        one AnalysisRun for each. AnalysisRunBatches are managed
+        through this API rather than as Kubernetes resources, and
+        are created by the controller of the Stage they verify.
+        The Stage must select Targets, define a verification, and
+        verify per Target; the FreightCollection must be the one the
+        Stage holds. The Stage's selectors are resolved against the
+        project's Targets as the AnalysisRunBatch is created, and
+        its update strategy against how many that is; both are
+        recorded for good. While the Stage governs no Targets the
+        response is a 409. Creating one asks the Stage's older
+        AnalysisRunBatches that have not finished to abort. A
+        server that runs nothing to carry AnalysisRunBatches out
+        responds 501.
+      operationId: CreateAnalysisRunBatch
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnalysisRunBatchRequest"
+        description: Create request
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRunBatch"
+          description: The AnalysisRunBatch as stored
+      security:
+      - BearerAuth: []
+      summary: Create an AnalysisRunBatch
+      tags:
+      - Core
+      x-codegen-request-body-name: body
+  /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}:
+    get:
+      description: |-
+        Retrieve an AnalysisRunBatch by name: the verification of
+        the Freight a Stage holds, rolled out across the Stage's
+        Targets as one AnalysisRun for each. It is served as it is
+        stored. Its status summarizes those AnalysisRuns; where each
+        Target stands is listed separately.
+      operationId: GetAnalysisRunBatch
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: AnalysisRunBatch name
+        in: path
+        name: analysis-run-batch
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRunBatch"
+          description: AnalysisRunBatch
+      security:
+      - BearerAuth: []
+      summary: Retrieve an AnalysisRunBatch
+      tags:
+      - Core
+  /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/abort:
+    post:
+      description: |-
+        Abort an AnalysisRunBatch by name. A Pending one has created
+        no AnalysisRuns, so it ends at once, as Aborted. A Running one
+        is asked to stop: it creates no more AnalysisRuns, those still
+        running are terminated, and it ends as Aborted once they have
+        stopped. Until then the request is served as its
+        abortRequestedAt and abortRequestedBy. Asking again changes
+        nothing. One that has already finished cannot be aborted,
+        and the response is a 409. The response is the
+        AnalysisRunBatch as it now stands.
+      operationId: AbortAnalysisRunBatch
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: AnalysisRunBatch name
+        in: path
+        name: analysis-run-batch
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRunBatch"
+          description: The AnalysisRunBatch as stored
+      security:
+      - BearerAuth: []
+      summary: Abort an AnalysisRunBatch
+      tags:
+      - Core
+  /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets:
+    get:
+      description: |-
+        List the Targets an AnalysisRunBatch verifies, by name:
+        each with the AnalysisRun verifying it, if one has been
+        created, and that run's phase. The Targets are the ones the
+        Stage governed when the AnalysisRunBatch was created, and
+        one that has since been deleted is still listed.
+      operationId: ListAnalysisRunBatchTargets
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: AnalysisRunBatch name
+        in: path
+        name: analysis-run-batch
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/AnalysisRunBatchTarget"
+                type: array
+          description: The AnalysisRunBatch's Targets
+      security:
+      - BearerAuth: []
+      summary: List an AnalysisRunBatch's Targets
+      tags:
+      - Core
   /v1beta1/projects/{project}/analysis-runs/{analysis-run}:
     get:
       description: Retrieve an AnalysisRun resource from a project's namespace.
@@ -2628,212 +2834,6 @@ paths:
       summary: List a Target's Promotions
       tags:
       - Core
-  /v1beta1/projects/{project}/verification-rollouts:
-    get:
-      description: |-
-        List a project's VerificationRollouts, one page at a time,
-        each as it is stored. A Project or a Stage may have had any
-        number of them, so a list is never more than one page, newest
-        first: the Project's, or a Stage's, or a Stage's
-        verifications of one FreightCollection, the first of which
-        is the latest. A page as long as the limit may have another
-        after it; pass the name of its last VerificationRollout as
-        continue to read on.
-      operationId: ListVerificationRollouts
-      parameters:
-      - description: Project name
-        in: path
-        name: project
-        required: true
-        schema:
-          type: string
-      - description: Only VerificationRollouts of this Stage
-        in: query
-        name: stage
-        schema:
-          type: string
-      - description: Only those of the FreightCollection with this ID; requires stage
-        in: query
-        name: freightCollection
-        schema:
-          type: string
-      - description: Name of the last VerificationRollout of the previous page
-        in: query
-        name: continue
-        schema:
-          type: string
-      - description: "The page size, at most 500; 50 if omitted"
-        in: query
-        name: limit
-        schema:
-          type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                items:
-                  $ref: "#/components/schemas/VerificationRollout"
-                type: array
-          description: A page of VerificationRollouts
-      security:
-      - BearerAuth: []
-      summary: List VerificationRollouts
-      tags:
-      - Core
-    post:
-      description: |-
-        Create a VerificationRollout, which verifies the Freight a
-        Stage holds on each of the Targets the Stage governs, with
-        one AnalysisRun for each. VerificationRollouts are managed
-        through this API rather than as Kubernetes resources, and
-        are created by the controller of the Stage they verify.
-        The Stage must select Targets, define a verification, and
-        verify per Target; the FreightCollection must be the one the
-        Stage holds. The Stage's selectors are resolved against the
-        project's Targets as the VerificationRollout is created, and
-        its update strategy against how many that is; both are
-        recorded for good. While the Stage governs no Targets the
-        response is a 409. Creating one asks the Stage's older
-        VerificationRollouts that have not finished to abort. A
-        server that runs nothing to carry VerificationRollouts out
-        responds 501.
-      operationId: CreateVerificationRollout
-      parameters:
-      - description: Project name
-        in: path
-        name: project
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateVerificationRolloutRequest"
-        description: Create request
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VerificationRollout"
-          description: The VerificationRollout as stored
-      security:
-      - BearerAuth: []
-      summary: Create a VerificationRollout
-      tags:
-      - Core
-      x-codegen-request-body-name: body
-  /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}:
-    get:
-      description: |-
-        Retrieve a VerificationRollout by name: the verification of
-        the Freight a Stage holds, rolled out across the Stage's
-        Targets as one AnalysisRun for each. It is served as it is
-        stored. Its status summarizes those AnalysisRuns; where each
-        Target stands is listed separately.
-      operationId: GetVerificationRollout
-      parameters:
-      - description: Project name
-        in: path
-        name: project
-        required: true
-        schema:
-          type: string
-      - description: VerificationRollout name
-        in: path
-        name: verification-rollout
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VerificationRollout"
-          description: VerificationRollout
-      security:
-      - BearerAuth: []
-      summary: Retrieve a VerificationRollout
-      tags:
-      - Core
-  /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/abort:
-    post:
-      description: |-
-        Abort a VerificationRollout by name. A Pending one has created
-        no AnalysisRuns, so it ends at once, as Aborted. A Running one
-        is asked to stop: it creates no more AnalysisRuns, those still
-        running are terminated, and it ends as Aborted once they have
-        stopped. Until then the request is served as its
-        abortRequestedAt and abortRequestedBy. Asking again changes
-        nothing. One that has already finished cannot be aborted,
-        and the response is a 409. The response is the
-        VerificationRollout as it now stands.
-      operationId: AbortVerificationRollout
-      parameters:
-      - description: Project name
-        in: path
-        name: project
-        required: true
-        schema:
-          type: string
-      - description: VerificationRollout name
-        in: path
-        name: verification-rollout
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VerificationRollout"
-          description: The VerificationRollout as stored
-      security:
-      - BearerAuth: []
-      summary: Abort a VerificationRollout
-      tags:
-      - Core
-  /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets:
-    get:
-      description: |-
-        List the Targets a VerificationRollout verifies, by name:
-        each with the AnalysisRun verifying it, if one has been
-        created, and that run's phase. The Targets are the ones the
-        Stage governed when the VerificationRollout was created, and
-        one that has since been deleted is still listed.
-      operationId: ListVerificationRolloutTargets
-      parameters:
-      - description: Project name
-        in: path
-        name: project
-        required: true
-        schema:
-          type: string
-      - description: VerificationRollout name
-        in: path
-        name: verification-rollout
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                items:
-                  $ref: "#/components/schemas/VerificationRolloutTarget"
-                type: array
-          description: The VerificationRollout's Targets
-      security:
-      - BearerAuth: []
-      summary: List a VerificationRollout's Targets
-      tags:
-      - Core
   /v1beta1/projects/{project}/warehouses:
     get:
       description: |-
@@ -4185,6 +4185,32 @@ components:
         name:
           type: string
       type: object
+    CreateAnalysisRunBatchRequest:
+      example:
+        freightCollection: freightCollection
+        promotion: promotion
+        rolloutsControllerInstanceID: rolloutsControllerInstanceID
+        stage: stage
+      properties:
+        freightCollection:
+          description: |-
+            FreightCollection is the ID of the FreightCollection to verify. It
+            must be the one the Stage holds.
+          type: string
+        promotion:
+          description: |-
+            Promotion optionally names the Promotion or PromotionRollout that last
+            put the Freight in the Stage. It is recorded as a note.
+          type: string
+        rolloutsControllerInstanceID:
+          description: |-
+            RolloutsControllerInstanceID is the instance ID of the Argo Rollouts
+            controller that is to execute the AnalysisRuns, if it has one.
+          type: string
+        stage:
+          description: Stage is the name of the Stage whose Freight is to be verified.
+          type: string
+      type: object
     CreateConfigMapRequest:
       example:
         data:
@@ -4352,32 +4378,6 @@ components:
             type: object
           type: object
         error:
-          type: string
-      type: object
-    CreateVerificationRolloutRequest:
-      example:
-        freightCollection: freightCollection
-        promotion: promotion
-        rolloutsControllerInstanceID: rolloutsControllerInstanceID
-        stage: stage
-      properties:
-        freightCollection:
-          description: |-
-            FreightCollection is the ID of the FreightCollection to verify. It
-            must be the one the Stage holds.
-          type: string
-        promotion:
-          description: |-
-            Promotion optionally names the Promotion or PromotionRollout that last
-            put the Freight in the Stage. It is recorded as a note.
-          type: string
-        rolloutsControllerInstanceID:
-          description: |-
-            RolloutsControllerInstanceID is the instance ID of the Argo Rollouts
-            controller that is to execute the AnalysisRuns, if it has one.
-          type: string
-        stage:
-          description: Stage is the name of the Stage whose Freight is to be verified.
           type: string
       type: object
     DeleteResourceResponse:
@@ -16981,7 +16981,7 @@ components:
           description: URL includes the full address of the receiver's webhook endpoint.
           type: string
       type: object
-    VerificationRollout:
+    AnalysisRunBatch:
       example:
         abortRequestedAt: abortRequestedAt
         abortRequestedBy: abortRequestedBy
@@ -17042,8 +17042,9 @@ components:
         updatedAt:
           type: string
       type: object
-    VerificationRolloutTarget:
+    AnalysisRunBatchTarget:
       example:
+        analysisRunBatchID: analysisRunBatchID
         analysisRunName: analysisRunName
         finishedAt: finishedAt
         message: message
@@ -17051,8 +17052,9 @@ components:
         startedAt: startedAt
         targetID: targetID
         targetName: targetName
-        verificationRolloutID: verificationRolloutID
       properties:
+        analysisRunBatchID:
+          type: string
         analysisRunName:
           type: string
         finishedAt:
@@ -17066,8 +17068,6 @@ components:
         targetID:
           type: string
         targetName:
-          type: string
-        verificationRolloutID:
           type: string
       type: object
     V1Event:

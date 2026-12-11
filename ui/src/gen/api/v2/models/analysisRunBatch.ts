@@ -6,7 +6,7 @@
  * OpenAPI spec version: v1alpha1
  */
 
-export interface VerificationRollout {
+export interface AnalysisRunBatch {
   abortRequestedAt?: string;
   abortRequestedBy?: string;
   createdAt?: string;

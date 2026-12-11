@@ -25,10 +25,10 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/analysisrunbatchstore"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
 	"github.com/akuity/kargo/pkg/database/targetstore"
-	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
 	"github.com/akuity/kargo/pkg/event"
 	httputil "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
@@ -472,23 +472,23 @@ func (s *server) rolloutStore() promotionrolloutstore.Store {
 	return promotionrolloutstore.New(s.db, s.events)
 }
 
-// verificationRolloutStore returns the store for VerificationRollouts, or nil
+// analysisRunBatchStore returns the store for AnalysisRunBatches, or nil
 // when the server runs without a database.
-func (s *server) verificationRolloutStore() verificationrolloutstore.Store {
+func (s *server) analysisRunBatchStore() analysisrunbatchstore.Store {
 	if s.db == nil {
 		return nil
 	}
-	return verificationrolloutstore.New(s.db, s.events)
+	return analysisrunbatchstore.New(s.db, s.events)
 }
 
-// verificationRolloutTargets returns where the Targets a VerificationRollout
+// analysisRunBatchTargets returns where the Targets an AnalysisRunBatch
 // verifies are read from when one is created, or nil when the server does not
 // create them: it runs without a database, or has not been told that anything
-// carries VerificationRollouts out; see the VerificationRolloutsEnabled
+// carries AnalysisRunBatches out; see the AnalysisRunBatchesEnabled
 // option.
-func (s *server) verificationRolloutTargets() targets.Lister {
+func (s *server) analysisRunBatchTargets() targets.Lister {
 	store := s.targetStore()
-	if store == nil || !s.cfg.VerificationRolloutsEnabled {
+	if store == nil || !s.cfg.AnalysisRunBatchesEnabled {
 		return nil
 	}
 	return store

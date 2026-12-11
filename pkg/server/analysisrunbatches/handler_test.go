@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"cmp"
@@ -24,7 +24,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/database"
-	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
+	"github.com/akuity/kargo/pkg/database/analysisrunbatchstore"
 	"github.com/akuity/kargo/pkg/server/auth/can"
 	"github.com/akuity/kargo/pkg/server/middleware"
 	"github.com/akuity/kargo/pkg/server/targets"
@@ -33,15 +33,15 @@ import (
 
 const testProject = "fake-project"
 
-// fakeStore is an in-memory verificationrolloutstore.Store with the real
+// fakeStore is an in-memory analysisrunbatchstore.Store with the real
 // store's error semantics.
 type fakeStore struct {
 	mu    sync.Mutex
 	clock int64
-	// rollouts holds every VerificationRollout by Project and then by name.
-	rollouts map[string]map[string]database.VerificationRolloutRow
+	// batches holds every AnalysisRunBatch by Project and then by name.
+	batches map[string]map[string]database.AnalysisRunBatchRow
 	// targets holds the Target rows of each, by its id, in name order.
-	targets map[uuid.UUID][]database.VerificationRolloutTargetRow
+	targets map[uuid.UUID][]database.AnalysisRunBatchTargetRow
 	// err, when set, fails every call.
 	err error
 	// calls counts store reads and writes, so tests can prove that a refused
@@ -55,24 +55,24 @@ type fakeStore struct {
 	stageUIDs map[string]string
 }
 
-var _ verificationrolloutstore.Store = (*fakeStore)(nil)
+var _ analysisrunbatchstore.Store = (*fakeStore)(nil)
 
 func (s *fakeStore) tick() time.Time {
 	s.clock++
 	return time.Unix(1700000000+s.clock, 0).UTC()
 }
 
-func (s *fakeStore) project(project string) map[string]database.VerificationRolloutRow {
-	if s.rollouts == nil {
-		s.rollouts = map[string]map[string]database.VerificationRolloutRow{}
+func (s *fakeStore) project(project string) map[string]database.AnalysisRunBatchRow {
+	if s.batches == nil {
+		s.batches = map[string]map[string]database.AnalysisRunBatchRow{}
 	}
-	if s.rollouts[project] == nil {
-		s.rollouts[project] = map[string]database.VerificationRolloutRow{}
+	if s.batches[project] == nil {
+		s.batches[project] = map[string]database.AnalysisRunBatchRow{}
 	}
-	return s.rollouts[project]
+	return s.batches[project]
 }
 
-// add seeds a VerificationRollout of the Stage's FreightCollection that
+// add seeds an AnalysisRunBatch of the Stage's FreightCollection that
 // verifies the named Targets, and returns the store.
 func (s *fakeStore) add(
 	name string,
@@ -82,7 +82,7 @@ func (s *fakeStore) add(
 	targetNames ...string,
 ) *fakeStore {
 	now := s.tick()
-	row := database.VerificationRolloutRow{
+	row := database.AnalysisRunBatchRow{
 		ID:                  uuid.NewSHA1(uuid.NameSpaceURL, []byte(testProject+"/"+name)),
 		ProjectName:         testProject,
 		Name:                name,
@@ -95,20 +95,20 @@ func (s *fakeStore) add(
 	}
 	s.project(testProject)[name] = row
 	if s.targets == nil {
-		s.targets = map[uuid.UUID][]database.VerificationRolloutTargetRow{}
+		s.targets = map[uuid.UUID][]database.AnalysisRunBatchTargetRow{}
 	}
 	slices.Sort(targetNames)
 	for _, targetName := range targetNames {
-		s.targets[row.ID] = append(s.targets[row.ID], database.VerificationRolloutTargetRow{
-			VerificationRolloutID: row.ID,
-			TargetName:            targetName,
+		s.targets[row.ID] = append(s.targets[row.ID], database.AnalysisRunBatchTargetRow{
+			AnalysisRunBatchID: row.ID,
+			TargetName:         targetName,
 		})
 	}
 	return s
 }
 
 // withTarget records what has become of one Target of the named
-// VerificationRollout, and returns the store.
+// AnalysisRunBatch, and returns the store.
 func (s *fakeStore) withTarget(name, target, analysisRun, phase string) *fakeStore {
 	id := s.project(testProject)[name].ID
 	for i := range s.targets[id] {
@@ -123,70 +123,70 @@ func (s *fakeStore) withTarget(name, target, analysisRun, phase string) *fakeSto
 func (s *fakeStore) Create(
 	_ context.Context,
 	project string,
-	rollout database.VerificationRolloutRow,
+	batch database.AnalysisRunBatchRow,
 	targetIDs []uuid.UUID,
-) (database.VerificationRolloutRow, error) {
+) (database.AnalysisRunBatchRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.err != nil {
-		return database.VerificationRolloutRow{}, s.err
+		return database.AnalysisRunBatchRow{}, s.err
 	}
-	if _, exists := s.project(project)[rollout.Name]; exists {
-		return database.VerificationRolloutRow{}, database.ErrAlreadyExists
+	if _, exists := s.project(project)[batch.Name]; exists {
+		return database.AnalysisRunBatchRow{}, database.ErrAlreadyExists
 	}
 	now := s.tick()
-	rollout.ID = uuid.New()
-	rollout.ProjectName = project
+	batch.ID = uuid.New()
+	batch.ProjectName = project
 	// As the store does, a Stage UID the caller gives must be the mirrored
 	// row's; s.stageUIDs holds the rows' where a test says what they are.
-	if mirrored, ok := s.stageUIDs[rollout.StageName]; ok && rollout.StageID != mirrored {
-		return database.VerificationRolloutRow{}, database.ErrNotMirrored
+	if mirrored, ok := s.stageUIDs[batch.StageName]; ok && batch.StageID != mirrored {
+		return database.AnalysisRunBatchRow{}, database.ErrNotMirrored
 	}
-	if rollout.StageID == "" {
-		rollout.StageID = project + "/" + rollout.StageName
+	if batch.StageID == "" {
+		batch.StageID = project + "/" + batch.StageName
 	}
-	rollout.CreatedAt = now
-	rollout.UpdatedAt = now
-	rollout.StatusPhase = string(kargoapi.VerificationPhasePending)
-	var rows []database.VerificationRolloutTargetRow
+	batch.CreatedAt = now
+	batch.UpdatedAt = now
+	batch.StatusPhase = string(kargoapi.VerificationPhasePending)
+	var rows []database.AnalysisRunBatchTargetRow
 	for _, id := range targetIDs {
 		i := slices.IndexFunc(s.known, func(t database.TargetRow) bool { return t.ID == id })
 		if i < 0 {
-			return database.VerificationRolloutRow{}, database.ErrConflict
+			return database.AnalysisRunBatchRow{}, database.ErrConflict
 		}
-		rows = append(rows, database.VerificationRolloutTargetRow{
-			VerificationRolloutID: rollout.ID,
-			TargetName:            s.known[i].Name,
-			TargetID:              &s.known[i].ID,
+		rows = append(rows, database.AnalysisRunBatchTargetRow{
+			AnalysisRunBatchID: batch.ID,
+			TargetName:         s.known[i].Name,
+			TargetID:           &s.known[i].ID,
 		})
 	}
-	slices.SortFunc(rows, func(a, b database.VerificationRolloutTargetRow) int {
+	slices.SortFunc(rows, func(a, b database.AnalysisRunBatchTargetRow) int {
 		return cmp.Compare(a.TargetName, b.TargetName)
 	})
-	s.project(project)[rollout.Name] = rollout
+	s.project(project)[batch.Name] = batch
 	if s.targets == nil {
-		s.targets = map[uuid.UUID][]database.VerificationRolloutTargetRow{}
+		s.targets = map[uuid.UUID][]database.AnalysisRunBatchTargetRow{}
 	}
-	s.targets[rollout.ID] = rows
-	return rollout, nil
+	s.targets[batch.ID] = rows
+	return batch, nil
 }
 
 func (s *fakeStore) Get(
 	_ context.Context,
 	project string,
 	name string,
-) (database.VerificationRolloutRow, error) {
+) (database.AnalysisRunBatchRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.err != nil {
-		return database.VerificationRolloutRow{}, s.err
+		return database.AnalysisRunBatchRow{}, s.err
 	}
 	row, ok := s.project(project)[name]
 	if !ok {
-		return database.VerificationRolloutRow{}, fmt.Errorf(
-			"VerificationRollout %q: %w", name, database.ErrNotFound,
+		return database.AnalysisRunBatchRow{}, fmt.Errorf(
+			"AnalysisRunBatch %q: %w", name, database.ErrNotFound,
 		)
 	}
 	return row, nil
@@ -195,15 +195,15 @@ func (s *fakeStore) Get(
 func (s *fakeStore) List(
 	_ context.Context,
 	project string,
-	opts verificationrolloutstore.ListOptions,
-) ([]database.VerificationRolloutRow, error) {
+	opts analysisrunbatchstore.ListOptions,
+) ([]database.AnalysisRunBatchRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.err != nil {
 		return nil, s.err
 	}
-	rows := []database.VerificationRolloutRow{}
+	rows := []database.AnalysisRunBatchRow{}
 	for _, row := range s.project(project) {
 		switch {
 		case opts.Stage != "" && row.StageName != opts.Stage:
@@ -213,7 +213,7 @@ func (s *fakeStore) List(
 			rows = append(rows, row)
 		}
 	}
-	slices.SortFunc(rows, func(a, b database.VerificationRolloutRow) int {
+	slices.SortFunc(rows, func(a, b database.AnalysisRunBatchRow) int {
 		return b.CreatedAt.Compare(a.CreatedAt)
 	})
 	if int(opts.Limit) < len(rows) {
@@ -222,7 +222,7 @@ func (s *fakeStore) List(
 	return rows, nil
 }
 
-func (s *fakeStore) ListOpen(context.Context) ([]verificationrolloutstore.Key, error) {
+func (s *fakeStore) ListOpen(context.Context) ([]analysisrunbatchstore.Key, error) {
 	return nil, errors.New("not used by the handlers")
 }
 
@@ -230,7 +230,7 @@ func (s *fakeStore) ListTargets(
 	_ context.Context,
 	project string,
 	name string,
-) ([]database.VerificationRolloutTargetRow, error) {
+) ([]database.AnalysisRunBatchTargetRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
@@ -243,10 +243,10 @@ func (s *fakeStore) ListTargets(
 func (s *fakeStore) UpdateStatus(
 	context.Context,
 	string,
-	database.VerificationRolloutRow,
-	[]verificationrolloutstore.TargetStatus,
-) (database.VerificationRolloutRow, error) {
-	return database.VerificationRolloutRow{}, errors.New("not used by the handlers")
+	database.AnalysisRunBatchRow,
+	[]analysisrunbatchstore.TargetStatus,
+) (database.AnalysisRunBatchRow, error) {
+	return database.AnalysisRunBatchRow{}, errors.New("not used by the handlers")
 }
 
 func (s *fakeStore) Abort(
@@ -254,17 +254,17 @@ func (s *fakeStore) Abort(
 	project string,
 	name string,
 	requestedBy string,
-) (database.VerificationRolloutRow, error) {
+) (database.AnalysisRunBatchRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.err != nil {
-		return database.VerificationRolloutRow{}, s.err
+		return database.AnalysisRunBatchRow{}, s.err
 	}
 	row, ok := s.project(project)[name]
 	if !ok {
-		return database.VerificationRolloutRow{}, fmt.Errorf(
-			"VerificationRollout %q: %w", name, database.ErrNotFound,
+		return database.AnalysisRunBatchRow{}, fmt.Errorf(
+			"AnalysisRunBatch %q: %w", name, database.ErrNotFound,
 		)
 	}
 	switch kargoapi.VerificationPhase(row.StatusPhase) {
@@ -274,8 +274,8 @@ func (s *fakeStore) Abort(
 		row.StatusFinishedAt = &now
 	case kargoapi.VerificationPhaseRunning:
 	default:
-		return database.VerificationRolloutRow{}, fmt.Errorf(
-			"%w: the VerificationRollout has already finished as %s",
+		return database.AnalysisRunBatchRow{}, fmt.Errorf(
+			"%w: the AnalysisRunBatch has already finished as %s",
 			database.ErrConflict, row.StatusPhase,
 		)
 	}
@@ -345,12 +345,12 @@ type testCase struct {
 	// store is nil for a server without a database. A *fakeStore that is nil
 	// must not be passed; use the field's zero value.
 	store *fakeStore
-	// targets are the Project's Targets, which VerificationRollouts are
+	// targets are the Project's Targets, which AnalysisRunBatches are
 	// created to verify.
 	targets   fakeTargets
 	authorize func(context.Context, can.Access) error
 	// createDisabled mounts the handler on a server that does not create
-	// VerificationRollouts.
+	// AnalysisRunBatches.
 	createDisabled bool
 	// identity, if set, is bound to the request's context, as the API
 	// server's authentication middleware binds the caller's.
@@ -373,7 +373,7 @@ func TestMain(m *testing.M) {
 // /v1beta1/projects/:project, behind the same error handling: an error with
 // an HTTP status is reported with it, anything else is a 500.
 func newRouter(
-	store verificationrolloutstore.Store,
+	store analysisrunbatchstore.Store,
 	targetLister targets.Lister,
 	authorize func(context.Context, can.Access) error,
 	kube client.Client,
@@ -389,11 +389,11 @@ func runTestCases(t *testing.T, cases []testCase) {
 	require.NoError(t, kargoapi.AddToScheme(scheme))
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var store verificationrolloutstore.Store
+			var store analysisrunbatchstore.Store
 			if tc.store != nil {
 				store = tc.store
 			}
-			// A server that does not create VerificationRollouts has nowhere
+			// A server that does not create AnalysisRunBatches has nowhere
 			// to read their Targets from.
 			var targetLister targets.Lister
 			if !tc.createDisabled {
@@ -421,10 +421,10 @@ func runTestCases(t *testing.T, cases []testCase) {
 	}
 }
 
-// collectionURL returns the URL of the test Project's VerificationRollouts,
+// collectionURL returns the URL of the test Project's AnalysisRunBatches,
 // with the given suffix: a query, or a name.
 func collectionURL(suffix string) string {
-	return "/v1beta1/projects/" + testProject + "/verification-rollouts" + suffix
+	return "/v1beta1/projects/" + testProject + "/analysis-run-batches" + suffix
 }
 
 func TestNew(t *testing.T) {
@@ -456,7 +456,7 @@ func TestRequire(t *testing.T) {
 				require.Equal(
 					t,
 					[]can.Access{
-						can.Get().VerificationRollout(testProject, "prod.01A.abc"),
+						can.Get().AnalysisRunBatch(testProject, "prod.01A.abc"),
 						listAnalysisRuns(testProject),
 					},
 					calls,
@@ -474,7 +474,7 @@ func TestRequire(t *testing.T) {
 				require.Equal(
 					t,
 					[]can.Access{
-						can.List().VerificationRollout(testProject, ""),
+						can.List().AnalysisRunBatch(testProject, ""),
 						listAnalysisRuns(testProject),
 					},
 					calls[len(calls)-2:],

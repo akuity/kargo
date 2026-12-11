@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"bytes"
@@ -24,14 +24,14 @@ import (
 func TestCreate(t *testing.T) {
 	t.Parallel()
 
-	body := func(req createVerificationRolloutRequest) *bytes.Buffer {
+	body := func(req createAnalysisRunBatchRequest) *bytes.Buffer {
 		raw, err := json.Marshal(req)
 		require.NoError(t, err)
 		return bytes.NewBuffer(raw)
 	}
 	// request asks to verify the collection the Stage below holds.
 	request := func(stage string) *bytes.Buffer {
-		return body(createVerificationRolloutRequest{
+		return body(createAnalysisRunBatchRequest{
 			Stage:                        stage,
 			FreightCollection:            "abc1234def",
 			Promotion:                    "prod.01A.fff",
@@ -145,7 +145,7 @@ func TestCreate(t *testing.T) {
 			},
 		},
 		{
-			name:           "the server does not create VerificationRollouts",
+			name:           "the server does not create AnalysisRunBatches",
 			store:          refusedStore,
 			targets:        projectTargets,
 			createDisabled: true,
@@ -196,7 +196,7 @@ func TestCreate(t *testing.T) {
 			objects: objects,
 			method:  http.MethodPost,
 			url:     collectionURL(""),
-			body:    body(createVerificationRolloutRequest{}),
+			body:    body(createAnalysisRunBatchRequest{}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusUnprocessableEntity, w.Code)
 				require.Contains(t, w.Body.String(), "stage")
@@ -242,7 +242,7 @@ func TestCreate(t *testing.T) {
 			objects: objects,
 			method:  http.MethodPost,
 			url:     collectionURL(""),
-			body:    body(createVerificationRolloutRequest{Stage: "prod", FreightCollection: "older"}),
+			body:    body(createAnalysisRunBatchRequest{Stage: "prod", FreightCollection: "older"}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusConflict, w.Code)
 				require.Contains(
@@ -265,7 +265,7 @@ func TestCreate(t *testing.T) {
 			},
 		},
 		{
-			name:    "a Target is deleted as the VerificationRollout is created",
+			name:    "a Target is deleted as the AnalysisRunBatch is created",
 			store:   &fakeStore{known: rows[:1]},
 			targets: projectTargets,
 			objects: objects,
@@ -312,7 +312,7 @@ func TestCreate(t *testing.T) {
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				// The mirror catches up on its own, so the caller retries.
 				require.Equal(t, http.StatusServiceUnavailable, w.Code)
-				require.Empty(t, staleStore.rollouts[testProject])
+				require.Empty(t, staleStore.batches[testProject])
 			},
 		},
 		{
@@ -331,10 +331,10 @@ func TestCreate(t *testing.T) {
 				// its name is the server's to choose.
 				require.Equal(
 					t,
-					[]can.Access{can.Create().VerificationRollout(testProject, "")},
+					[]can.Access{can.Create().AnalysisRunBatch(testProject, "")},
 					calls,
 				)
-				row := database.VerificationRolloutRow{}
+				row := database.AnalysisRunBatchRow{}
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &row))
 				require.Equal(t, testProject, row.ProjectName)
 				require.True(t, strings.HasPrefix(row.Name, "prod."))
@@ -352,7 +352,7 @@ func TestCreate(t *testing.T) {
 				require.Equal(t, kargoapi.EventActorAdmin, row.CreatedBy)
 
 				// The Targets recorded are the two the Stage governs.
-				stored := createdStore.rollouts[testProject][row.Name]
+				stored := createdStore.batches[testProject][row.Name]
 				recorded := createdStore.targets[stored.ID]
 				require.Len(t, recorded, 2)
 				require.Equal(t, "us-east", recorded[0].TargetName)
@@ -376,12 +376,12 @@ func TestValidateCreateRequest(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
 		name   string
-		req    createVerificationRolloutRequest
+		req    createAnalysisRunBatchRequest
 		fields []string
 	}{
 		{
 			name: "a Stage and a FreightCollection",
-			req:  createVerificationRolloutRequest{Stage: "prod", FreightCollection: "abc"},
+			req:  createAnalysisRunBatchRequest{Stage: "prod", FreightCollection: "abc"},
 		},
 		{
 			name:   "nothing",
@@ -389,7 +389,7 @@ func TestValidateCreateRequest(t *testing.T) {
 		},
 		{
 			name:   "a Stage name no Stage could have",
-			req:    createVerificationRolloutRequest{Stage: "Prod!", FreightCollection: "abc"},
+			req:    createAnalysisRunBatchRequest{Stage: "Prod!", FreightCollection: "abc"},
 			fields: []string{"stage"},
 		},
 	}

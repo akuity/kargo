@@ -6,7 +6,8 @@
  * OpenAPI spec version: v1alpha1
  */
 
-export interface VerificationRolloutTarget {
+export interface AnalysisRunBatchTarget {
+  analysisRunBatchID?: string;
   analysisRunName?: string;
   finishedAt?: string;
   message?: string;
@@ -14,5 +15,4 @@ export interface VerificationRolloutTarget {
   startedAt?: string;
   targetID?: string;
   targetName?: string;
-  verificationRolloutID?: string;
 }

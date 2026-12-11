@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"errors"
@@ -9,11 +9,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/akuity/kargo/pkg/database"
-	"github.com/akuity/kargo/pkg/database/verificationrolloutstore"
+	"github.com/akuity/kargo/pkg/database/analysisrunbatchstore"
 	libhttp "github.com/akuity/kargo/pkg/http"
 )
 
-// maxPageSize is the most VerificationRollouts one list returns, whatever
+// maxPageSize is the most AnalysisRunBatches one list returns, whatever
 // limit is asked for.
 const maxPageSize = 500
 
@@ -25,26 +25,26 @@ const (
 	queryLimit             = "limit"
 )
 
-// @id ListVerificationRollouts
-// @Summary List VerificationRollouts
-// @Description List a project's VerificationRollouts, one page at a time,
+// @id ListAnalysisRunBatches
+// @Summary List AnalysisRunBatches
+// @Description List a project's AnalysisRunBatches, one page at a time,
 // @Description each as it is stored. A Project or a Stage may have had any
 // @Description number of them, so a list is never more than one page, newest
 // @Description first: the Project's, or a Stage's, or a Stage's
 // @Description verifications of one FreightCollection, the first of which
 // @Description is the latest. A page as long as the limit may have another
-// @Description after it; pass the name of its last VerificationRollout as
+// @Description after it; pass the name of its last AnalysisRunBatch as
 // @Description continue to read on.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Param project path string true "Project name"
-// @Param stage query string false "Only VerificationRollouts of this Stage"
+// @Param stage query string false "Only AnalysisRunBatches of this Stage"
 // @Param freightCollection query string false "Only those of the FreightCollection with this ID; requires stage"
-// @Param continue query string false "Name of the last VerificationRollout of the previous page"
+// @Param continue query string false "Name of the last AnalysisRunBatch of the previous page"
 // @Param limit query int false "The page size, at most 500; 50 if omitted"
 // @Produce json
-// @Success 200 {array} database.VerificationRolloutRow "A page of VerificationRollouts"
-// @Router /v1beta1/projects/{project}/verification-rollouts [get]
+// @Success 200 {array} database.AnalysisRunBatchRow "A page of AnalysisRunBatches"
+// @Router /v1beta1/projects/{project}/analysis-run-batches [get]
 func (h *Handler) list(c *gin.Context) {
 	ctx := c.Request.Context()
 	project := c.Param(paramProject)
@@ -60,22 +60,22 @@ func (h *Handler) list(c *gin.Context) {
 	}
 	if rows == nil {
 		// Served as [], not null.
-		rows = []database.VerificationRolloutRow{}
+		rows = []database.AnalysisRunBatchRow{}
 	}
 	c.JSON(http.StatusOK, rows)
 }
 
 // listOptions reads a page's options from the request: which
-// VerificationRollouts, and from where. A continue token is the name of the
+// AnalysisRunBatches, and from where. A continue token is the name of the
 // one the previous page ended at, which is read back to find where this one
 // starts;
 // the parameters are checked first, so that a request that is refused never
 // reads it.
-func (h *Handler) listOptions(c *gin.Context) (verificationrolloutstore.ListOptions, error) {
-	opts := verificationrolloutstore.ListOptions{
+func (h *Handler) listOptions(c *gin.Context) (analysisrunbatchstore.ListOptions, error) {
+	opts := analysisrunbatchstore.ListOptions{
 		Stage:             c.Query(queryStage),
 		FreightCollection: c.Query(queryFreightCollection),
-		Limit:             verificationrolloutstore.DefaultPageSize,
+		Limit:             analysisrunbatchstore.DefaultPageSize,
 	}
 	if opts.FreightCollection != "" && opts.Stage == "" {
 		return opts, libhttp.ErrorStr("freightCollection requires stage", http.StatusBadRequest)
@@ -99,7 +99,7 @@ func (h *Handler) listOptions(c *gin.Context) (verificationrolloutstore.ListOpti
 		if err != nil {
 			return opts, err
 		}
-		at := verificationrolloutstore.CursorOf(row)
+		at := analysisrunbatchstore.CursorOf(row)
 		opts.Before = &at
 	}
 	return opts, nil

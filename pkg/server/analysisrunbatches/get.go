@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"net/http"
@@ -8,9 +8,9 @@ import (
 	"github.com/akuity/kargo/pkg/database"
 )
 
-// @id GetVerificationRollout
-// @Summary Retrieve a VerificationRollout
-// @Description Retrieve a VerificationRollout by name: the verification of
+// @id GetAnalysisRunBatch
+// @Summary Retrieve an AnalysisRunBatch
+// @Description Retrieve an AnalysisRunBatch by name: the verification of
 // @Description the Freight a Stage holds, rolled out across the Stage's
 // @Description Targets as one AnalysisRun for each. It is served as it is
 // @Description stored. Its status summarizes those AnalysisRuns; where each
@@ -18,10 +18,10 @@ import (
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Param project path string true "Project name"
-// @Param verification-rollout path string true "VerificationRollout name"
+// @Param analysis-run-batch path string true "AnalysisRunBatch name"
 // @Produce json
-// @Success 200 {object} database.VerificationRolloutRow "VerificationRollout"
-// @Router /v1beta1/projects/{project}/verification-rollouts/{verification-rollout} [get]
+// @Success 200 {object} database.AnalysisRunBatchRow "AnalysisRunBatch"
+// @Router /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch} [get]
 func (h *Handler) get(c *gin.Context) {
 	name := c.Param(paramName)
 	row, err := h.store.Get(c.Request.Context(), c.Param(paramProject), name)
@@ -32,20 +32,20 @@ func (h *Handler) get(c *gin.Context) {
 	c.JSON(http.StatusOK, row)
 }
 
-// @id ListVerificationRolloutTargets
-// @Summary List a VerificationRollout's Targets
-// @Description List the Targets a VerificationRollout verifies, by name:
+// @id ListAnalysisRunBatchTargets
+// @Summary List an AnalysisRunBatch's Targets
+// @Description List the Targets an AnalysisRunBatch verifies, by name:
 // @Description each with the AnalysisRun verifying it, if one has been
 // @Description created, and that run's phase. The Targets are the ones the
-// @Description Stage governed when the VerificationRollout was created, and
+// @Description Stage governed when the AnalysisRunBatch was created, and
 // @Description one that has since been deleted is still listed.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Param project path string true "Project name"
-// @Param verification-rollout path string true "VerificationRollout name"
+// @Param analysis-run-batch path string true "AnalysisRunBatch name"
 // @Produce json
-// @Success 200 {array} database.VerificationRolloutTargetRow "The VerificationRollout's Targets"
-// @Router /v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets [get]
+// @Success 200 {array} database.AnalysisRunBatchTargetRow "The AnalysisRunBatch's Targets"
+// @Router /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets [get]
 func (h *Handler) listTargets(c *gin.Context) {
 	ctx := c.Request.Context()
 	project, name := c.Param(paramProject), c.Param(paramName)
@@ -62,7 +62,7 @@ func (h *Handler) listTargets(c *gin.Context) {
 	}
 	if rows == nil {
 		// Served as [], not null.
-		rows = []database.VerificationRolloutTargetRow{}
+		rows = []database.AnalysisRunBatchTargetRow{}
 	}
 	c.JSON(http.StatusOK, rows)
 }

@@ -2728,10 +2728,10 @@ func TestReconciler_ensureDefaultUserRoles_TargetAndRolloutPermissions(t *testin
 		})
 	}
 	// PromotionRollouts are readable but never writable by a user: only the
-	// API server creates them. Nor are VerificationRollouts, which the
+	// API server creates them. Nor are AnalysisRunBatches, which the
 	// controller of the Stage they verify creates.
 	for _, roleName := range []string{"kargo-admin", "kargo-promoter", "kargo-viewer"} {
-		for _, resource := range []string{"promotionrollouts", "verificationrollouts"} {
+		for _, resource := range []string{"promotionrollouts", "analysisrunbatches"} {
 			t.Run(roleName+"/"+resource+" read-only", func(t *testing.T) {
 				role := createdRoles[roleName]
 				require.NotNil(t, role)

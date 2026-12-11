@@ -49,15 +49,15 @@ type ServerConfig struct {
 	// whichever endpoint the request came through, and is not read from the
 	// environment.
 	PromotionRolloutCheck func(context.Context, *kargoapi.Stage) error
-	// VerificationRolloutsEnabled indicates whether the server creates
-	// VerificationRollouts when asked to. A VerificationRollout only does
+	// AnalysisRunBatchesEnabled indicates whether the server creates
+	// AnalysisRunBatches when asked to. An AnalysisRunBatch only does
 	// anything where something goes on to create its AnalysisRuns, so the
 	// server refuses to create one unless told that something does: a
 	// consumer that runs such a thing sets this. Reading them needs no
 	// permission of this kind. It is not read from the environment.
-	VerificationRolloutsEnabled bool
-	AnalysisRunLogURLTemplate   string
-	AnalysisRunLogToken         string
+	AnalysisRunBatchesEnabled bool
+	AnalysisRunLogURLTemplate string
+	AnalysisRunLogToken       string
 	// AnalysisRunLogForwardUserToken indicates whether a user's own bearer token
 	// should be available as a value in an authentication header for requests to
 	// the AnalysisRun log service in cases where AnalysisRunLogToken is not set.

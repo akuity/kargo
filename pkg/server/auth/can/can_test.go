@@ -100,11 +100,11 @@ func TestAccess(t *testing.T) {
 			},
 		},
 		{
-			name:   "VerificationRollout",
-			access: Get().VerificationRollout("kargo-demo", "uat.01A.abc1234"),
+			name:   "AnalysisRunBatch",
+			access: Get().AnalysisRunBatch("kargo-demo", "uat.01A.abc1234"),
 			expected: Access{
 				Verb:     "get",
-				Resource: kargoResource("verificationrollouts"),
+				Resource: kargoResource("analysisrunbatches"),
 				Key:      types.NamespacedName{Namespace: "kargo-demo", Name: "uat.01A.abc1234"},
 			},
 		},
