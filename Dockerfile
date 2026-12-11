@@ -71,62 +71,19 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 WORKDIR /kargo/bin
 
 ####################################################################################################
-# helm-builder
-####################################################################################################
-# Helm is required by the kustomize-build promotion step's Helm plugin. We build
-# it ourselves rather than shipping Helm's prebuilt release, because that release
-# is compiled with whatever Go version upstream happened to use, and we inherit
-# its stdlib CVEs. Building here means Helm always carries a current, patched Go
-# stdlib.
-#
-# Building rather than downloading does not hide Helm from vulnerability
-# scanners. Go embeds build metadata in the binary, and the module it records is
-# the one containing the main package -- not the throwaway module used to drive
-# the build. This binary therefore reports `helm.sh/helm/v4` at HELM_VERSION --
-# the same module path and version that Helm's own release build reports.
-# Scanners key on exactly that, so an advisory filed against Helm itself is
-# matched here just as it would be against an upstream binary.
-#
-# Source comes from the Go module proxy, so it is checksum-verified against
-# sum.golang.org rather than trusted from a tarball download.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS helm-builder
-
-ARG TARGETOS
-ARG TARGETARCH
-
-ARG HELM_VERSION=v4.3.3
-
-WORKDIR /helm-build
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go mod init helm-build && \
-    go get helm.sh/helm/v4/cmd/helm@${HELM_VERSION}
-
-# Helm 4 derives the Kubernetes version it reports to charts from the
-# k8s.io/client-go version in its own build info, so unlike Helm 3 it needs no
-# ldflags for that. Only the Helm version is injected, as Helm's Makefile does.
-# -w drops DWARF. Keep the Go symbol table (no -s): without it govulncheck can't
-# tell which functions are linked and reports every vulnerable symbol as called.
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
-      -trimpath \
-      -ldflags "-w -X helm.sh/helm/v4/internal/version.version=${HELM_VERSION}" \
-      -o /helm-build/helm \
-      helm.sh/helm/v4/cmd/helm
-
-####################################################################################################
 # back-end-dev
 # - no UI
 # - relies on go build that runs on host
 # - supports development
 # - not used for official image builds
 ####################################################################################################
-FROM alpine:latest AS back-end-dev
+# Wolfi, like the published image's base (kargo-base.apko.yaml), so the dev
+# image gets the same helm-4 package, which the kustomize-build step's Helm
+# plugin runs. Alpine only packages Helm 3.
+FROM cgr.dev/chainguard/wolfi-base:latest AS back-end-dev
 
-RUN apk update && apk add ca-certificates git gpg gpg-agent tini
+RUN apk add --no-cache ca-certificates git gpg gpg-agent tini helm-4
 
-# Match the published image: use the Helm binary we build ourselves (needed
-# by the kustomize-build step's Helm plugin) rather than a distro package.
-COPY --from=helm-builder /helm-build/helm /usr/local/bin/helm
 COPY bin/credential-helper /usr/local/bin/credential-helper
 COPY bin/helm-wrapper /usr/local/bin/helm-wrapper
 COPY bin/controlplane/kargo /usr/local/bin/kargo
@@ -165,7 +122,6 @@ CMD ["pnpm", "dev"]
 FROM ${BASE_IMAGE}:latest-${TARGETARCH} AS final
 
 COPY --from=back-end-builder /kargo/bin/ /usr/local/bin/
-COPY --from=helm-builder /helm-build/helm /usr/local/bin/helm
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["/usr/local/bin/kargo"]

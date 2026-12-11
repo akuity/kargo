@@ -10,11 +10,11 @@ import (
 )
 
 // helmPath is the absolute path of the real helm binary. The default is where
-// the Kargo image installs helm, so the Dockerfile builds the wrapper without
+// the Kargo image's Wolfi helm-4 package installs helm, so the Dockerfile builds the wrapper without
 // overriding it. Tests override it with -ldflags "-X main.helmPath=..." so it
 // points at the test runner's helm, wherever that is. It is never looked up on
 // PATH, which also keeps the wrapper from recursively running itself.
-var helmPath = "/usr/local/bin/helm"
+var helmPath = "/usr/bin/helm"
 
 // pinnedEnvKeys are the variables rewritten to point at a fresh directory.
 var pinnedEnvKeys = []string{
