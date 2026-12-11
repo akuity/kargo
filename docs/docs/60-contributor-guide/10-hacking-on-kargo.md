@@ -621,15 +621,14 @@ the rows as they are, with their columns named in camel case
 (`stageName`, `statusPhase`). It serves them under
 `/v1beta1/projects/{project}/analysis-run-batches`:
 
-- `GET` lists them newest first, a page at a time, optionally narrowed by
-  `stage`, and by `freightCollection` within a Stage. `continue` takes the
-  name of the last one of the previous page.
+- `GET` lists a Stage's (`stage`, required) newest first, a page at a time,
+  optionally narrowed by `freightCollection`. `continue` takes the name of
+  the last one of the previous page.
 - `GET .../{name}` serves one, and `GET .../{name}/targets` its Targets.
 - `POST` creates one for a Stage that verifies per Target
   (`spec.targets.verification.runMode: PerTarget`) and the FreightCollection
   it holds. The Targets are the ones the Stage governs at that moment and the
-  limits are the Stage's `spec.targets.updateStrategy`. Creating one marks
-  the Stage's older unfinished ones as abort-requested.
+  limits are the Stage's `spec.targets.updateStrategy`.
 
 Nothing in this repository carries an AnalysisRunBatch out, so `POST`
 answers `501 Not Implemented` unless the server is built with

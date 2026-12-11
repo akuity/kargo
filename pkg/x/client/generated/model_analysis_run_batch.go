@@ -19,8 +19,6 @@ var _ MappedNullable = &AnalysisRunBatch{}
 
 // AnalysisRunBatch struct for AnalysisRunBatch
 type AnalysisRunBatch struct {
-	AbortRequestedAt *string `json:"abortRequestedAt,omitempty"`
-	AbortRequestedBy *string `json:"abortRequestedBy,omitempty"`
 	CreatedAt *string `json:"createdAt,omitempty"`
 	CreatedBy *string `json:"createdBy,omitempty"`
 	FreightCollectionID *string `json:"freightCollectionID,omitempty"`
@@ -55,70 +53,6 @@ func NewAnalysisRunBatch() *AnalysisRunBatch {
 func NewAnalysisRunBatchWithDefaults() *AnalysisRunBatch {
 	this := AnalysisRunBatch{}
 	return &this
-}
-
-// GetAbortRequestedAt returns the AbortRequestedAt field value if set, zero value otherwise.
-func (o *AnalysisRunBatch) GetAbortRequestedAt() string {
-	if o == nil || IsNil(o.AbortRequestedAt) {
-		var ret string
-		return ret
-	}
-	return *o.AbortRequestedAt
-}
-
-// GetAbortRequestedAtOk returns a tuple with the AbortRequestedAt field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *AnalysisRunBatch) GetAbortRequestedAtOk() (*string, bool) {
-	if o == nil || IsNil(o.AbortRequestedAt) {
-		return nil, false
-	}
-	return o.AbortRequestedAt, true
-}
-
-// HasAbortRequestedAt returns a boolean if a field has been set.
-func (o *AnalysisRunBatch) HasAbortRequestedAt() bool {
-	if o != nil && !IsNil(o.AbortRequestedAt) {
-		return true
-	}
-
-	return false
-}
-
-// SetAbortRequestedAt gets a reference to the given string and assigns it to the AbortRequestedAt field.
-func (o *AnalysisRunBatch) SetAbortRequestedAt(v string) {
-	o.AbortRequestedAt = &v
-}
-
-// GetAbortRequestedBy returns the AbortRequestedBy field value if set, zero value otherwise.
-func (o *AnalysisRunBatch) GetAbortRequestedBy() string {
-	if o == nil || IsNil(o.AbortRequestedBy) {
-		var ret string
-		return ret
-	}
-	return *o.AbortRequestedBy
-}
-
-// GetAbortRequestedByOk returns a tuple with the AbortRequestedBy field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *AnalysisRunBatch) GetAbortRequestedByOk() (*string, bool) {
-	if o == nil || IsNil(o.AbortRequestedBy) {
-		return nil, false
-	}
-	return o.AbortRequestedBy, true
-}
-
-// HasAbortRequestedBy returns a boolean if a field has been set.
-func (o *AnalysisRunBatch) HasAbortRequestedBy() bool {
-	if o != nil && !IsNil(o.AbortRequestedBy) {
-		return true
-	}
-
-	return false
-}
-
-// SetAbortRequestedBy gets a reference to the given string and assigns it to the AbortRequestedBy field.
-func (o *AnalysisRunBatch) SetAbortRequestedBy(v string) {
-	o.AbortRequestedBy = &v
 }
 
 // GetCreatedAt returns the CreatedAt field value if set, zero value otherwise.
@@ -675,12 +609,6 @@ func (o AnalysisRunBatch) MarshalJSON() ([]byte, error) {
 
 func (o AnalysisRunBatch) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.AbortRequestedAt) {
-		toSerialize["abortRequestedAt"] = o.AbortRequestedAt
-	}
-	if !IsNil(o.AbortRequestedBy) {
-		toSerialize["abortRequestedBy"] = o.AbortRequestedBy
-	}
 	if !IsNil(o.CreatedAt) {
 		toSerialize["createdAt"] = o.CreatedAt
 	}

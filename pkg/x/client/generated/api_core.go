@@ -409,10 +409,8 @@ Stage holds. The Stage's selectors are resolved against the
 project's Targets as the AnalysisRunBatch is created, and
 its update strategy against how many that is; both are
 recorded for good. While the Stage governs no Targets the
-response is a 409. Creating one asks the Stage's older
-AnalysisRunBatches that have not finished to abort. A
-server that runs nothing to carry AnalysisRunBatches out
-responds 501.
+response is a 409. A server that runs nothing to carry
+AnalysisRunBatches out responds 501.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
@@ -4488,13 +4486,13 @@ type ApiListAnalysisRunBatchesRequest struct {
 	limit *int32
 }
 
-// Only AnalysisRunBatches of this Stage
+// The Stage whose AnalysisRunBatches to list
 func (r ApiListAnalysisRunBatchesRequest) Stage(stage string) ApiListAnalysisRunBatchesRequest {
 	r.stage = &stage
 	return r
 }
 
-// Only those of the FreightCollection with this ID; requires stage
+// Only those of the FreightCollection with this ID
 func (r ApiListAnalysisRunBatchesRequest) FreightCollection(freightCollection string) ApiListAnalysisRunBatchesRequest {
 	r.freightCollection = &freightCollection
 	return r
@@ -4519,12 +4517,8 @@ func (r ApiListAnalysisRunBatchesRequest) Execute() ([]AnalysisRunBatch, *http.R
 /*
 ListAnalysisRunBatches List AnalysisRunBatches
 
-List a project's AnalysisRunBatches, one page at a time,
-each as it is stored. A Project or a Stage may have had any
-number of them, so a list is never more than one page, newest
-first: the Project's, or a Stage's, or a Stage's
-verifications of one FreightCollection, the first of which
-is the latest. A page as long as the limit may have another
+List a Stage's AnalysisRunBatches, newest first, one page
+at a time. A page as long as the limit may have another
 after it; pass the name of its last AnalysisRunBatch as
 continue to read on.
 
@@ -4561,10 +4555,11 @@ func (a *CoreAPIService) ListAnalysisRunBatchesExecute(r ApiListAnalysisRunBatch
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-
-	if r.stage != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "stage", r.stage, "", "")
+	if r.stage == nil {
+		return localVarReturnValue, nil, reportError("stage is required and must be specified")
 	}
+
+	parameterAddToHeaderOrQuery(localVarQueryParams, "stage", r.stage, "", "")
 	if r.freightCollection != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "freightCollection", r.freightCollection, "", "")
 	}

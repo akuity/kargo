@@ -8,11 +8,11 @@
 
 export type ListAnalysisRunBatchesParams = {
   /**
-   * Only AnalysisRunBatches of this Stage
+   * The Stage whose AnalysisRunBatches to list
    */
-  stage?: string;
+  stage: string;
   /**
-   * Only those of the FreightCollection with this ID; requires stage
+   * Only those of the FreightCollection with this ID
    */
   freightCollection?: string;
   /**

@@ -1122,13 +1122,15 @@ func TestClientAnalysisRunBatches(t *testing.T) {
 
 	// The subtests share the record of the last request, so they run one
 	// after another.
-	t.Run("lists every AnalysisRunBatch in a Project", func(t *testing.T) {
-		rows, err := c.ListAnalysisRunBatches(t.Context(), "demo", AnalysisRunBatchListOptions{})
+	t.Run("lists a Stage's AnalysisRunBatches", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatches(
+			t.Context(), "demo", AnalysisRunBatchListOptions{Stage: "prod"},
+		)
 		require.NoError(t, err)
 		// Every column survives the trip through the generated client.
-		require.Equal(t, []database.AnalysisRunBatchRow{prod, staging}, rows)
-		// No options were given, so none were sent.
-		require.Empty(t, last.query)
+		require.Equal(t, []database.AnalysisRunBatchRow{prod}, rows)
+		// Only the options given are sent.
+		require.Equal(t, "stage=prod", last.query)
 	})
 
 	t.Run("passes the options on", func(t *testing.T) {
@@ -1148,7 +1150,9 @@ func TestClientAnalysisRunBatches(t *testing.T) {
 	})
 
 	t.Run("list error carries the server's explanation", func(t *testing.T) {
-		_, err := c.ListAnalysisRunBatches(t.Context(), "missing", AnalysisRunBatchListOptions{})
+		_, err := c.ListAnalysisRunBatches(
+			t.Context(), "missing", AnalysisRunBatchListOptions{Stage: "prod"},
+		)
 		require.ErrorContains(t, err, `error listing AnalysisRunBatches in Project "missing"`)
 		var apiErr *APIError
 		require.ErrorAs(t, err, &apiErr)

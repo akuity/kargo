@@ -532,12 +532,10 @@ func (c *Client) CreatePromotionRollout(
 	return rollout, nil
 }
 
-// AnalysisRunBatchListOptions narrows and bounds a list of
-// AnalysisRunBatches, as the API's query parameters do. A list is one
-// page, newest first. A page as long as Limit may have another after it,
-// read by passing the name of its last AnalysisRunBatch as Continue.
-// FreightCollection narrows a Stage's list to the verifications of one
-// FreightCollection, and needs Stage.
+// AnalysisRunBatchListOptions selects one page of a Stage's
+// AnalysisRunBatches, newest first, as the API's query parameters do. Stage
+// is required. A page as long as Limit may have another after it, read by
+// passing the name of its last AnalysisRunBatch as Continue.
 type AnalysisRunBatchListOptions struct {
 	Stage             string
 	FreightCollection string
@@ -556,18 +554,14 @@ type AnalysisRunBatchCreateOptions struct {
 	RolloutsControllerInstanceID string
 }
 
-// ListAnalysisRunBatches returns one page of the Project's
-// AnalysisRunBatches, as the options narrow and bound it. They are the
-// rows the database holds: the API server serves them as they are.
+// ListAnalysisRunBatches returns one page of a Stage's AnalysisRunBatches,
+// as the API server serves them: the rows the database holds.
 func (c *Client) ListAnalysisRunBatches(
 	ctx context.Context,
 	project string,
 	opts AnalysisRunBatchListOptions,
 ) ([]database.AnalysisRunBatchRow, error) {
-	req := c.api.CoreAPI.ListAnalysisRunBatches(ctx, project)
-	if opts.Stage != "" {
-		req = req.Stage(opts.Stage)
-	}
+	req := c.api.CoreAPI.ListAnalysisRunBatches(ctx, project).Stage(opts.Stage)
 	if opts.FreightCollection != "" {
 		req = req.FreightCollection(opts.FreightCollection)
 	}

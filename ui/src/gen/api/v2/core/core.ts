@@ -473,7 +473,7 @@ export type listAnalysisRunBatchesResponse = listAnalysisRunBatchesResponseSucce
 
 export const getListAnalysisRunBatchesUrl = (
   project: string,
-  params?: ListAnalysisRunBatchesParams
+  params: ListAnalysisRunBatchesParams
 ) => {
   const stringifiedParams = serializeParams(params);
 
@@ -483,19 +483,15 @@ export const getListAnalysisRunBatchesUrl = (
 };
 
 /**
- * List a project's AnalysisRunBatches, one page at a time,
- * each as it is stored. A Project or a Stage may have had any
- * number of them, so a list is never more than one page, newest
- * first: the Project's, or a Stage's, or a Stage's
- * verifications of one FreightCollection, the first of which
- * is the latest. A page as long as the limit may have another
+ * List a Stage's AnalysisRunBatches, newest first, one page
+ * at a time. A page as long as the limit may have another
  * after it; pass the name of its last AnalysisRunBatch as
  * continue to read on.
  * @summary List AnalysisRunBatches
  */
 export const listAnalysisRunBatches = async (
   project: string,
-  params?: ListAnalysisRunBatchesParams,
+  params: ListAnalysisRunBatchesParams,
   options?: Parameters<typeof customFetch>[1]
 ): Promise<listAnalysisRunBatchesResponse> => {
   return customFetch<listAnalysisRunBatchesResponse>(
@@ -522,7 +518,7 @@ export const getListAnalysisRunBatchesQueryOptions = <
   TError = ErrorType<unknown>
 >(
   project: string,
-  params?: ListAnalysisRunBatchesParams,
+  params: ListAnalysisRunBatchesParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
@@ -557,7 +553,7 @@ export function useListAnalysisRunBatches<
   TError = ErrorType<unknown>
 >(
   project: string,
-  params: undefined | ListAnalysisRunBatchesParams,
+  params: ListAnalysisRunBatchesParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
@@ -579,7 +575,7 @@ export function useListAnalysisRunBatches<
   TError = ErrorType<unknown>
 >(
   project: string,
-  params?: ListAnalysisRunBatchesParams,
+  params: ListAnalysisRunBatchesParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
@@ -601,7 +597,7 @@ export function useListAnalysisRunBatches<
   TError = ErrorType<unknown>
 >(
   project: string,
-  params?: ListAnalysisRunBatchesParams,
+  params: ListAnalysisRunBatchesParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
@@ -619,7 +615,7 @@ export function useListAnalysisRunBatches<
   TError = ErrorType<unknown>
 >(
   project: string,
-  params?: ListAnalysisRunBatchesParams,
+  params: ListAnalysisRunBatchesParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
@@ -663,10 +659,8 @@ export const getCreateAnalysisRunBatchUrl = (project: string) => {
  * project's Targets as the AnalysisRunBatch is created, and
  * its update strategy against how many that is; both are
  * recorded for good. While the Stage governs no Targets the
- * response is a 409. Creating one asks the Stage's older
- * AnalysisRunBatches that have not finished to abort. A
- * server that runs nothing to carry AnalysisRunBatches out
- * responds 501.
+ * response is a 409. A server that runs nothing to carry
+ * AnalysisRunBatches out responds 501.
  * @summary Create an AnalysisRunBatch
  */
 export const createAnalysisRunBatch = async (

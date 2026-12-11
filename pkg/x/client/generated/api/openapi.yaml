@@ -187,12 +187,8 @@ paths:
   /v1beta1/projects/{project}/analysis-run-batches:
     get:
       description: |-
-        List a project's AnalysisRunBatches, one page at a time,
-        each as it is stored. A Project or a Stage may have had any
-        number of them, so a list is never more than one page, newest
-        first: the Project's, or a Stage's, or a Stage's
-        verifications of one FreightCollection, the first of which
-        is the latest. A page as long as the limit may have another
+        List a Stage's AnalysisRunBatches, newest first, one page
+        at a time. A page as long as the limit may have another
         after it; pass the name of its last AnalysisRunBatch as
         continue to read on.
       operationId: ListAnalysisRunBatches
@@ -203,12 +199,13 @@ paths:
         required: true
         schema:
           type: string
-      - description: Only AnalysisRunBatches of this Stage
+      - description: The Stage whose AnalysisRunBatches to list
         in: query
         name: stage
+        required: true
         schema:
           type: string
-      - description: Only those of the FreightCollection with this ID; requires stage
+      - description: Only those of the FreightCollection with this ID
         in: query
         name: freightCollection
         schema:
@@ -250,10 +247,8 @@ paths:
         project's Targets as the AnalysisRunBatch is created, and
         its update strategy against how many that is; both are
         recorded for good. While the Stage governs no Targets the
-        response is a 409. Creating one asks the Stage's older
-        AnalysisRunBatches that have not finished to abort. A
-        server that runs nothing to carry AnalysisRunBatches out
-        responds 501.
+        response is a 409. A server that runs nothing to carry
+        AnalysisRunBatches out responds 501.
       operationId: CreateAnalysisRunBatch
       parameters:
       - description: Project name
@@ -16943,8 +16938,6 @@ components:
       type: object
     AnalysisRunBatch:
       example:
-        abortRequestedAt: abortRequestedAt
-        abortRequestedBy: abortRequestedBy
         createdAt: createdAt
         createdBy: createdBy
         freightCollectionID: freightCollectionID
@@ -16963,10 +16956,6 @@ components:
         statusStartedAt: statusStartedAt
         updatedAt: updatedAt
       properties:
-        abortRequestedAt:
-          type: string
-        abortRequestedBy:
-          type: string
         createdAt:
           type: string
         createdBy:

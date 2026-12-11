@@ -428,7 +428,7 @@ func TestRequire(t *testing.T) {
 			store:     &fakeStore{},
 			authorize: recordAuthorizations(&calls),
 			method:    http.MethodGet,
-			url:       collectionURL(""),
+			url:       collectionURL("?stage=prod"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusOK, w.Code)
 				require.Equal(

@@ -52,10 +52,8 @@ type createAnalysisRunBatchRequest struct {
 // @Description project's Targets as the AnalysisRunBatch is created, and
 // @Description its update strategy against how many that is; both are
 // @Description recorded for good. While the Stage governs no Targets the
-// @Description response is a 409. Creating one asks the Stage's older
-// @Description AnalysisRunBatches that have not finished to abort. A
-// @Description server that runs nothing to carry AnalysisRunBatches out
-// @Description responds 501.
+// @Description response is a 409. A server that runs nothing to carry
+// @Description AnalysisRunBatches out responds 501.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json

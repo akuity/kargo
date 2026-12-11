@@ -7,8 +7,6 @@
  */
 
 export interface AnalysisRunBatch {
-  abortRequestedAt?: string;
-  abortRequestedBy?: string;
   createdAt?: string;
   createdBy?: string;
   freightCollectionID?: string;

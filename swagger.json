@@ -163,7 +163,7 @@
     },
     "/v1beta1/projects/{project}/analysis-run-batches": {
       "get": {
-        "description": "List a project's AnalysisRunBatches, one page at a time,\neach as it is stored. A Project or a Stage may have had any\nnumber of them, so a list is never more than one page, newest\nfirst: the Project's, or a Stage's, or a Stage's\nverifications of one FreightCollection, the first of which\nis the latest. A page as long as the limit may have another\nafter it; pass the name of its last AnalysisRunBatch as\ncontinue to read on.",
+        "description": "List a Stage's AnalysisRunBatches, newest first, one page\nat a time. A page as long as the limit may have another\nafter it; pass the name of its last AnalysisRunBatch as\ncontinue to read on.",
         "produces": [
           "application/json"
         ],
@@ -183,13 +183,14 @@
           },
           {
             "type": "string",
-            "description": "Only AnalysisRunBatches of this Stage",
+            "description": "The Stage whose AnalysisRunBatches to list",
             "name": "stage",
-            "in": "query"
+            "in": "query",
+            "required": true
           },
           {
             "type": "string",
-            "description": "Only those of the FreightCollection with this ID; requires stage",
+            "description": "Only those of the FreightCollection with this ID",
             "name": "freightCollection",
             "in": "query"
           },
@@ -224,7 +225,7 @@
         ]
       },
       "post": {
-        "description": "Create an AnalysisRunBatch, which verifies the Freight a\nStage holds on each of the Targets the Stage governs, with\none AnalysisRun for each. AnalysisRunBatches are managed\nthrough this API rather than as Kubernetes resources, and\nare created by the controller of the Stage they verify.\nThe Stage must select Targets, define a verification, and\nverify per Target; the FreightCollection must be the one the\nStage holds. The Stage's selectors are resolved against the\nproject's Targets as the AnalysisRunBatch is created, and\nits update strategy against how many that is; both are\nrecorded for good. While the Stage governs no Targets the\nresponse is a 409. Creating one asks the Stage's older\nAnalysisRunBatches that have not finished to abort. A\nserver that runs nothing to carry AnalysisRunBatches out\nresponds 501.",
+        "description": "Create an AnalysisRunBatch, which verifies the Freight a\nStage holds on each of the Targets the Stage governs, with\none AnalysisRun for each. AnalysisRunBatches are managed\nthrough this API rather than as Kubernetes resources, and\nare created by the controller of the Stage they verify.\nThe Stage must select Targets, define a verification, and\nverify per Target; the FreightCollection must be the one the\nStage holds. The Stage's selectors are resolved against the\nproject's Targets as the AnalysisRunBatch is created, and\nits update strategy against how many that is; both are\nrecorded for good. While the Stage governs no Targets the\nresponse is a 409. A server that runs nothing to carry\nAnalysisRunBatches out responds 501.",
         "consumes": [
           "application/json"
         ],
@@ -10356,12 +10357,6 @@
     "AnalysisRunBatch": {
       "type": "object",
       "properties": {
-        "abortRequestedAt": {
-          "type": "string"
-        },
-        "abortRequestedBy": {
-          "type": "string"
-        },
         "createdAt": {
           "type": "string"
         },
