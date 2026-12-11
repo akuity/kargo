@@ -62,7 +62,7 @@ export const PromotionProgress = ({
         </Flex>
 
         <Progress
-          percent={stepCount ? Math.round((doneStepCount / stepCount) * 100) : 0}
+          percent={currentStep ? Math.round(((currentStepIndex + 1) / stepCount) * 100) : 0}
           status={stoppedShort ? 'exception' : undefined}
           showInfo={false}
         />
