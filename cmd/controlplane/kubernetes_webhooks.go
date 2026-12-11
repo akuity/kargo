@@ -11,6 +11,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -153,6 +154,10 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 				BindAddress: o.MetricsBindAddress,
 			},
 			PprofBindAddress: o.PprofBindAddress,
+			Cache: cache.Options{
+				// Kargo never reads managedFields, so drop them from cached objects.
+				DefaultTransform: cache.TransformStripManagedFields(),
+			},
 		},
 	)
 	if err != nil {

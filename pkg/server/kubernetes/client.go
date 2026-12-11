@@ -268,6 +268,8 @@ func newDefaultCluster(
 			// the Kargo namespace, where the API server's RBAC actually
 			// permits list/watch.
 			clusterOptions.Cache = cache.Options{
+				// Kargo never reads managedFields, so drop them from cached objects.
+				DefaultTransform: cache.TransformStripManagedFields(),
 				ByObject: map[libClient.Object]cache.ByObject{
 					&coordinationv1.Lease{}: {
 						Namespaces: map[string]cache.Config{
