@@ -2,15 +2,12 @@ package authn
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 
@@ -310,25 +307,6 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 				err,
 			)
 		}
-		if cfg.DexProxyConfig.CACertPath != "" {
-			var caCertBytes []byte
-			// #nosec G703 -- Contextually, this was an operator-specified path;
-			// typically having been specified by the chart, and without even a
-			// an option for specifying an alternate path.
-			if caCertBytes, err = os.ReadFile(cfg.DexProxyConfig.CACertPath); err != nil {
-				return nil, fmt.Errorf("error reading CA cert file %q: %w", cfg.DexProxyConfig.CACertPath, err)
-			}
-			caCertPool := x509.NewCertPool()
-			if ok := caCertPool.AppendCertsFromPEM(caCertBytes); !ok {
-				return nil, errors.New("invalid CA cert data")
-			}
-			transport := cleanhttp.DefaultTransport()
-			transport.TLSClientConfig = &tls.Config{
-				MinVersion: tls.VersionTLS12,
-				RootCAs:    caCertPool,
-			}
-			httpClient.Transport = transport
-		}
 	}
 
 	// #nosec G704 -- Contextually, this URL is specified by an operator and not
@@ -338,6 +316,16 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 		return nil, fmt.Errorf("error making discovery request to OpenID Connect identity provider: %w", err)
 	}
 	defer discoResp.Body.Close()
+	// An identity provider that is starting up or briefly unhealthy may answer
+	// with an error status and a JSON error body. Treating that as a discovery
+	// document would leave an empty jwks_uri behind and break every token
+	// verification until restart, so return an error and let the caller retry.
+	if discoResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf(
+			"discovery request to OpenID Connect identity provider returned unexpected status %d",
+			discoResp.StatusCode,
+		)
+	}
 	bodyBytes, err := io.ReadAll(discoResp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("error reading discovery request response body: %w", err)
@@ -347,6 +335,11 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 	}{}
 	if err = json.Unmarshal(bodyBytes, &providerCfg); err != nil {
 		return nil, fmt.Errorf("error unmarshaling discovery request response body: %w", err)
+	}
+	if providerCfg.KeysURL == "" {
+		return nil, errors.New(
+			"discovery document from OpenID Connect identity provider has no jwks_uri",
+		)
 	}
 
 	keysURL := providerCfg.KeysURL

@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 
 	gocache "github.com/patrickmn/go-cache"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -78,8 +78,9 @@ func (e *LocalEngine) Promote(
 	promoCtx Context,
 	steps []Step,
 ) (_ Result, err error) {
-	ctx, span := tracer.Start(
+	ctx, span := telemetry.StartSpan(
 		ctx,
+		tracer,
 		"Promote",
 		trace.WithAttributes(
 			telemetry.ProjectKey.String(promoCtx.Project),
@@ -88,10 +89,7 @@ func (e *LocalEngine) Promote(
 		),
 	)
 	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-		}
+		telemetry.RecordError(span, err)
 		span.End()
 	}()
 
@@ -100,21 +98,36 @@ func (e *LocalEngine) Promote(
 		if promoCtx.WorkDir, err = e.setupWorkDir(promoCtx.WorkDir); err != nil {
 			return Result{Status: kargoapi.PromotionPhaseErrored}, err
 		}
-		defer os.RemoveAll(promoCtx.WorkDir)
+		defer os.RemoveAll(filepath.Dir(promoCtx.WorkDir))
 	}
 
 	return e.orchestator.ExecuteSteps(ctx, promoCtx, steps)
 }
 
 // setupWorkDir creates a temporary working directory if one is not provided.
+// The working directory, named WorkDirName, lives inside a new temporary parent
+// directory, which also holds a directory named GitStorageDirName beside it for
+// storage that is not part of the working directory.
 func (e *LocalEngine) setupWorkDir(existingDir string) (string, error) {
 	if existingDir != "" {
 		return existingDir, nil
 	}
 
-	workDir, err := os.MkdirTemp("", "run-")
+	parentDir, err := os.MkdirTemp("", "run-")
 	if err != nil {
 		return "", fmt.Errorf("temporary working directory creation failed: %w", err)
+	}
+	workDir := filepath.Join(parentDir, WorkDirName)
+	for _, dir := range []string{
+		workDir,
+		filepath.Join(parentDir, GitStorageDirName),
+	} {
+		if err = os.Mkdir(dir, 0o700); err != nil {
+			_ = os.RemoveAll(parentDir)
+			return "", fmt.Errorf(
+				"temporary working directory creation failed: %w", err,
+			)
+		}
 	}
 	return workDir, nil
 }

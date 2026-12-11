@@ -196,7 +196,6 @@ export const ProjectSettings = () => {
     <>
       <BaseHeader>
         <Breadcrumb
-          separator='>'
           items={[
             ...projectBreadcrumbs,
             {
@@ -223,7 +222,7 @@ export const ProjectSettings = () => {
           </div>
           <div
             className='flex-1 overflow-hidden'
-            style={{ maxWidth: wide ? '1440px' : '920px', minHeight: wide ? undefined : '700px' }}
+            style={{ maxWidth: wide ? '1440px' : '1080px', minHeight: wide ? undefined : '700px' }}
           >
             <Skeleton loading={getConfigQuery.isFetching} active paragraph={{ rows: 16 }}>
               <Routes>

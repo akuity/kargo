@@ -14,12 +14,12 @@ Ready to get started?
 
 {{- if .Values.api.enabled }}
 
-{{- $selfSignedCert := false }}
+{{- $usesChartCA := false }}
 {{- $url := "" }}
 
 {{- if .Values.api.ingress.enabled }}
 
-{{- $selfSignedCert = and .Values.api.ingress.tls.enabled .Values.api.ingress.tls.selfSignedCert (not .Values.api.tls.terminatedUpstream) }}
+{{- $usesChartCA = and .Values.api.ingress.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.ingress.tls) (not .Values.api.tls.terminatedUpstream) }}
 {{- $url = include "kargo.api.baseURL" . }}
 
 ⚙️  You've configured Kargo's API server to be accessible through an Ingress
@@ -30,7 +30,7 @@ Ready to get started?
 
 {{- else if eq .Values.api.service.type "LoadBalancer" }}
 
-{{- $selfSignedCert = and .Values.api.tls.enabled .Values.api.tls.selfSignedCert (not .Values.api.tls.terminatedUpstream) }}
+{{- $usesChartCA = and .Values.api.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.tls) (not .Values.api.tls.terminatedUpstream) }}
 {{- $url = include "kargo.api.baseURL" . }}
 
 ⚙️  You've configured Kargo's API server with a Service of type LoadBalancer.
@@ -45,7 +45,7 @@ Ready to get started?
 {{- $nodePort = .Values.api.service.nodePort }}
 {{- end }}
 {{- if .Values.api.tls.enabled }}
-{{- $selfSignedCert = .Values.api.tls.selfSignedCert }}
+{{- $usesChartCA = include "kargo.tls.usesChartCA" .Values.api.tls }}
 {{- $url = printf "https://localhost:%d" $nodePort -}}
 {{- else }}
 {{- $url = printf "http://localhost:%d" $nodePort -}}
@@ -78,7 +78,7 @@ Ready to get started?
 
 {{- $localPort := 3000 -}}
 {{- if .Values.api.tls.enabled }}
-{{- $selfSignedCert = .Values.api.tls.selfSignedCert }}
+{{- $usesChartCA = include "kargo.tls.usesChartCA" .Values.api.tls }}
 {{- $url = printf "https://localhost:%d" $localPort -}}
 {{- else }}
 {{- $url = printf "http://localhost:%d" $localPort -}}
@@ -99,15 +99,16 @@ Ready to get started?
 
 🖥️  To access Kargo's web-based UI, navigate to the address above.
 
-{{- if $selfSignedCert }}
+{{- if $usesChartCA }}
 
-⚠️  Your API server is using a self-signed certificate and you should expect a
-   warning from your browser. You may safely disregard this.
+⚠️  Your API server's certificate was issued by a CA that cert-manager created
+   for this chart. Your browser does not trust that CA, so expect a warning
+   from it. You may safely disregard the warning.
 {{- end }}
 
-⬇️  The latest version of the Kargo CLI can be downloaded from:
+⬇️  The Kargo CLI for this version of Kargo can be downloaded from:
 
-      https://github.com/akuity/kargo/releases/latest
+      https://github.com/akuity/kargo/releases/tag/{{ .Chart.AppVersion }}
 
 🛠️  To log in using the Kargo CLI:
 
@@ -115,7 +116,7 @@ Ready to get started?
 {{- if not .Values.api.oidc.enabled }}
 {{- $loginFlags = "--admin" -}}
 {{- end }}
-{{- if $selfSignedCert }}
+{{- if $usesChartCA }}
 {{- $loginFlags = printf "%s --insecure-skip-tls-verify" $loginFlags -}}
 {{- end }}
 
@@ -125,7 +126,7 @@ Ready to get started?
 
 {{- if .Values.externalWebhooksServer.enabled }}
 
-{{- $selfSignedCert := false }}
+{{- $usesChartCA := false }}
 {{- $url := "" }}
 
 {{- if or .Values.externalWebhooksServer.ingress.enabled (and .Values.api.enabled .Values.api.ingress.enabled) }}
@@ -140,17 +141,17 @@ Ready to get started?
 
 {{- if .Values.externalWebhooksServer.ingress.enabled }}
 
-{{- $selfSignedCert = and .Values.externalWebhooksServer.ingress.tls.enabled .Values.externalWebhooksServer.ingress.tls.selfSignedCert (not .Values.externalWebhooksServer.tls.terminatedUpstream) }}
+{{- $usesChartCA = and .Values.externalWebhooksServer.ingress.tls.enabled (include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.ingress.tls) (not .Values.externalWebhooksServer.tls.terminatedUpstream) }}
 {{- $url = include "kargo.externalWebhooksServer.baseURL" . }}
 
 {{- else if and .Values.api.enabled .Values.api.ingress.enabled }}
 
-{{- $selfSignedCert = and .Values.api.ingress.tls.enabled .Values.api.ingress.tls.selfSignedCert (not .Values.api.tls.terminatedUpstream) }}
+{{- $usesChartCA = and .Values.api.ingress.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.ingress.tls) (not .Values.api.tls.terminatedUpstream) }}
 {{- $url = include "kargo.externalWebhooksServer.baseURL" . }}
 
 {{- else if eq .Values.externalWebhooksServer.service.type "LoadBalancer" }}
 
-{{- $selfSignedCert = and .Values.externalWebhooksServer.tls.enabled .Values.externalWebhooksServer.tls.selfSignedCert (not .Values.externalWebhooksServer.tls.terminatedUpstream) }}
+{{- $usesChartCA = and .Values.externalWebhooksServer.tls.enabled (include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.tls) (not .Values.externalWebhooksServer.tls.terminatedUpstream) }}
 {{- $url = include "kargo.externalWebhooksServer.baseURL" . }}
 
 ⚙️  You've configured Kargo's external webhooks server with a Service of type
@@ -166,7 +167,7 @@ Ready to get started?
 {{- $nodePort = .Values.externalWebhooksServer.service.nodePort }}
 {{- end }}
 {{- if .Values.externalWebhooksServer.tls.enabled }}
-{{- $selfSignedCert = .Values.externalWebhooksServer.tls.selfSignedCert }}
+{{- $usesChartCA = include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.tls }}
 {{- $url = printf "https://localhost:%d" $nodePort -}}
 {{- else }}
 {{- $url = printf "http://localhost:%d" $nodePort -}}
@@ -201,7 +202,7 @@ Ready to get started?
 
 {{- $localPort := 3001 -}}
 {{- if .Values.externalWebhooksServer.tls.enabled }}
-{{- $selfSignedCert = .Values.externalWebhooksServer.tls.selfSignedCert }}
+{{- $usesChartCA = include "kargo.tls.usesChartCA" .Values.externalWebhooksServer.tls }}
 {{- $url = printf "https://localhost:%d" $localPort -}}
 {{- else }}
 {{- $url = printf "http://localhost:%d" $localPort -}}
@@ -222,10 +223,11 @@ Ready to get started?
 
       {{ $url }}
 
-{{- if $selfSignedCert }}
+{{- if $usesChartCA }}
 
-⚠️  Your external webhooks server is using a self-signed certificate and webhook
-   request senders should expect cert validation errors unless configured to
+⚠️  Your external webhooks server's certificate was issued by a CA that
+   cert-manager created for this chart. Webhook request senders do not trust
+   that CA and should expect cert validation errors unless configured to
    ignore them.
 {{- end }}
 

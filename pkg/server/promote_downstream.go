@@ -11,10 +11,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/api"
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/server/auth/can"
-	"github.com/akuity/kargo/pkg/server/user"
+	"github.com/akuity/kargo/pkg/server/request"
 )
 
 // findDownstreamStages returns a list of Stages that are immediately downstream
@@ -54,8 +53,16 @@ type promoteDownstreamRequest struct {
 // @id PromoteDownstream
 // @Summary Promote downstream
 // @Description Creates a Promotion resource for each of a Stage's immediately
-// @Description downstream Stages. Downstream Stages that select Targets yield a
-// @Description PromotionRequest each, returned separately under "promotionRequests".
+// @Description downstream Stages, returned under "promotions". Downstream
+// @Description Stages that select Targets each yield, in place of a
+// @Description Promotion, a PromotionRollout, returned under
+// @Description "promotionRollouts", which is present only when it has
+// @Description entries. Each promotes to every Target its Stage governs, at
+// @Description the Stage's pace. A Stage that could not be promoted to is
+// @Description reported under "errors", with a 207 status, and the rest
+// @Description are still promoted to. That includes a Stage that governs no
+// @Description Targets, and every Stage that selects Targets on a server
+// @Description without a database.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json
@@ -71,7 +78,7 @@ func (s *server) promoteDownstream(c *gin.Context) {
 	stageName := c.Param("stage")
 
 	var req promoteDownstreamRequest
-	if !bindJSONOrError(c, &req) {
+	if !request.BindJSON(c, &req) {
 		return
 	}
 
@@ -157,15 +164,9 @@ func (s *server) promoteDownstream(c *gin.Context) {
 		}
 	}
 
-	// Create promotions for all downstream stages
-	var actor string
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-	}
-
 	promoteErrs := make([]error, 0, len(downstreams))
 	createdPromos := make([]*kargoapi.Promotion, 0, len(downstreams))
-	createdPromoReqs := make([]*kargoapi.PromotionRequest, 0, len(downstreams))
+	createdRollouts := make([]*kargoapi.PromotionRollout, 0, len(downstreams))
 
 	for _, downstream := range downstreams {
 		// Skip "control flow" stages with no promotion steps
@@ -175,51 +176,30 @@ func (s *server) promoteDownstream(c *gin.Context) {
 		}
 
 		// A downstream Stage that selects Targets fans Freight out to them via
-		// a PromotionRequest rather than promoting to itself with a Promotion.
+		// a PromotionRollout rather than promoting to itself with a Promotion.
+		// Promote downstream never names Targets or an update strategy: it
+		// promotes to every Target the Stage governs, at the Stage's pace.
 		if downstream.IsTargetAware() {
-			// Both the Target lookup and the create go through the internal
-			// client. PromotionRequests are system-owned, and the promote-verb
-			// check above IS the authorization decision for this downstream
-			// Stage; which Targets it governs is a detail of carrying it out.
-			newPromoReq, err := api.NewPromotionRequest(
-				ctx, s.client.InternalClient(), &downstream, freight.Name,
-			)
+			rollout, err := s.createPromotionRollout(ctx, &downstream, freight, nil, nil)
 			if err != nil {
 				promoteErrs = append(promoteErrs, err)
 				continue
 			}
-			if actor != "" {
-				api.SetCreateActorAnnotation(newPromoReq, actor)
-			}
-			if err = s.client.InternalClient().Create(ctx, newPromoReq); err != nil {
-				promoteErrs = append(promoteErrs, err)
-				continue
-			}
-			// No event is recorded: Kargo's promotion events carry a Promotion,
-			// and a PromotionRequest has none of its own.
-			createdPromoReqs = append(createdPromoReqs, newPromoReq)
+			createdRollouts = append(createdRollouts, rollout)
 			continue
 		}
 
-		newPromo := api.NewMinimalPromotion(&downstream, freight.Name)
-		if actor != "" {
-			api.SetCreateActorAnnotation(newPromo, actor)
-		}
-
-		if err := s.client.Create(ctx, newPromo); err != nil {
+		newPromo, err := s.createPromotion(ctx, &downstream, freight)
+		if err != nil {
 			promoteErrs = append(promoteErrs, err)
 			continue
-		}
-
-		if s.sender != nil {
-			s.recordPromotionCreatedEvent(ctx, newPromo, freight)
 		}
 		createdPromos = append(createdPromos, newPromo)
 	}
 
 	response := gin.H{"promotions": createdPromos}
-	if len(createdPromoReqs) > 0 {
-		response["promotionRequests"] = createdPromoReqs
+	if len(createdRollouts) > 0 {
+		response["promotionRollouts"] = createdRollouts
 	}
 	if len(promoteErrs) > 0 {
 		response["errors"] = errors.Join(promoteErrs...).Error()

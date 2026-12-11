@@ -9,6 +9,35 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+func TestFreightAvailabilityStrategy_OrDefault(t *testing.T) {
+	testCases := []struct {
+		name     string
+		strategy FreightAvailabilityStrategy
+		expected FreightAvailabilityStrategy
+	}{
+		{
+			name:     "unset",
+			strategy: "",
+			expected: FreightAvailabilityStrategyAll,
+		},
+		{
+			name:     "All",
+			strategy: FreightAvailabilityStrategyAll,
+			expected: FreightAvailabilityStrategyAll,
+		},
+		{
+			name:     "OneOf",
+			strategy: FreightAvailabilityStrategyOneOf,
+			expected: FreightAvailabilityStrategyOneOf,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expected, testCase.strategy.OrDefault())
+		})
+	}
+}
+
 func TestStage_IsFreightAvailable(t *testing.T) {
 	const testNamespace = "fake-namespace"
 	const testWarehouse = "fake-warehouse"
@@ -107,6 +136,39 @@ func TestStage_IsFreightAvailable(t *testing.T) {
 				Origin:     testOrigin,
 			},
 			expected: true,
+		},
+		{
+			name: "stage requests freight from neither origin nor upstream stages; availability strategy unset",
+			stage: &Stage{
+				ObjectMeta: testStageMeta,
+				Spec: StageSpec{
+					RequestedFreight: []FreightRequest{{Origin: testOrigin}},
+				},
+			},
+			freight: &Freight{
+				ObjectMeta: testFreightMeta,
+				Origin:     testOrigin,
+			},
+			expected: false,
+		},
+		{
+			name: "stage requests freight from neither origin nor upstream stages; availability strategy all",
+			stage: &Stage{
+				ObjectMeta: testStageMeta,
+				Spec: StageSpec{
+					RequestedFreight: []FreightRequest{{
+						Origin: testOrigin,
+						Sources: FreightSources{
+							AvailabilityStrategy: FreightAvailabilityStrategyAll,
+						},
+					}},
+				},
+			},
+			freight: &Freight{
+				ObjectMeta: testFreightMeta,
+				Origin:     testOrigin,
+			},
+			expected: false,
 		},
 		{
 			name: "freight is verified in an upstream; soak not required",
@@ -271,6 +333,76 @@ func TestStage_IsFreightAvailable(t *testing.T) {
 			expected: true,
 		},
 		{
+			name: "availability strategy unset + freight is verified in one upstream stage, but not all",
+			stage: &Stage{
+				ObjectMeta: testStageMeta,
+				Spec: StageSpec{
+					RequestedFreight: []FreightRequest{{
+						Origin: testOrigin,
+						Sources: FreightSources{
+							Stages: []string{"upstream-stage-1", "upstream-stage-2"},
+						},
+					}},
+				},
+			},
+			freight: &Freight{
+				ObjectMeta: testFreightMeta,
+				Origin:     testOrigin,
+				Status: FreightStatus{
+					VerifiedIn: map[string]VerifiedStage{"upstream-stage-1": {}},
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "availability strategy unset + freight is verified in all upstream stages",
+			stage: &Stage{
+				ObjectMeta: testStageMeta,
+				Spec: StageSpec{
+					RequestedFreight: []FreightRequest{{
+						Origin: testOrigin,
+						Sources: FreightSources{
+							Stages: []string{"upstream-stage-1", "upstream-stage-2"},
+						},
+					}},
+				},
+			},
+			freight: &Freight{
+				ObjectMeta: testFreightMeta,
+				Origin:     testOrigin,
+				Status: FreightStatus{
+					VerifiedIn: map[string]VerifiedStage{
+						"upstream-stage-1": {},
+						"upstream-stage-2": {},
+					},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "availability strategy one of + freight is verified in one upstream stage, but not all",
+			stage: &Stage{
+				ObjectMeta: testStageMeta,
+				Spec: StageSpec{
+					RequestedFreight: []FreightRequest{{
+						Origin: testOrigin,
+						Sources: FreightSources{
+							AvailabilityStrategy: FreightAvailabilityStrategyOneOf,
+							Stages:               []string{"upstream-stage-1", "upstream-stage-2"},
+						},
+					}},
+				},
+			},
+			freight: &Freight{
+				ObjectMeta: testFreightMeta,
+				Origin:     testOrigin,
+				Status: FreightStatus{
+					VerifiedIn: map[string]VerifiedStage{"upstream-stage-1": {}},
+				},
+			},
+			expected: true,
+		},
+		{
 			name: "freight from origin not requested",
 			stage: &Stage{
 				ObjectMeta: testStageMeta,
@@ -305,6 +437,109 @@ func TestStage_IsFreightAvailable(t *testing.T) {
 				testCase.expected,
 				testCase.stage.IsFreightAvailable(testCase.freight),
 			)
+		})
+	}
+}
+
+func TestStage_PromotionInProgress(t *testing.T) {
+	testCases := []struct {
+		name     string
+		stage    *Stage
+		expected bool
+	}{
+		{
+			name: "stage is nil",
+		},
+		{
+			name:  "nothing current",
+			stage: &Stage{},
+		},
+		{
+			name: "only last references",
+			stage: &Stage{
+				Status: StageStatus{
+					LastPromotion:        &PromotionReference{Name: "fake-promotion"},
+					LastPromotionRollout: &PromotionRolloutReference{Name: "fake-rollout"},
+				},
+			},
+		},
+		{
+			name: "current Promotion",
+			stage: &Stage{
+				Status: StageStatus{
+					CurrentPromotion: &PromotionReference{Name: "fake-promotion"},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "current PromotionRollout that has started",
+			stage: &Stage{
+				Status: StageStatus{
+					CurrentPromotionRollout: &PromotionRolloutReference{
+						Name:  "fake-rollout",
+						Phase: PromotionRolloutPhaseRunning,
+					},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "current PromotionRollout that has yet to start",
+			stage: &Stage{
+				Status: StageStatus{
+					CurrentPromotionRollout: &PromotionRolloutReference{
+						Name:  "fake-rollout",
+						Phase: PromotionRolloutPhasePending,
+					},
+				},
+			},
+			expected: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expected, testCase.stage.PromotionInProgress())
+		})
+	}
+}
+
+func TestStage_LastPromotionName(t *testing.T) {
+	testCases := []struct {
+		name     string
+		stage    *Stage
+		expected string
+	}{
+		{
+			name: "stage is nil",
+		},
+		{
+			name:  "nothing recorded",
+			stage: &Stage{},
+		},
+		{
+			name: "last Promotion",
+			stage: &Stage{
+				Status: StageStatus{
+					LastPromotion:        &PromotionReference{Name: "fake-promotion"},
+					LastPromotionRollout: &PromotionRolloutReference{Name: "fake-rollout"},
+				},
+			},
+			expected: "fake-promotion",
+		},
+		{
+			name: "last PromotionRollout",
+			stage: &Stage{
+				Status: StageStatus{
+					LastPromotionRollout: &PromotionRolloutReference{Name: "fake-rollout"},
+				},
+			},
+			expected: "fake-rollout",
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expected, testCase.stage.LastPromotionName())
 		})
 	}
 }

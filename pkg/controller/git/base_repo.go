@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -21,9 +22,8 @@ const (
 	defaultUsername = "Kargo"
 	defaultEmail    = "no-reply@kargo.io"
 
-	repoDirConfigKey         = "kargo.repoDir"
-	repoHomeDirConfigKey     = "kargo.repoHomeDir"
-	repoOriginalURLConfigKey = "kargo.repoOriginalURL"
+	repoDirConfigKey     = "kargo.repoDir"
+	repoHomeDirConfigKey = "kargo.repoHomeDir"
 
 	// cmdWaitDelay is the grace period between context cancellation and
 	// forcible termination of a command. It also bounds how long Wait can
@@ -51,11 +51,7 @@ type baseRepo struct {
 	creds   *RepoCredentials
 	dir     string
 	homeDir string
-	// Store the URL two ways:
-	// 1. Exactly as it was originally provided
-	// 2. Modified in ways required for internal use by this type's methods
-	originalURL string
-	accessURL   string
+	url     string
 }
 
 // ClientOptions represents options for a repository-specific Git client.
@@ -76,22 +72,38 @@ func (b *baseRepo) setupDirs(ctx context.Context, baseDir string) error {
 	if b.homeDir, err = os.MkdirTemp(baseDir, "repo-"); err != nil {
 		return fmt.Errorf(
 			"error creating home directory for repo %q: %w",
-			b.originalURL, err,
+			b.url, err,
 		)
 	}
-	if b.homeDir, err = filepath.EvalSymlinks(b.homeDir); err != nil {
+	resolvedHomeDir, err := filepath.EvalSymlinks(b.homeDir)
+	if err != nil {
 		return fmt.Errorf("error resolving symlinks in path %s: %w", b.homeDir, err)
 	}
+	b.homeDir = resolvedHomeDir
 	b.dir = filepath.Join(b.homeDir, "repo")
-	cmd := b.buildGitCommand(
-		ctx, "config", "--global", "init.defaultBranch", "main",
-	)
-	// Override the cmd.Dir that's set by b.buildGitCommand(). It's normally the
-	// repository's path, but if this method was called as part of the cloning
-	// process, that path may not exist yet.
-	cmd.Dir = b.homeDir
+	if err = b.setGlobalConfig(ctx, b.homeDir, "init.defaultBranch", "main"); err != nil {
+		return err
+	}
+	return b.disableAutoMaintenance(ctx, b.homeDir)
+}
+
+// disableAutoMaintenance stops git commands such as fetch and commit from
+// starting a detached "git maintenance run --auto", which can keep writing
+// into the repository after Close() has removed it.
+func (b *baseRepo) disableAutoMaintenance(ctx context.Context, homeDir string) error {
+	return b.setGlobalConfig(ctx, homeDir, "maintenance.auto", "false")
+}
+
+// setGlobalConfig writes a "global" git config value into the given virtual
+// home directory.
+func (b *baseRepo) setGlobalConfig(ctx context.Context, homeDir, key, value string) error {
+	cmd := b.buildGitCommand(ctx, "config", "--global", key, value)
+	// Override cmd.Dir set by buildGitCommand(). The repo path may not exist
+	// yet if called during clone.
+	cmd.Dir = homeDir
+	b.setCmdHome(cmd, homeDir)
 	if _, err := libExec.Exec(cmd); err != nil {
-		return fmt.Errorf("error configuring init.defaultBranch: %w", err)
+		return fmt.Errorf("error configuring %s: %w", key, err)
 	}
 	return nil
 }
@@ -281,15 +293,20 @@ func (b *baseRepo) setupAuth() error {
 		return nil
 	}
 
-	// Add username@ to the URL that will be used internally...
-	lowerURL := strings.ToLower(b.accessURL)
+	// Nothing guarantees the URL was normalized, which would have removed any
+	// credentials embedded in it, so remove them here. git then asks
+	// GIT_ASKPASS for both the username and the password, so the configured
+	// credentials take precedence. Given a username without a password, git's
+	// HTTP client would first try an empty password, which servers record as a
+	// failed login...
+	lowerURL := strings.ToLower(b.url)
 	if strings.HasPrefix(lowerURL, "http://") || strings.HasPrefix(lowerURL, "https://") {
-		u, err := url.Parse(b.accessURL)
+		u, err := url.Parse(b.url)
 		if err != nil {
-			return fmt.Errorf("error parsing URL %q: %w", b.accessURL, err)
+			return fmt.Errorf("error parsing URL %q: %w", b.url, err)
 		}
-		u.User = url.User(b.creds.Username)
-		b.accessURL = u.String()
+		u.User = nil
+		b.url = u.String()
 	}
 
 	return nil
@@ -309,18 +326,6 @@ func (b *baseRepo) saveDirs(ctx context.Context) error {
 		ctx, "config", repoHomeDirConfigKey, b.homeDir,
 	)); err != nil {
 		return fmt.Errorf("error saving repo home dir as config: %w", err)
-	}
-	return nil
-}
-
-// saveOriginalURL saves the original URL of the repository to the repository's
-// configuration. This is useful for reliably determining this information when
-// an existing repository or working tree is loaded from the file system.
-func (b *baseRepo) saveOriginalURL(ctx context.Context) error {
-	if _, err := libExec.Exec(b.buildGitCommand(
-		ctx, "config", repoOriginalURLConfigKey, b.originalURL,
-	)); err != nil {
-		return fmt.Errorf("error saving original URL as config: %w", err)
 	}
 	return nil
 }
@@ -377,8 +382,8 @@ func (b *baseRepo) loadHomeDir(ctx context.Context) error {
 // toward public-keys.d/pubring.db) are covered automatically.
 //
 // Safe to call when no GnuPG state exists (no-op) and in traditional
-// single-process deployments where no cross-container state sharing occurs
-// (also effectively a no-op).
+// single-process deployments, where the next gpg invocation restarts any
+// daemons this stopped.
 func (b *baseRepo) reconcileGPGState(ctx context.Context) {
 	if b.homeDir == "" {
 		return
@@ -387,9 +392,9 @@ func (b *baseRepo) reconcileGPGState(ctx context.Context) {
 	if _, err := os.Stat(gnupgDir); err != nil {
 		return
 	}
-	// Must run before removing sockets: gpgconf finds the agent via its
-	// sockets and tells it to shut down cleanly.
-	_, _ = libExec.Exec(b.buildCommand(ctx, "gpgconf", "--kill", "gpg-agent"))
+	// Must run before removing sockets: gpgconf finds each daemon via its
+	// socket and tells it to shut down cleanly.
+	_, _ = libExec.Exec(b.buildCommand(ctx, "gpgconf", "--kill", "all"))
 
 	logger := logging.LoggerFromContext(ctx)
 	remove := func(path string) {
@@ -412,7 +417,7 @@ func (b *baseRepo) reconcileGPGState(ctx context.Context) {
 			remove(path)
 		default:
 			// Any remaining UNIX-domain socket in GNUPGHOME belongs to a
-			// dead daemon (we killed the live agent above).
+			// dead daemon (we killed the live daemons above).
 			if info, statErr := d.Info(); statErr == nil && info.Mode()&os.ModeSocket != 0 {
 				remove(path)
 			}
@@ -421,24 +426,17 @@ func (b *baseRepo) reconcileGPGState(ctx context.Context) {
 	})
 }
 
-// loadURLs restores the repository's original and access URLs from the
-// repository's configuration. This is useful for reliably determining this
-// information when an existing repository or working tree is loaded from the
-// file system.
-func (b *baseRepo) loadURLs(ctx context.Context) error {
+// loadURL restores the repository's URL from the repository's configuration.
+// This is useful for reliably determining this information when an existing
+// repository or working tree is loaded from the file system.
+func (b *baseRepo) loadURL(ctx context.Context) error {
 	res, err := libExec.Exec(b.buildGitCommand(
-		ctx, "config", repoOriginalURLConfigKey,
+		ctx, "config", "remote.origin.url",
 	))
 	if err != nil {
-		return fmt.Errorf(`error getting original URL of remote "origin": %w`, err)
-	}
-	b.originalURL = strings.TrimSpace(string(res))
-	if res, err = libExec.Exec(b.buildGitCommand(
-		ctx, "config", "remote.origin.url",
-	)); err != nil {
 		return fmt.Errorf(`error getting URL of remote "origin": %w`, err)
 	}
-	b.accessURL = strings.TrimSpace(string(res))
+	b.url = strings.TrimSpace(string(res))
 	return nil
 }
 
@@ -479,6 +477,7 @@ func (b *baseRepo) buildGitCommand(
 		cmd.Env = append(
 			cmd.Env,
 			"GIT_ASKPASS=/usr/local/bin/credential-helper",
+			fmt.Sprintf("GIT_USERNAME=%s", b.creds.Username),
 			fmt.Sprintf("GIT_PASSWORD=%s", b.creds.Password),
 		)
 	}
@@ -502,6 +501,157 @@ func (b *baseRepo) HomeDir() string {
 	return b.homeDir
 }
 
+// hasAnyRef returns true if at least one of the given fully qualified refs
+// exists in the local repository.
+//
+// Equivalent to:
+//
+//	git show-ref --verify --quiet <ref>
+func (b *baseRepo) hasAnyRef(ctx context.Context, refs ...string) (bool, error) {
+	for _, ref := range refs {
+		_, err := libExec.Exec(b.buildGitCommand(
+			ctx, "show-ref", "--verify", "--quiet", ref,
+		))
+		if err == nil {
+			return true, nil
+		}
+		var exitErr *libExec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode == 1 {
+			continue
+		}
+		return false, fmt.Errorf("error checking ref %q: %w", ref, err)
+	}
+	return false, nil
+}
+
+// isShallow returns true if the repository is a shallow clone.
+//
+// Equivalent to:
+//
+//	git rev-parse --is-shallow-repository
+func (b *baseRepo) isShallow(ctx context.Context) (bool, error) {
+	res, err := libExec.Exec(b.buildGitCommand(
+		ctx, "rev-parse", "--is-shallow-repository",
+	))
+	if err != nil {
+		return false, fmt.Errorf(
+			"error checking if repository is shallow: %w", err,
+		)
+	}
+	return strings.TrimSpace(string(res)) == "true", nil
+}
+
+// shallowCommits returns the set of commit SHAs recorded in the repository's
+// shallow file, or nil if the repository is not shallow.
+//
+// Equivalent to:
+//
+//	cat $(git rev-parse --git-path shallow)
+func (b *baseRepo) shallowCommits(
+	ctx context.Context,
+) (map[string]struct{}, error) {
+	res, err := libExec.Exec(b.buildGitCommand(
+		ctx, "rev-parse", "--git-path", "shallow",
+	))
+	if err != nil {
+		return nil, fmt.Errorf("error locating shallow file: %w", err)
+	}
+	shallowPath := strings.TrimSpace(string(res))
+	if !filepath.IsAbs(shallowPath) {
+		shallowPath = filepath.Join(b.dir, shallowPath)
+	}
+	// #nosec G304 -- Path is resolved by Git from the repository's own gitdir.
+	data, err := os.ReadFile(filepath.Clean(shallowPath))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf(
+			"error reading shallow file %q: %w", shallowPath, err,
+		)
+	}
+	commits := make(map[string]struct{})
+	for line := range strings.SplitSeq(string(data), "\n") {
+		sha := strings.TrimSpace(line)
+		if sha != "" {
+			commits[sha] = struct{}{}
+		}
+	}
+	return commits, nil
+}
+
+// missingCommits returns those of the specified commit IDs that do not exist
+// as commit objects in the local repository. It does not trigger the lazy
+// fetches a partial clone would otherwise make for missing objects.
+//
+// Equivalent to:
+//
+//	GIT_NO_LAZY_FETCH=1 git cat-file --batch-check="%(objectname) %(objecttype)"
+func (b *baseRepo) missingCommits(
+	ctx context.Context,
+	commitIDs []string,
+) ([]string, error) {
+	if len(commitIDs) == 0 {
+		return nil, nil
+	}
+	var stdin strings.Builder
+	for _, id := range commitIDs {
+		stdin.WriteString(id)
+		stdin.WriteByte('\n')
+	}
+	cmd := b.buildGitCommand(
+		ctx,
+		"cat-file", "--batch-check=%(objectname) %(objecttype)",
+	)
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
+	cmd.Stdin = strings.NewReader(stdin.String())
+	out, err := libExec.Exec(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("error checking local commit presence: %w", err)
+	}
+	// git prints one line per ID: "<ID> <object type>" if the object exists, or
+	// "<ID> missing" if it does not.
+	var missing []string
+	for line := range strings.Lines(string(out)) {
+		id, objectType, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if objectType != "commit" {
+			missing = append(missing, id)
+		}
+	}
+	return missing, nil
+}
+
+// deepen deepens a shallow repository by the specified number of commits along
+// the given remote refs or refspecs. Any remote-tracking branch that a
+// configured fetch refspec covers is updated to the remote's current tip as
+// well. It is a no-op if depth is 0 or the repository is not shallow.
+func (b *baseRepo) deepen(
+	ctx context.Context,
+	depth uint,
+	refs ...string,
+) error {
+	if depth == 0 {
+		return nil
+	}
+	shallow, err := b.isShallow(ctx)
+	if err != nil {
+		return err
+	}
+	if !shallow {
+		return nil
+	}
+	args := append(
+		[]string{"fetch", "--deepen", fmt.Sprint(depth), "origin"},
+		refs...,
+	)
+	if _, err = libExec.Exec(b.buildGitCommand(ctx, args...)); err != nil {
+		return fmt.Errorf(
+			"error deepening repo %q by %d commits: %w", b.url, depth, err,
+		)
+	}
+	return nil
+}
+
 func (b *baseRepo) RemoteBranchExists(
 	ctx context.Context,
 	branch string,
@@ -511,7 +661,7 @@ func (b *baseRepo) RemoteBranchExists(
 		"ls-remote",
 		"--heads",
 		"--exit-code", // Return 2 if not found
-		b.accessURL,
+		b.url,
 		"refs/heads/"+branch,
 	))
 	var exitErr *libExec.ExitError
@@ -523,7 +673,7 @@ func (b *baseRepo) RemoteBranchExists(
 		return false, fmt.Errorf(
 			"error checking for existence of branch %q in remote repo %q: %w",
 			branch,
-			b.originalURL,
+			b.url,
 			err,
 		)
 	}
@@ -531,7 +681,80 @@ func (b *baseRepo) RemoteBranchExists(
 }
 
 func (b *baseRepo) URL() string {
-	return b.originalURL
+	return b.url
+}
+
+// trackBranches adds any fully qualified branch refs among the specified refs
+// to the "origin" remote's configured fetch refspecs, unless a configured
+// refspec already covers them. "refs/heads/*" stands for all branches. Git
+// treats a remote-tracking branch as one only if a configured refspec covers
+// it, so without this, a branch fetched with an explicit refspec could not be
+// checked out by name, and later fetches would not update it.
+//
+// Equivalent to:
+//
+//	git remote set-branches --add origin <branch>...
+func (b *baseRepo) trackBranches(ctx context.Context, refs []string) error {
+	refspecs, err := b.fetchRefspecs(ctx)
+	if err != nil {
+		return err
+	}
+	var branches []string
+	for _, ref := range refs {
+		branch, ok := strings.CutPrefix(ref, branchRefPrefix)
+		if ok && !isTracked(refspecs, branch) && !slices.Contains(branches, branch) {
+			branches = append(branches, branch)
+		}
+	}
+	if len(branches) == 0 {
+		return nil
+	}
+	args := append([]string{"remote", "set-branches", "--add", "origin"}, branches...)
+	if _, err = libExec.Exec(b.buildGitCommand(ctx, args...)); err != nil {
+		return fmt.Errorf(
+			"error tracking branches %v of repo %q: %w",
+			branches, b.url, err,
+		)
+	}
+	return nil
+}
+
+// fetchRefspecs returns the "origin" remote's configured fetch refspecs.
+//
+// Equivalent to:
+//
+//	git config --get-all remote.origin.fetch
+func (b *baseRepo) fetchRefspecs(ctx context.Context) ([]string, error) {
+	out, err := libExec.Exec(b.buildGitCommand(
+		ctx,
+		"config", "--get-all", "remote.origin.fetch",
+	))
+	if err != nil {
+		var exitErr *libExec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode == 1 {
+			// None are configured
+			return nil, nil
+		}
+		return nil, fmt.Errorf(
+			"error reading fetch refspecs of repo %q: %w", b.url, err,
+		)
+	}
+	return strings.Fields(string(out)), nil
+}
+
+// isTracked returns true if any of the specified fetch refspecs stores the
+// specified branch as the corresponding remote-tracking branch of the "origin"
+// remote.
+func isTracked(refspecs []string, branch string) bool {
+	allBranches := branchRefPrefix + "*:" + remoteBranchRefPrefix + "*"
+	thisBranch := branchRefPrefix + branch + ":" + remoteBranchRefPrefix + branch
+	for _, refspec := range refspecs {
+		switch strings.TrimPrefix(refspec, "+") {
+		case allBranches, thisBranch:
+			return true
+		}
+	}
+	return false
 }
 
 // setUltimateTrust sets ultimate trust (level 6) on a GPG key so that

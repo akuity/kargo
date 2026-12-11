@@ -132,28 +132,76 @@ api:
 
 ### API TLS
 
-By default, Kargo will enable TLS directly on the API server using a
-self-signed certificate issued by [cert-manager](https://cert-manager.io/).
+By default, Kargo enables TLS directly on the API server, using a certificate
+that [cert-manager](https://cert-manager.io/) issues from a CA it creates for
+the chart. Clients will not trust that CA unless configured to.
 
 :::note
 
-When making use of the self-signed certificate option, cert-manager must be
-installed in the cluster.
+With the default configuration, cert-manager must be installed in the cluster.
 
 :::
 
-To supply your own certificate, set the following configuration:
+To have cert-manager issue the certificate from an issuer of your choosing,
+reference that issuer in the same form as a cert-manager `Certificate`'s
+`spec.issuerRef`. The certificate names only the API server's public host, so
+an ACME issuer, such as one backed by Let's Encrypt, works here:
 
 ```yaml
 api:
   tls:
-    selfSignedCert: false
+    certManager:
+      issuerRef:
+        name: letsencrypt
+        kind: ClusterIssuer
 ```
 
-When setting `selfSignedCert` to `false`, a
+To supply your own certificate instead, name an existing
 [TLS `Secret`](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets)
-with the name `kargo-api-cert` is expected to exist in the same namespace as
-the API server.
+in the same namespace as the API server. The chart then creates no certificate
+for the API server.
+
+```yaml
+api:
+  tls:
+    existingSecret: my-api-cert
+```
+
+#### Internal TLS
+
+Kargo's components inside the cluster, such as the controller, reach the API
+server on a separate, internal port, through the `kargo-api-internal` `Service`,
+which is never exposed outside the cluster. That port has its own TLS settings,
+under `api.internal.tls`, which are independent of `api.tls`. By default, its
+certificate comes from the same CA that cert-manager creates for the chart, and
+the controller trusts it automatically.
+
+The same options are available as for the API server's public port, but a
+certificate from your own issuer or `Secret` must be valid for
+`kargo-api-internal.<namespace>.svc`. Public certificate authorities do not
+issue certificates for in-cluster names, so it must come from a private CA. If
+the controller does not already trust that CA, supply it using
+`controller.cabundle`.
+
+```yaml
+api:
+  internal:
+    tls:
+      certManager:
+        issuerRef:
+          name: my-private-issuer
+          kind: ClusterIssuer
+```
+
+To serve plain HTTP on the internal port, regardless of the public port's
+settings:
+
+```yaml
+api:
+  internal:
+    tls:
+      enabled: false
+```
 
 #### Terminating TLS
 
@@ -216,29 +264,42 @@ api:
 
 #### Ingress TLS
 
-By default, Kargo will enable TLS on the `Ingress` resource using a self-signed
-certificate using [cert-manager](https://cert-manager.io).
+By default, Kargo enables TLS on the `Ingress` resource, using a certificate
+that [cert-manager](https://cert-manager.io/) issues from a CA it creates for
+the chart. Browsers will not trust that CA.
 
 :::note
 
-When making use of the self-signed certificate option, cert-manager must be
-installed in the cluster.
+With the default configuration, cert-manager must be installed in the cluster.
 
 :::
 
-To supply your own certificate, set the following configuration:
+To have cert-manager issue the certificate from an issuer of your choosing,
+reference that issuer in the same form as a cert-manager `Certificate`'s
+`spec.issuerRef`. This certificate names only the API server's public host, so
+an ACME issuer, such as one backed by Let's Encrypt, works here:
 
 ```yaml
 api:
   ingress:
     tls:
-      selfSignedCert: false
+      certManager:
+        issuerRef:
+          name: letsencrypt
+          kind: ClusterIssuer
 ```
 
-When setting `selfSignedCert` to `false`, the `Ingress` resource expects a
+To supply your own certificate instead, name an existing
 [TLS `Secret`](https://kubernetes.io/docs/concepts/services-networking/ingress/#tls)
-with the name `kargo-api-ingress-cert` to exist in the same namespace as the
-API server.
+in the same namespace as the API server. The chart then creates no certificate
+for the `Ingress` resource.
+
+```yaml
+api:
+  ingress:
+    tls:
+      existingSecret: my-api-ingress-cert
+```
 
 ### API Request Logs
 
@@ -454,15 +515,15 @@ policy controls how this integration is performed.
 
 Four options are available, forming a spectrum from least to most conservative:
 
-- `AlwaysRebase`: Unconditionally uses `pull --rebase` to integrate remote
-  changes. This preserves linear history but may re-sign commits that Kargo did
+- `AlwaysRebase`: Unconditionally rebases local commits onto the remote
+  branch. This preserves linear history but may re-sign commits that Kargo did
   not author or strip existing signatures from commits.
 
-- `RebaseOrMerge`: Uses `pull --rebase` when a signature-trust analysis
+- `RebaseOrMerge`: Rebases local commits when a signature-trust analysis
   determines it is safe, and falls back to a merge commit otherwise. This
   preserves linear history when possible without undermining trust.
 
-- `RebaseOrFail`: Uses `pull --rebase` when the signature-trust analysis
+- `RebaseOrFail`: Rebases local commits when the signature-trust analysis
   determines it is safe, and fails the push step otherwise. This puts
   constraints on promotion process design and treats the failure scenario as
   worthy of human investigation.
@@ -809,11 +870,26 @@ section of the user guide.
 
 ## Database Configuration
 
-Kargo's management controller mirrors Project identities into a PostgreSQL
-database; Kubernetes remains the source of truth. The chart provides that
-database, either the minimal PostgreSQL bundled with the chart or a reference to
-an external one, and points the management controller at whichever is
-configured.
+Kargo keeps some of its state in a PostgreSQL database. The management
+controller mirrors Projects, Stages, and Promotions into it, with Kubernetes
+remaining their source of truth; Promotion rows are kept as a history after
+the Promotions themselves are garbage collected, and a Promotion deleted
+before it finished is recorded as aborted. Targets live only there,
+managed through Kargo's API rather than as Kubernetes resources. The chart provides that database, either
+the minimal PostgreSQL bundled with the chart or a reference to an external
+one, and points the components that use it at whichever is configured.
+
+:::note
+A Target belongs to the Project it is named under. Deleting a Project does not
+yet delete its Targets, so a Project re-created under the same name has the
+Targets of the one it replaced. Back up the database together with the
+cluster, since Targets live only in the database.
+
+Target is no longer a custom resource, and the chart no longer installs a CRD
+for it. Upgrading removes the `targets.kargo.akuity.io` CRD and, with it, any
+Target custom resources created by earlier versions; they are not migrated.
+Recreate the Targets you still need through the API after upgrading.
+:::
 
 ### Bundled PostgreSQL
 

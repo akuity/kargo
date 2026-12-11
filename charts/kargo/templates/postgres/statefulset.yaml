@@ -20,7 +20,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "kargo.labels" . | nindent 8 }}
+        {{- include "kargo.bundledPodLabels" . | nindent 8 }}
         {{- include "kargo.postgres.labels" . | nindent 8 }}
       {{- with (mergeOverwrite (deepCopy .Values.global.podLabels) .Values.database.postgres.podLabels) }}
         {{- range $key, $value := . }}
@@ -39,6 +39,11 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: kargo-postgres
+      automountServiceAccountToken: {{ .Values.database.postgres.automountServiceAccountToken | default false }}
+      {{- /* Makes the data volume writable by the image's postgres group. */}}
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
       {{- with .Values.database.postgres.affinity | default .Values.global.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}

@@ -9,27 +9,35 @@ import (
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	k8sevent "github.com/akuity/kargo/pkg/event/kubernetes"
-	"github.com/akuity/kargo/pkg/kubernetes/event"
+	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/event"
+	natsevent "github.com/akuity/kargo/pkg/event/nats"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/os"
+	"github.com/akuity/kargo/pkg/password"
+	reconcilernats "github.com/akuity/kargo/pkg/reconciler/nats"
 	"github.com/akuity/kargo/pkg/server"
 	"github.com/akuity/kargo/pkg/server/auth/authz"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
 	"github.com/akuity/kargo/pkg/telemetry"
+	tlsutils "github.com/akuity/kargo/pkg/tls"
 	"github.com/akuity/kargo/pkg/types"
 	versionpkg "github.com/akuity/kargo/pkg/x/version"
 )
 
 type apiOptions struct {
+	Database   database.Config
 	KubeConfig string
 	QPS        float32
 	Burst      int
 
-	BindAddress string
-	Port        string
+	BindAddress  string
+	Port         string
+	InternalPort string
+	TLS          *tlsutils.Config
+	InternalTLS  *tlsutils.Config
 
 	Logger *logging.Logger
 }
@@ -66,12 +74,16 @@ func newAPICommand() *cobra.Command {
 }
 
 func (o *apiOptions) complete() {
+	o.Database = database.ConfigFromEnv()
 	o.KubeConfig = os.GetEnv("KUBECONFIG", "")
 	o.QPS = types.MustParseFloat32(os.GetEnv("KUBE_API_QPS", "50.0"))
 	o.Burst = types.MustParseInt(os.GetEnv("KUBE_API_BURST", "300"))
 
 	o.BindAddress = os.GetEnv("BIND_ADDRESS", "0.0.0.0")
 	o.Port = os.GetEnv("PORT", "8080")
+	o.InternalPort = os.GetEnv("INTERNAL_PORT", "8081")
+	o.TLS = tlsutils.ConfigFromEnv("")
+	o.InternalTLS = tlsutils.ConfigFromEnv("INTERNAL")
 
 	logLevel, logFormat := getLogVars()
 
@@ -89,6 +101,20 @@ func (o *apiOptions) run(ctx context.Context) error {
 	defer shutdownTelemetry()
 
 	serverCfg := config.ServerConfigFromEnv()
+	if serverCfg.AdminConfig != nil {
+		if err = password.Validate(serverCfg.AdminConfig.HashedPassword); err != nil {
+			return fmt.Errorf(
+				"invalid admin account password hash (generate one with `kargo hash-password`): %w",
+				err,
+			)
+		}
+	}
+
+	natsConn, err := connectNATS(logging.ContextWithLogger(ctx, o.Logger))
+	if err != nil {
+		return err
+	}
+	defer natsConn.Close()
 
 	restCfg, err := kubernetes.GetRestConfig(ctx, o.KubeConfig)
 	if err != nil {
@@ -147,16 +173,60 @@ func (o *apiOptions) run(ctx context.Context) error {
 		)
 	}
 
-	recorder, shutdown := event.NewRecorderWithShutdown(
-		ctx,
-		kubeClient.InternalClient().Scheme(),
-		kubeClient.InternalClient(),
+	sender := natsevent.NewDefaultingEventSender(
+		natsConn,
+		event.EventsSubjectPrefix,
 		"api",
 	)
-	sender := k8sevent.NewEventSenderWithShutdown(
-		recorder, shutdown,
-	)
 	defer sender.Shutdown()
+
+	// Writes to the resources in the database are announced to the
+	// controllers that drive them.
+	internalEvents := reconcilernats.NewPublisher(natsConn, "api")
+	defer internalEvents.Shutdown()
+
+	// The database holds Targets. It is optional: without it, the endpoints
+	// that serve them respond 501.
+	var db *database.Queries
+	if o.Database.Configured() {
+		pool, poolErr := database.Open(ctx, o.Database, "kargo-api")
+		if poolErr != nil {
+			return poolErr
+		}
+		defer pool.Close()
+		db = database.New(pool)
+	} else {
+		o.Logger.Info("no database is configured; Targets are unavailable")
+	}
+
+	l, err := net.Listen("tcp", fmt.Sprintf("%s:%s", o.BindAddress, o.Port))
+	if err != nil {
+		return fmt.Errorf("error creating listener: %w", err)
+	}
+	defer l.Close()
+	if l, err = tlsListener(ctx, l, o.TLS); err != nil {
+		return fmt.Errorf("error setting up TLS: %w", err)
+	}
+
+	internalL, err := net.Listen(
+		"tcp",
+		fmt.Sprintf("%s:%s", o.BindAddress, o.InternalPort),
+	)
+	if err != nil {
+		return fmt.Errorf("error creating internal listener: %w", err)
+	}
+	defer internalL.Close()
+	if internalL, err = tlsListener(ctx, internalL, o.InternalTLS); err != nil {
+		return fmt.Errorf("error setting up internal TLS: %w", err)
+	}
+
+	o.Logger.Info(
+		"Server is listening",
+		"tls", o.TLS != nil,
+		"address", l.Addr().String(),
+		"internalTLS", o.InternalTLS != nil,
+		"internalAddress", internalL.Addr().String(),
+	)
 
 	srv := server.NewServer(
 		serverCfg,
@@ -167,14 +237,11 @@ func (o *apiOptions) run(ctx context.Context) error {
 			rbac.RolesDatabaseConfigFromEnv(),
 		),
 		sender,
+		db,
+		internalEvents,
 	)
-	l, err := net.Listen("tcp", fmt.Sprintf("%s:%s", o.BindAddress, o.Port))
-	if err != nil {
-		return fmt.Errorf("error creating listener: %w", err)
-	}
-	defer l.Close()
 
-	if err = srv.Serve(ctx, l); err != nil {
+	if err = srv.Serve(ctx, l, internalL); err != nil {
 		return fmt.Errorf("error serving API: %w", err)
 	}
 	return nil

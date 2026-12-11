@@ -59,9 +59,10 @@ spec:
                 items:
                   description: |-
                     DeepLink defines a configurable external link that is rendered in the UI
-                    when viewing a Freight or Stage resource. The URL is an expression evaluated
-                    against the resource. The optional If field is an expression condition;
-                    when set, the link is only shown when the expression evaluates to true.
+                    when viewing a Freight or Stage resource. The URL may contain expr-lang
+                    expressions offset by ${{ }}, evaluated against the resource. The optional
+                    If field is a ${{ }} expression that must evaluate to a boolean; when set,
+                    the link is only shown when it evaluates to true.
                   properties:
                     description:
                       description: |-
@@ -70,16 +71,18 @@ spec:
                       type: string
                     if:
                       description: |-
-                        If is an optional expression condition. When set, the link is only shown
-                        when the expression evaluates to true.
+                        If is an optional expr-lang expression, offset by ${{ }}, that must
+                        evaluate to a boolean. When set, the link is shown only when it
+                        evaluates to true.
                       type: string
                     title:
                       description: Title is the display label for the link.
                       minLength: 1
                       type: string
                     url:
-                      description: URL is an expression that resolves to the link's
-                        href.
+                      description: |-
+                        URL is the link's href. It may contain expr-lang expressions offset by
+                        ${{ }}, evaluated against the resource as freight or stage.
                       minLength: 1
                       type: string
                   required:
@@ -456,9 +459,10 @@ spec:
                 items:
                   description: |-
                     DeepLink defines a configurable external link that is rendered in the UI
-                    when viewing a Freight or Stage resource. The URL is an expression evaluated
-                    against the resource. The optional If field is an expression condition;
-                    when set, the link is only shown when the expression evaluates to true.
+                    when viewing a Freight or Stage resource. The URL may contain expr-lang
+                    expressions offset by ${{ }}, evaluated against the resource. The optional
+                    If field is a ${{ }} expression that must evaluate to a boolean; when set,
+                    the link is only shown when it evaluates to true.
                   properties:
                     description:
                       description: |-
@@ -467,16 +471,18 @@ spec:
                       type: string
                     if:
                       description: |-
-                        If is an optional expression condition. When set, the link is only shown
-                        when the expression evaluates to true.
+                        If is an optional expr-lang expression, offset by ${{ }}, that must
+                        evaluate to a boolean. When set, the link is shown only when it
+                        evaluates to true.
                       type: string
                     title:
                       description: Title is the display label for the link.
                       minLength: 1
                       type: string
                     url:
-                      description: URL is an expression that resolves to the link's
-                        href.
+                      description: |-
+                        URL is the link's href. It may contain expr-lang expressions offset by
+                        ${{ }}, evaluated against the resource as freight or stage.
                       minLength: 1
                       type: string
                   required:
@@ -915,9 +921,14 @@ spec:
                             For cluster-scoped webhook receivers, the referenced Secret must be in the
                             designated "system resources" namespace.
 
-                            The secret is expected to contain a `secret-token` key containing the
-                            shared secret specified when registering the webhook in GitLab. For more
-                            information about this token, please refer to the GitLab documentation:
+                            The Secret is expected to contain a `signing-token` key, a `secret-token`
+                            key, or both. `signing-token` holds the signing token GitLab generated
+                            for the webhook and is used to verify each request's signature.
+                            `secret-token` holds the secret token specified when registering the
+                            webhook in GitLab and is compared with each request's X-Gitlab-Token
+                            header. When both keys are present, requests must pass both checks. For
+                            more information about these tokens, please refer to the GitLab
+                            documentation:
                               https://docs.gitlab.com/user/project/integrations/webhooks/
                           properties:
                             name:

@@ -1,5 +1,3 @@
-import { faTruck } from '@fortawesome/free-solid-svg-icons';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Descriptions, Flex, Select, Space, Table, Tag, Typography } from 'antd';
 import { formatDistance } from 'date-fns';
 import { useMemo } from 'react';
@@ -8,6 +6,7 @@ import { useEffect } from 'react';
 import { generatePath, Link, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
+import { getFreightDiscoveredAt } from '@ui/features/project/pipelines/freight/get-freight-discovered-at';
 import { shortVersion } from '@ui/features/project/pipelines/freight/short-version-utils';
 import { Freight, FreightReference, FreightRequest, StageStatus } from '@ui/gen/api/v2/models';
 
@@ -151,7 +150,7 @@ export const FreightHistory = ({
         <Table.Column<FreightReference>
           title='Created at'
           render={(_, record) => {
-            const freightCreation = freightMap[record?.name || '']?.metadata?.creationTimestamp;
+            const freightCreation = getFreightDiscoveredAt(freightMap[record?.name || '']);
 
             if (freightCreation) {
               return (
@@ -200,7 +199,6 @@ export const FreightHistory = ({
             freightMap[record?.name || ''] && (
               <Button
                 size='small'
-                icon={<FontAwesomeIcon icon={faTruck} />}
                 onClick={() =>
                   navigate(
                     generatePath(paths.promote, {

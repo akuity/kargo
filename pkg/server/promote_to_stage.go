@@ -16,6 +16,7 @@ import (
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/server/auth/can"
+	"github.com/akuity/kargo/pkg/server/request"
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
@@ -38,8 +39,11 @@ func (s *server) recordPromotionCreatedEvent(
 		msg += fmt.Sprintf(" by %q", actor)
 	}
 
-	evt := event.NewPromotionCreated(msg, actor, p, f)
-	if err := s.sender.Send(ctx, evt); err != nil {
+	evt, err := event.NewPromotionCreated(msg, actor, p, f)
+	if err == nil {
+		err = s.sender.Send(ctx, evt)
+	}
+	if err != nil {
 		logging.LoggerFromContext(ctx).Error(err, "Error when publishing new promotion event")
 	}
 }
@@ -52,6 +56,13 @@ type promoteToStageRequest struct {
 	// set, the promotion webhook resolves it to the current auto-promotion
 	// candidate. Exactly one of Freight, FreightAlias, or Origin must be set.
 	Origin string `json:"origin,omitempty"`
+	// Targets is a list of target names to promote to. If set to `nil` - selects all targets for the stage.
+	// If non-nil, should be a subset of targets selected by the stage, empty list is an error.
+	Targets []string `json:"targets,omitempty"`
+	// UpdateStrategy configures overrides for maxConcurrent and maxErrors for this request.
+	// Percentage values are calculated based on the total stage targets and not just ones selected for promotion
+	// If nil - calculated from the stages updateStrategy based on the number of stage targets.
+	UpdateStrategy *kargoapi.TargetUpdateStrategy `json:"updateStrategy,omitempty"`
 } // @name PromoteToStageRequest
 
 // @id PromoteToStage
@@ -65,9 +76,14 @@ type promoteToStageRequest struct {
 // @Param project path string true "Project name"
 // @Param stage path string true "Stage name"
 // @Param body body promoteToStageRequest true "Promote request"
-// @Description A Stage that selects Targets yields a PromotionRequest, which fans
-// @Description the Freight out to each of them, in place of a single Promotion.
-// @Success 201 {object} kargoapi.Promotion "Promotion resource, or a PromotionRequest for a Stage that selects Targets"
+// @Description A Stage that selects Targets yields, in place of a single
+// @Description Promotion, a PromotionRollout that fans the Freight out to
+// @Description each of them. The body's targets and updateStrategy narrow
+// @Description which Targets are promoted to and at what pace. A
+// @Description PromotionRollout is not created for a Stage that governs no
+// @Description Targets: the response is a 409 until its selectors match one.
+// @Description A server without a database answers 501.
+// @Success 201 {object} kargoapi.Promotion "Promotion; a PromotionRollout for a Stage with Targets"
 // @Router /v1beta1/projects/{project}/stages/{stage}/promotions [post]
 func (s *server) promoteToStage(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -75,7 +91,7 @@ func (s *server) promoteToStage(c *gin.Context) {
 	stageName := c.Param("stage")
 
 	var req promoteToStageRequest
-	if !bindJSONOrError(c, &req) {
+	if !request.BindJSON(c, &req) {
 		return
 	}
 
@@ -92,7 +108,6 @@ func (s *server) promoteToStage(c *gin.Context) {
 		))
 		return
 	}
-
 	stage, err := s.getStageFn(
 		ctx,
 		s.client,
@@ -122,9 +137,9 @@ func (s *server) promoteToStage(c *gin.Context) {
 		if stage.IsTargetAware() {
 			// Promotion by origin relies on the Promotion defaulting webhook to
 			// resolve the origin to a candidate Freight at admission time.
-			// PromotionRequests have no such webhook, so there is nothing to resolve
-			// the origin. Refuse rather than silently create a Promotion that
-			// bypasses the Stage's Targets.
+			// PromotionRollouts have no such webhook, so there is nothing to
+			// resolve the origin. Refuse rather than silently create a
+			// Promotion that bypasses the Stage's Targets.
 			_ = c.Error(libhttp.ErrorStr(
 				fmt.Sprintf(
 					"promotion by origin is not supported for Stage %q, which selects Targets",
@@ -200,50 +215,58 @@ func (s *server) promoteToStage(c *gin.Context) {
 		return
 	}
 
-	// A Stage that selects Targets fans Freight out to them via a PromotionRequest
-	// rather than promoting to itself with a single Promotion.
+	// A Stage that selects Targets fans Freight out to them via a
+	// PromotionRollout rather than promoting to itself with a single
+	// Promotion.
 	if stage.IsTargetAware() {
-		// Both the Target lookup and the create go through the internal client.
-		// PromotionRequests are system-owned, and the promote-verb check above
-		// IS the authorization decision for this request; which Targets the
-		// Stage governs is a detail of carrying it out. Resolving as the user
-		// would also break the kargo-promoter role, which holds the promote
-		// verb but no permission to list Targets.
-		promotionRequest, prErr := api.NewPromotionRequest(
-			ctx, s.client.InternalClient(), stage, freight.Name,
+		// A nil list of Targets asks for all of them; an empty one is an
+		// error.
+		if req.Targets != nil && len(req.Targets) == 0 {
+			_ = c.Error(libhttp.Error(fmt.Errorf("target list cannot be empty"), http.StatusBadRequest))
+			return
+		}
+		rollout, rolloutErr := s.createPromotionRollout(
+			ctx, stage, freight, req.Targets, req.UpdateStrategy,
 		)
-		if prErr != nil {
-			_ = c.Error(prErr)
+		if rolloutErr != nil {
+			_ = c.Error(rolloutErr)
 			return
 		}
-		if u, ok := user.IdentityFromContext(ctx); ok {
-			api.SetCreateActorAnnotation(promotionRequest, u.Actor())
-		}
-		if err = s.client.InternalClient().Create(ctx, promotionRequest); err != nil {
-			_ = c.Error(err)
-			return
-		}
-		// No event is recorded: Kargo's promotion events carry a Promotion, and
-		// a PromotionRequest has none of its own.
-		c.JSON(http.StatusCreated, promotionRequest)
+		c.JSON(http.StatusCreated, rollout)
 		return
 	}
 
 	// Create the Promotion. The defaulting webhook fills in the rest from
 	// the Stage's PromotionTemplate.
-	promotion := api.NewMinimalPromotion(stage, freight.Name)
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		api.SetCreateActorAnnotation(promotion, u.Actor())
-	}
-
-	if err := s.createPromotionFn(ctx, promotion); err != nil {
+	newPromo, err := s.createPromotion(ctx, stage, freight)
+	if err != nil {
 		_ = c.Error(err)
 		return
 	}
 
-	if s.sender != nil {
-		s.recordPromotionCreatedEvent(ctx, promotion, freight)
-	}
+	c.JSON(http.StatusCreated, newPromo)
+}
 
-	c.JSON(http.StatusCreated, promotion)
+func (s *server) createPromotion(
+	ctx context.Context,
+	stage *kargoapi.Stage,
+	freight *kargoapi.Freight,
+) (*kargoapi.Promotion, error) {
+	newPromo := api.NewMinimalPromotion(stage, freight.Name)
+
+	var actor string
+	if u, ok := user.IdentityFromContext(ctx); ok {
+		actor = u.Actor()
+	}
+	if actor != "" {
+		api.SetCreateActorAnnotation(newPromo, actor)
+	}
+	// FIXME: resolve name conflict
+	if err := s.createPromotionFn(ctx, newPromo); err != nil {
+		return nil, err
+	}
+	if s.sender != nil {
+		s.recordPromotionCreatedEvent(ctx, newPromo, freight)
+	}
+	return newPromo, nil
 }

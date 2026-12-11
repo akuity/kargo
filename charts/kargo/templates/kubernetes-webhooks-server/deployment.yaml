@@ -1,5 +1,6 @@
 {{- if and .Values.workloads.install .Values.webhooksServer.enabled }}
 {{- $kc := .Values.webhooksServer.kubeconfigSecrets.kargo | default .Values.kubeconfigSecrets.kargo }}
+{{- $trustStore := dict "component" "webhooksServer" "context" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,6 +42,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: kargo-webhooks-server
+      automountServiceAccountToken: {{ .Values.webhooksServer.automountServiceAccountToken }}
       {{- with .Values.webhooksServer.affinity | default .Values.global.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
@@ -75,6 +77,7 @@ spec:
               containerName: webhooks-server
               divisor: "1"
               resource: {{ include "kargo.selectCpuResourceField" (dict "resources" .Values.webhooksServer.resources) }}
+        {{- include "kargo.nats.env" . | nindent 8 }}
         {{- with (concat .Values.global.env .Values.webhooksServer.env) }}
         {{- tpl (toYaml .) $ | nindent 8 }}
         {{- end }}
@@ -94,6 +97,7 @@ spec:
           protocol: TCP
         {{- end }}
         volumeMounts:
+        {{- include "kargo.nats.volumeMount" . | nindent 8 }}
         - mountPath: /tmp/k8s-webhook-server/serving-certs
           name: cert
           readOnly: true
@@ -101,6 +105,9 @@ spec:
         - mountPath: /etc/kargo/kubeconfigs
           name: kubeconfigs
           readOnly: true
+        {{- end }}
+        {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+        {{- include "kargo.cabundle.volumeMount" $trustStore | nindent 8 }}
         {{- end }}
         {{- with .Values.webhooksServer.volumeMounts }}
         {{- toYaml . | nindent 8 }}
@@ -114,20 +121,29 @@ spec:
       {{- with .Values.webhooksServer.containers }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
-      {{- with .Values.webhooksServer.initContainers }}
+      {{- if or (include "kargo.cabundle.enabled" $trustStore) .Values.webhooksServer.initContainers }}
       initContainers:
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.initContainer" (merge (dict "securityContext" (.Values.webhooksServer.securityContext | default .Values.global.securityContext)) $trustStore) | nindent 6 }}
+      {{- end }}
+      {{- with .Values.webhooksServer.initContainers }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
+      {{- end }}
       volumes:
+      {{- include "kargo.nats.volume" . | nindent 6 }}
       - name: cert
         secret:
           defaultMode: 0644
-          secretName: {{ .Values.webhooksServer.tls.secretName }}
+          secretName: {{ .Values.webhooksServer.tls.existingSecret | default "kargo-webhooks-server-cert" }}
       {{- if $kc }}
       - name: kubeconfigs
         secret:
           defaultMode: 0644
           secretName: {{ $kc }}
+      {{- end }}
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.volumes" $trustStore | nindent 6 }}
       {{- end }}
       {{- with .Values.webhooksServer.volumes }}
       {{- toYaml . | nindent 6 }}

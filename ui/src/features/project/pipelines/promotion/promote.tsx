@@ -19,6 +19,7 @@ import { isStageControlFlow, isStageTargetAware } from '../nodes/stage-meta-util
 import { FreightDetails } from './freight-details';
 import styles from './promote.module.less';
 import { isPromotionWindowClosed, promotionWindowClosedMessage } from './promotion-window';
+import { useNavigatePromotion } from './use-navigate-promotion';
 
 type PromoteProps = ModalComponentProps & {
   stage: Stage;
@@ -28,6 +29,7 @@ type PromoteProps = ModalComponentProps & {
 export const Promote = (props: PromoteProps) => {
   const actionContext = useActionContext();
   const navigate = useNavigate();
+  const navigatePromotion = useNavigatePromotion();
   const { promoteTabs } = useExtensionsContext();
 
   const dictionaryContext = useDictionaryContext();
@@ -47,9 +49,9 @@ export const Promote = (props: PromoteProps) => {
   const promoteActionMutation = usePromoteToStage({
     mutation: {
       onSuccess: (response) => {
-        // A target-aware Stage promotes through a PromotionRequest, so the
-        // response is a PromotionRequest and there is no Promotion to open.
-        // Send the user to the Stage's Promotions tab, where the request and
+        // A target-aware Stage promotes through a PromotionRollout, so the
+        // response is a PromotionRollout and there is no Promotion to open.
+        // Send the user to the Stage's Promotions tab, where the rollout and
         // whatever it reports are listed.
         if (isStageTargetAware(props.stage)) {
           navigate(
@@ -64,12 +66,7 @@ export const Promote = (props: PromoteProps) => {
         }
 
         // navigate
-        navigate(
-          generatePath(paths.promotion, {
-            name: projectName,
-            promotionId: response.data?.metadata?.name
-          })
-        );
+        navigatePromotion(projectName, response.data?.metadata?.name);
 
         actionContext?.cancel();
       }

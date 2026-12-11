@@ -56,6 +56,12 @@ type WorkTree interface {
 	Dir() string
 	// Fetch fetches updates from the remote repository.
 	Fetch(ctx context.Context, opts *FetchOptions) error
+	// FetchCommits fetches those of the specified commits, given by full commit
+	// IDs, that are not already present in the repository. In a shallow
+	// repository, each is fetched without its history. The remote repository's
+	// server must allow fetching commits by ID; if it refuses, FetchCommits
+	// returns an error saying so.
+	FetchCommits(ctx context.Context, commitIDs []string) error
 	// HasDiffs returns a bool indicating whether the working tree currently
 	// contains any differences from what's already at the head of the current
 	// branch.
@@ -171,7 +177,7 @@ func LoadWorkTree(
 	if err = w.loadHomeDir(ctx); err != nil {
 		return nil, fmt.Errorf("error reading repo home dir from config: %w", err)
 	}
-	if err = w.loadURLs(ctx); err != nil {
+	if err = w.loadURL(ctx); err != nil {
 		return nil,
 			fmt.Errorf(`error reading URL of remote "origin" from config: %w`, err)
 	}
@@ -246,7 +252,7 @@ func (w *workTree) Checkout(ctx context.Context, branch string) error {
 	)); err != nil {
 		return fmt.Errorf(
 			"error checking out branch %q from repo %q: %w",
-			branch, w.originalURL, err,
+			branch, w.url, err,
 		)
 	}
 	return nil
@@ -293,6 +299,9 @@ func (w *workTree) Commit(
 			return fmt.Errorf(
 				"error setting up author + committer information for commit command: %w", err,
 			)
+		}
+		if err = w.disableAutoMaintenance(ctx, homeDir); err != nil {
+			return err
 		}
 	}
 
@@ -345,7 +354,7 @@ func (w *workTree) CreateChildBranch(ctx context.Context, branch string) error {
 	)); err != nil {
 		return fmt.Errorf(
 			"error creating new branch %q for repo %q: %w",
-			branch, w.originalURL, err,
+			branch, w.url, err,
 		)
 	}
 	return nil
@@ -357,7 +366,7 @@ func (w *workTree) CreateOrphanedBranch(ctx context.Context, branch string) erro
 	)); err != nil {
 		return fmt.Errorf(
 			"error creating orphaned branch %q for repo %q: %w",
-			branch, w.originalURL, err,
+			branch, w.url, err,
 		)
 	}
 	return w.Clean(ctx)
@@ -393,17 +402,71 @@ func (w *workTree) CurrentBranch(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf(
 			"error checking current branch for repo %q: %w",
-			w.originalURL, err,
+			w.url, err,
 		)
 	}
 	return strings.TrimSpace(string(res)), nil
+}
+
+// unadvertisedObjectMsg appears in git's output when a server refuses to serve
+// a commit requested by ID.
+const unadvertisedObjectMsg = "allow request for unadvertised object"
+
+// FetchCommits implements WorkTree.
+//
+// Equivalent to:
+//
+//	git fetch --no-tags [--depth=1] origin <commit ID>...
+func (w *workTree) FetchCommits(ctx context.Context, commitIDs []string) error {
+	for _, id := range commitIDs {
+		if !isCommitID(id) {
+			return fmt.Errorf("%q is not a full commit ID", id)
+		}
+	}
+	missing, err := w.missingCommits(ctx, commitIDs)
+	if err != nil {
+		return err
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	shallow, err := w.isShallow(ctx)
+	if err != nil {
+		return err
+	}
+	args := []string{"fetch", "--no-tags"}
+	if shallow {
+		// Fetching a commit's history into a shallow repository could pull in far
+		// more than was asked for.
+		args = append(args, "--depth", "1")
+	}
+	args = append(args, "origin")
+	args = append(args, missing...)
+	if _, err = libExec.Exec(w.buildGitCommand(ctx, args...)); err != nil {
+		return fmt.Errorf(
+			"error fetching commits %v from repo %q: %w",
+			missing, w.url, explainCommitFetchError(err),
+		)
+	}
+	return nil
+}
+
+// explainCommitFetchError adds an explanation to err if it reports that the
+// server refused to serve a commit requested by ID.
+func explainCommitFetchError(err error) error {
+	var exitErr *libExec.ExitError
+	if errors.As(err, &exitErr) &&
+		bytes.Contains(exitErr.Output, []byte(unadvertisedObjectMsg)) {
+		return fmt.Errorf("server does not support fetching commits by ID: %w", err)
+	}
+	return err
 }
 
 func (w *workTree) DeleteBranch(ctx context.Context, branch string) error {
 	if _, err := libExec.Exec(w.buildGitCommand(
 		ctx, "branch", "--delete", "--force", branch,
 	)); err != nil {
-		return fmt.Errorf("error deleting branch %q for repo %q: %w", branch, w.accessURL, err)
+		return fmt.Errorf("error deleting branch %q for repo %q: %w", branch, w.url, err)
 	}
 	return nil
 }
@@ -423,7 +486,9 @@ func (w *workTree) Fetch(ctx context.Context, opts *FetchOptions) error {
 		opts = &FetchOptions{}
 	}
 	args := []string{"fetch", "origin"}
+	ref := branchRefPrefix + "*"
 	if opts.Branch != "" {
+		ref = branchRefPrefix + opts.Branch
 		args = append(args,
 			fmt.Sprintf("+refs/heads/%s:refs/remotes/origin/%s",
 				opts.Branch, opts.Branch,
@@ -437,10 +502,10 @@ func (w *workTree) Fetch(ctx context.Context, opts *FetchOptions) error {
 	}
 	if _, err := libExec.Exec(w.buildGitCommand(ctx, args...)); err != nil {
 		return fmt.Errorf(
-			"error fetching from repo %q: %w", w.originalURL, err,
+			"error fetching from repo %q: %w", w.url, err,
 		)
 	}
-	return nil
+	return w.trackBranches(ctx, []string{ref})
 }
 
 func (w *workTree) GetDiffPathsForCommitID(
@@ -449,32 +514,36 @@ func (w *workTree) GetDiffPathsForCommitID(
 ) ([]string, error) {
 	resBytes, err := libExec.Exec(w.buildGitCommand(
 		ctx,
-		"show", "--pretty=", "--name-status", "--no-renames", "--first-parent", commitID,
+		"show", "--pretty=", "--name-status", "-z", "--no-renames", "--first-parent", commitID,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("error getting diff paths for commit %q: %w", commitID, err)
 	}
 	var paths []string
-	scanner := bufio.NewScanner(bytes.NewReader(resBytes))
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" {
-			continue
-		}
-		// With --no-renames, a moved file is reported as a delete of the old
-		// path and an add of the new path rather than a single rename record,
-		// so --name-status output is always tab-separated as <status>\t<path>.
-		// This naturally surfaces both sides of a move without invoking git's
-		// rename detection, which can warn and fail on commits that change too
-		// many files at once.
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) != 2 {
+	parts := strings.Split(string(resBytes), "\x00")
+	if parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1]
+	}
+	// With --no-renames, a moved file is reported as a delete of the old
+	// path and an add of the new path rather than a single rename record,
+	// so --name-status -z output is always paired as <status>\0<path>\0.
+	// This naturally surfaces both sides of a move without invoking git's
+	// rename detection, which can warn and fail on commits that change too
+	// many files at once. With -z, paths are not quoted or escaped.
+	if len(parts)%2 != 0 {
+		return nil, fmt.Errorf(
+			"unexpected output from git show for commit %q: %q",
+			commitID, resBytes,
+		)
+	}
+	for i := 0; i < len(parts); i += 2 {
+		if parts[i] == "" {
 			return nil, fmt.Errorf(
 				"unexpected output from git show for commit %q: %q",
-				commitID, line,
+				commitID, resBytes,
 			)
 		}
-		paths = append(paths, parts[1])
+		paths = append(paths, parts[i+1])
 	}
 	return paths, nil
 }
@@ -510,7 +579,7 @@ func (w *workTree) IsRebasing(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("error determining rebase status: %w", err)
 	}
-	rebaseMerge := filepath.Join(w.dir, strings.TrimSpace(string(res)))
+	rebaseMerge := w.absGitPath(strings.TrimSpace(string(res)))
 	if _, err = os.Stat(rebaseMerge); !os.IsNotExist(err) {
 		if err != nil {
 			return false, err
@@ -522,7 +591,7 @@ func (w *workTree) IsRebasing(ctx context.Context) (bool, error) {
 	)); err != nil {
 		return false, fmt.Errorf("error determining rebase status: %w", err)
 	}
-	rebaseApply := filepath.Join(w.dir, strings.TrimSpace(string(res)))
+	rebaseApply := w.absGitPath(strings.TrimSpace(string(res)))
 	if _, err = os.Stat(rebaseApply); !os.IsNotExist(err) {
 		if err != nil {
 			return false, err
@@ -530,6 +599,16 @@ func (w *workTree) IsRebasing(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// absGitPath returns the absolute form of a path printed by
+// git rev-parse --git-path, which is relative to the working tree in a main
+// working tree but already absolute in a linked one.
+func (w *workTree) absGitPath(gitPath string) string {
+	if filepath.IsAbs(gitPath) {
+		return gitPath
+	}
+	return filepath.Join(w.dir, gitPath)
 }
 
 func (w *workTree) LastCommitID(ctx context.Context) (string, error) {
@@ -588,7 +667,7 @@ func (w *workTree) ListCommits(
 	if err != nil {
 		return nil, fmt.Errorf(
 			"error listing commits for repo %q: %w",
-			w.originalURL, err,
+			w.url, err,
 		)
 	}
 
@@ -679,7 +758,7 @@ func (w *workTree) ListTags(ctx context.Context) ([]TagMetadata, error) {
 	)); err != nil {
 		return nil, fmt.Errorf(
 			"error fetching tags from repo %q: %w",
-			w.originalURL, err,
+			w.url, err,
 		)
 	}
 
@@ -719,7 +798,7 @@ func (w *workTree) ListTags(ctx context.Context) ([]TagMetadata, error) {
 	if err != nil {
 		return nil, fmt.Errorf(
 			"error listing tags for repo %q: %w",
-			w.originalURL, err,
+			w.url, err,
 		)
 	}
 
@@ -804,7 +883,9 @@ type PushOptions struct {
 // https://regex101.com/r/f7kTjs/1
 //
 // nolint: lll
-var nonFastForwardRegex = regexp.MustCompile(`(?m)^\s*!\s+\[(?:remote )?rejected].+\((?:non-fast-forward|fetch first|cannot lock ref.*|incorrect old value provided)\)\s*$`)
+var nonFastForwardRegex = regexp.MustCompile(
+	`(?m)^\s*!\s+\[(?:remote )?rejected].+\((?:non-fast-forward|fetch first|cannot lock ref.*|incorrect old value provided)\)\s*$`,
+)
 
 func (w *workTree) Push(ctx context.Context, opts *PushOptions) error {
 	if opts == nil {

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -20,31 +18,6 @@ import (
 	libOIDC "github.com/akuity/kargo/pkg/server/oidc"
 	"github.com/akuity/kargo/pkg/server/user"
 )
-
-// This is self-signed and completely useless CA cert just for testing purposes.
-var dummyCACertBytes = []byte(`-----BEGIN CERTIFICATE-----
-MIIDvzCCAqcCFExIS2KGsSnWD7a8V0zmqhQD+XZ8MA0GCSqGSIb3DQEBCwUAMIGb
-MQswCQYDVQQGEwJVUzEUMBIGA1UECAwLQ29ubmVjdGljdXQxEzARBgNVBAcMClBs
-YWludmlsbGUxEjAQBgNVBAoMCUtyYW5jb3ZpYTEUMBIGA1UECwwLRW5naW5lZXJp
-bmcxGDAWBgNVBAMMD2NhLmtyYW5jb3ZpYS5pbzEdMBsGCSqGSIb3DQEJARYOa2Vu
-dEBha3VpdHkuaW8wHhcNMjMwNzMxMjEzMTM1WhcNMjQwNzMwMjEzMTM1WjCBmzEL
-MAkGA1UEBhMCVVMxFDASBgNVBAgMC0Nvbm5lY3RpY3V0MRMwEQYDVQQHDApQbGFp
-bnZpbGxlMRIwEAYDVQQKDAlLcmFuY292aWExFDASBgNVBAsMC0VuZ2luZWVyaW5n
-MRgwFgYDVQQDDA9jYS5rcmFuY292aWEuaW8xHTAbBgkqhkiG9w0BCQEWDmtlbnRA
-YWt1aXR5LmlvMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwycyalcg
-p7jSBkekhPakfJYYyu8/p5J+kY75Yj7Z+9ed7xTYy3bNJ09OkkUHGUyO39pK1oe/
-dUgsxUC9N0Wqpo2t4+UHyc12rmX8Yi1v4G4mZj5XdV4fGh7CjqFwc3497eVqwLXJ
-qDCDuvT2n5+zcgmt9f8+BUhZJh+lFPywLC62+sD74nT3oE6niREi95O3/SQT79SR
-IeMWNXiZmoTETEX3Jhs1dhkVw/KhrjCXraMKK1Og9FnmLRR3JPYpl76za2MC7i9K
-rzZfU7YW8Aj1sqZrLYuvxnVz4LiB1BaG0Aniz1gGfFDkaP/WvCYeDkyW19kmOyPC
-LHF+4K4dAmXsQwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQBSA3qk72RbsIjKvFGy
-fwg1vpnq00y8ILRKdSYYA2+HifX9R4WyqaYSdo2S9qp+dU1iz4gFgokiut9C+kEc
-zosRma12jmuMum8RfUEGUl/V9KHWjXKoJPbCKijql4InlDN5hFh32bigtgRcj9yE
-1Ya4+nHHtLnUJOHLSRycBQ8BbK6o/fKz/RN4kDPBehWe7hlLmzdlSRfG6GT2tVUq
-pqwF8ujOBXbmjfPqZK8rlFcGtfVotldmaFsnQuEVyO132MDyfHnyDrgqT3Ytsq8d
-EZv4FqnG2KDTlXoV/Ku1ib5vzgQK5fTFfqO5dm5sLM4qQFmLadULaTcNOldyH3KG
-c1e3
------END CERTIFICATE-----`)
 
 func TestGetKeySet(t *testing.T) {
 	const discoPath = "/.well-known/openid-configuration"
@@ -127,37 +100,6 @@ func TestGetKeySet(t *testing.T) {
 				}
 			},
 		},
-		{
-			name: "with Dex proxy and CA cert",
-			setup: func() (*httptest.Server, config.ServerConfig) {
-				mux := http.NewServeMux()
-				srv := httptest.NewServer(mux)
-				t.Cleanup(srv.Close)
-				issuerURL := srv.URL + "/dex"
-				mux.HandleFunc(
-					dexDiscoPath,
-					func(w http.ResponseWriter, _ *http.Request) {
-						_, err := w.Write([]byte(`{
-						"issuer": "` + issuerURL + `",
-						"jwks_uri": "` + issuerURL + `/keys"
-					}`))
-						require.NoError(t, err)
-					},
-				)
-				cfg := config.ServerConfig{
-					DexProxyConfig: &dex.ProxyConfig{
-						ServerAddr: srv.URL,
-						CACertPath: filepath.Join(t.TempDir(), "ca.crt"),
-					},
-					OIDCConfig: &libOIDC.Config{
-						IssuerURL: issuerURL,
-					},
-				}
-				err := os.WriteFile(cfg.DexProxyConfig.CACertPath, dummyCACertBytes, 0o600)
-				require.NoError(t, err)
-				return srv, cfg
-			},
-		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -166,6 +108,53 @@ func TestGetKeySet(t *testing.T) {
 			keyset, err := getKeySet(t.Context(), cfg)
 			require.NoError(t, err)
 			require.NotNil(t, keyset)
+		})
+	}
+}
+
+func TestGetKeySet_UnusableDiscoveryResponse(t *testing.T) {
+	testCases := []struct {
+		name   string
+		status int
+		body   string
+		assert func(*testing.T, error)
+	}{
+		{
+			// Keycloak answers this way while its database is unavailable
+			name:   "error status with JSON body",
+			status: http.StatusInternalServerError,
+			body:   `{"error":"unknown_error"}`,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "unexpected status 500")
+			},
+		},
+		{
+			name:   "no jwks_uri",
+			status: http.StatusOK,
+			body:   `{"issuer":"https://example.com"}`,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "has no jwks_uri")
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(testCase.status)
+					_, err := w.Write([]byte(testCase.body))
+					require.NoError(t, err)
+				},
+			))
+			t.Cleanup(srv.Close)
+			keyset, err := getKeySet(
+				t.Context(),
+				config.ServerConfig{
+					OIDCConfig: &libOIDC.Config{IssuerURL: srv.URL},
+				},
+			)
+			require.Nil(t, keyset)
+			testCase.assert(t, err)
 		})
 	}
 }

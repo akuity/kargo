@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	securejoin "github.com/cyphar/filepath-securejoin"
 	"github.com/google/go-github/v76/github"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/xeipuuv/gojsonschema"
@@ -24,7 +23,7 @@ import (
 	githubprov "github.com/akuity/kargo/pkg/gitprovider/github"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
+	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
 
 const (
@@ -157,8 +156,8 @@ func (g *githubPusher) Run(
 
 func (g *githubPusher) convert(
 	cfg promotion.Config,
-) (builtin.GitHubPushConfig, error) {
-	return validateAndConvert[builtin.GitHubPushConfig](
+) (stepconfig.GitHubPushConfig, error) {
+	return validateAndConvert[stepconfig.GitHubPushConfig](
 		g.schemaLoader, cfg, stepKindGitHubPush,
 	)
 }
@@ -166,22 +165,29 @@ func (g *githubPusher) convert(
 func (g *githubPusher) run(
 	ctx context.Context,
 	stepCtx *promotion.StepContext,
-	cfg builtin.GitHubPushConfig,
+	cfg stepconfig.GitHubPushConfig,
 ) (promotion.StepResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
 	// This is kind of hacky, but we needed to load the working tree to get the
 	// URL of the repository. With that in hand, we can look for applicable
 	// credentials and, if found, reload the work tree with the credentials.
-	path, err := securejoin.SecureJoin(stepCtx.WorkDir, cfg.Path)
-	if err != nil {
-		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, fmt.Errorf(
-			"error joining path %s with work dir %s: %w",
-			cfg.Path, stepCtx.WorkDir, err,
-		)
+	//
+	// cfg.Path is checked as every other Git step checks its path, so a path
+	// leading outside the working directory is reported the same way, even
+	// though the working tree is loaded at its root rather than at cfg.Path.
+	if _, err := promotion.ExternalPath(stepCtx, cfg.Path); err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
+	workTreeRoot, err := checkWorkTreeGitDirs(stepCtx, cfg.Path)
+	if err != nil {
+		return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
+			&promotion.TerminalError{Err: err}
+	}
+	// At the root, Git always finds the working tree's own repository first,
+	// whatever integrating remote changes checks out beneath it.
 	loadOpts := &git.LoadWorkTreeOptions{}
-	workTree, err := git.LoadWorkTree(ctx, path, loadOpts)
+	workTree, err := git.LoadWorkTree(ctx, workTreeRoot, loadOpts)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("error loading working tree from %s: %w", cfg.Path, err)
@@ -217,7 +223,7 @@ func (g *githubPusher) run(
 				"credentials for %s are missing a password/token", workTree.URL(),
 			)}
 	}
-	if workTree, err = git.LoadWorkTree(ctx, path, loadOpts); err != nil {
+	if workTree, err = git.LoadWorkTree(ctx, workTreeRoot, loadOpts); err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("error loading working tree from %s: %w", cfg.Path, err)
 	}
@@ -328,20 +334,7 @@ func (g *githubPusher) run(
 			return g.push(ctx, workTree, pushClient, pushCfg)
 		},
 	); err != nil {
-		if git.IsMergeConflict(err) {
-			// A merge conflict requires manual resolution and no amount of retries
-			// will fix that.
-			return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
-				&promotion.TerminalError{Err: err}
-		}
-		if errors.Is(err, git.ErrRebaseUnsafe) {
-			// The integration policy prohibits merge fallback and rebase is unsafe.
-			// No amount of retries will fix this.
-			return promotion.StepResult{Status: kargoapi.PromotionStepStatusFailed},
-				&promotion.TerminalError{Err: err}
-		}
-		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
-			fmt.Errorf("error pushing commits to remote: %w", err)
+		return pushFailureResult(err)
 	}
 
 	// Sync the local branch with the remote after API replay, since the
@@ -405,8 +398,9 @@ func (g *githubPusher) push(
 ) error {
 	logger := logging.LoggerFromContext(ctx)
 
-	g.acquireBranchLock(workTree.URL(), opts.targetBranch)
-	defer g.releaseBranchLock(workTree.URL(), opts.targetBranch)
+	branchMu := g.getBranchMu(workTree.URL(), opts.targetBranch)
+	branchMu.Lock()
+	defer branchMu.Unlock()
 
 	// The local branch may be behind the remote branch it tracks or may have
 	// diverged from it. Start by integrating any remote changes we don't have
@@ -539,6 +533,16 @@ func (g *githubPusher) push(
 				mergeBase, sourceHead, len(commits), g.cfg.MaxRevisions,
 			),
 		}
+	}
+
+	// Replay reads each commit's signature from the local repository. A shallow
+	// clone may lack some of them, so fetch any that are missing.
+	commitIDs := make([]string, len(commits))
+	for i, commit := range commits {
+		commitIDs[i] = commit.GetSHA()
+	}
+	if err = workTree.FetchCommits(ctx, commitIDs); err != nil {
+		return fmt.Errorf("error fetching commits to replay: %w", err)
 	}
 
 	// Replay commits via GitHub API. The merge base is used as the initial
@@ -798,19 +802,16 @@ func (g *githubPusher) isRetryableError(err error) bool {
 	return errors.As(err, &re)
 }
 
-func (g *githubPusher) acquireBranchLock(repoURL, branch string) {
+// getBranchMu returns the mutex for the given repo + branch, creating it if
+// necessary. masterMu guards the map itself.
+func (g *githubPusher) getBranchMu(repoURL, branch string) *sync.Mutex {
 	key := fmt.Sprintf("%s:%s", repoURL, branch)
-	if _, exists := g.branchMus[key]; !exists {
-		g.masterMu.Lock()
-		if _, exists = g.branchMus[key]; !exists {
-			g.branchMus[key] = &sync.Mutex{}
-		}
-		g.masterMu.Unlock()
+	g.masterMu.Lock()
+	defer g.masterMu.Unlock()
+	mu, exists := g.branchMus[key]
+	if !exists {
+		mu = &sync.Mutex{}
+		g.branchMus[key] = mu
 	}
-	g.branchMus[key].Lock()
-}
-
-func (g *githubPusher) releaseBranchLock(repoURL, branch string) {
-	key := fmt.Sprintf("%s:%s", repoURL, branch)
-	g.branchMus[key].Unlock()
+	return mu
 }

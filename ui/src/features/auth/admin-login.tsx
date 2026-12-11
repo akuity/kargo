@@ -10,13 +10,20 @@ import { zodValidators } from '@ui/utils/validators';
 import { FieldContainer } from '../common/form/field-container';
 
 import { useAuthContext } from './context/use-auth-context';
+import { useLoginButtonProps } from './use-login-button-props';
 
 const formSchema = z.object({
   password: zodValidators.requiredString
 });
 
-export const AdminLogin = () => {
+type Props = {
+  // the page's main action, rather than an alternative to it
+  primary?: boolean;
+};
+
+export const AdminLogin = ({ primary }: Props) => {
   const { login } = useAuthContext();
+  const buttonProps = useLoginButtonProps(primary);
   const { mutate, isPending } = useMutation({
     mutationFn: (password: string) =>
       adminLogin({ headers: { Authorization: `Bearer ${password}` } }),
@@ -40,11 +47,18 @@ export const AdminLogin = () => {
 
   return (
     <form onSubmit={onSubmit}>
-      <FieldContainer label='Password' name='password' control={control}>
-        {({ field }) => <Input {...field} type='password' />}
+      <FieldContainer
+        label='Admin password'
+        name='password'
+        control={control}
+        formItemClassName='!mb-5'
+      >
+        {({ field }) => (
+          <Input {...field} type='password' size='large' autoComplete='current-password' />
+        )}
       </FieldContainer>
-      <Button htmlType='submit' loading={isPending} type='primary' block className='mt-2'>
-        Login
+      <Button {...buttonProps} htmlType='submit' loading={isPending} size='large' block>
+        Sign in
       </Button>
     </form>
   );

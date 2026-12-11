@@ -2,6 +2,8 @@ import { isAfter } from 'date-fns';
 
 import { Freight } from '@ui/gen/api/v2/models';
 
+import { getFreightDiscoveredAt } from './get-freight-discovered-at';
+
 export const catalogueFreights = (freights: Freight[]) => {
   const catalogue = {
     images: new Set<string>(),
@@ -81,12 +83,14 @@ export const filterFreightByVersion = (versions: string[]) => (_freight: Freight
 };
 
 export const filterFreightBySource = (repoURLs: string[]) => (_freight: Freight) => {
+  // Kept as it is when there is nothing to filter: the same object from one
+  // update to the next, so a memoized card is not re-rendered for it.
+  if (repoURLs.includes('') || !repoURLs.length) {
+    return _freight;
+  }
+
   // clone is must
   const freight = { ..._freight };
-
-  if (repoURLs.includes('') || !repoURLs.length) {
-    return freight;
-  }
 
   freight.images = freight.images?.filter((image) => repoURLs.includes(image.repoURL || ''));
 
@@ -105,11 +109,11 @@ export const filterFreightByAlias = (alias: string[]) => (freight: Freight) =>
   alias?.includes(freight?.alias || '');
 
 export const filterFreightByTimerange = (till: Date) => (freight: Freight) => {
-  if (!freight?.metadata?.creationTimestamp) {
+  const discoveredAt = getFreightDiscoveredAt(freight);
+
+  if (!discoveredAt) {
     return false;
   }
 
-  const creationTimestamp = new Date(freight.metadata?.creationTimestamp);
-
-  return isAfter(creationTimestamp, till);
+  return isAfter(discoveredAt, till);
 };

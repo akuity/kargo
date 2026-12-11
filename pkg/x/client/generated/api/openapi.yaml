@@ -1127,12 +1127,22 @@ paths:
       summary: List container images
       tags:
       - Core
-  /v1beta1/projects/{project}/promotion-requests:
+  /v1beta1/projects/{project}/promotion-rollouts:
     get:
       description: |-
-        List PromotionRequest resources from a project's namespace.
-        Returns a PromotionRequestList resource.
-      operationId: ListPromotionRequests
+        List a project's PromotionRollouts, one page at a time, as
+        a PromotionRolloutList resource. A Project or a Stage may
+        have had any number of rollouts, so a list is never more
+        than one page, newest first: the Project's, or a Stage's,
+        or a Stage's of one piece of Freight. When a page is full,
+        the list's metadata.continue names where the next page
+        starts; pass it as continue to read on. With after, a
+        Stage's rollouts numbered above it are listed oldest first
+        instead. With latest, the list is instead each Stage's
+        latest rollouts -- the one it is promoting through, if any,
+        and the newest that has finished, if any -- which is what a
+        reader of a Stage's state wants without reading its history.
+      operationId: ListPromotionRollouts
       parameters:
       - description: Project name
         in: path
@@ -1140,27 +1150,62 @@ paths:
         required: true
         schema:
           type: string
-      - description: Stage filter
+      - description: Only PromotionRollouts of this Stage
         in: query
         name: stage
         schema:
           type: string
+      - description: Only PromotionRollouts of this Freight; requires stage
+        in: query
+        name: freight
+        schema:
+          type: string
+      - description: "Each Stage's latest rollouts, or the named Stage's; takes only\
+          \ stage besides"
+        in: query
+        name: latest
+        schema:
+          type: boolean
+      - description: "Only the Stage's PromotionRollouts numbered above this, oldest\
+          \ first; requires stage"
+        in: query
+        name: after
+        schema:
+          format: int64
+          type: integer
+      - description: "Previous page's metadata.continue; with stage, one of the Stage's;\
+          \ resend after"
+        in: query
+        name: continue
+        schema:
+          type: string
+      - description: "The page size, at most 500; 50 if omitted"
+        in: query
+        name: limit
+        schema:
+          type: integer
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PromotionRequestList"
-          description: PromotionRequestList custom resource
+                $ref: "#/components/schemas/PromotionRolloutList"
+          description: PromotionRolloutList resource
       security:
       - BearerAuth: []
-      summary: List PromotionRequests
+      summary: List PromotionRollouts
       tags:
       - Core
-  /v1beta1/projects/{project}/promotion-requests/{promotion-request}:
+  /v1beta1/projects/{project}/promotion-rollouts/{id}/freight-collection:
     get:
-      description: Retrieve a PromotionRequest resource from a project's namespace.
-      operationId: GetPromotionRequest
+      description: |-
+        Retrieve the FreightCollection a PromotionRollout recorded when
+        it started: the Freight it promotes and, for each other origin
+        its Stage requests Freight from, the Freight carried forward
+        from the Stage's previous rollout. The rollout is named by its
+        id, as a Promotion it created names it. A rollout that has not
+        started, or that recorded no collection, has an empty one.
+      operationId: GetPromotionRolloutFreightCollection
       parameters:
       - description: Project name
         in: path
@@ -1168,9 +1213,9 @@ paths:
         required: true
         schema:
           type: string
-      - description: PromotionRequest name
+      - description: PromotionRollout id
         in: path
-        name: promotion-request
+        name: id
         required: true
         schema:
           type: string
@@ -1179,11 +1224,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PromotionRequest"
-          description: PromotionRequest custom resource
+                $ref: "#/components/schemas/FreightCollection"
+          description: FreightCollection
       security:
       - BearerAuth: []
-      summary: Retrieve a PromotionRequest
+      summary: Retrieve the FreightCollection a PromotionRollout recorded
       tags:
       - Core
   /v1beta1/projects/{project}/promotion-tasks:
@@ -1929,13 +1974,152 @@ paths:
       summary: Retrieve deep links for a Stage resource
       tags:
       - Core
+  /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts:
+    post:
+      description: |-
+        Create a PromotionRollout, which promotes the Freight named
+        in the body to each of the Targets the Stage governs, or to
+        the ones the body names among them. PromotionRollouts are
+        managed through this API rather than as Kubernetes
+        resources. The Stage must select Targets: its selectors are
+        resolved against the project's Targets as the rollout is
+        created, narrowed to the Targets named if any are, and its
+        update strategy, or the one the body gives in its place, is
+        resolved against how many that leaves; both are recorded
+        with the rollout for good. A Target the Stage does not
+        govern is refused. So is a rollout to no Targets: while the
+        Stage governs none, the response is a 409, and the same
+        request succeeds once its selectors match a Target.
+        Everything else about the rollout is assigned by the server.
+        This is a promotion: it requires the promote verb on the
+        Stage. A server without a database responds 501.
+      operationId: CreatePromotionRollout
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Stage name
+        in: path
+        name: stage
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePromotionRolloutRequest"
+        description: Create request
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRollout"
+          description: PromotionRollout resource
+      security:
+      - BearerAuth: []
+      summary: Create a PromotionRollout
+      tags:
+      - Core
+      x-codegen-request-body-name: body
+  /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts/{number}:
+    get:
+      description: |-
+        Retrieve one of a Stage's PromotionRollouts by its number
+        among them.
+      operationId: GetPromotionRollout
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Stage name
+        in: path
+        name: stage
+        required: true
+        schema:
+          type: string
+      - description: PromotionRollout number
+        in: path
+        name: number
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRollout"
+          description: PromotionRollout resource
+      security:
+      - BearerAuth: []
+      summary: Retrieve a PromotionRollout
+      tags:
+      - Core
+  /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts/{number}/abort:
+    post:
+      description: |-
+        Abort one of a Stage's PromotionRollouts, by its number among
+        them. A Pending rollout has created no Promotions, so it ends
+        at once, as Aborted. A Running one is asked to stop: it
+        creates no more Promotions, those still running are aborted,
+        and it ends as Aborted once they have stopped. Until then the
+        request is served as the rollout's kargo.akuity.io/abort
+        annotation, as a Promotion's is. Asking again changes
+        nothing. A rollout that has already finished cannot be
+        aborted, and the response is a 409. Stopping a rollout is a
+        promotion action: it requires the promote verb on the Stage.
+      operationId: AbortPromotionRollout
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Stage name
+        in: path
+        name: stage
+        required: true
+        schema:
+          type: string
+      - description: PromotionRollout number
+        in: path
+        name: number
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          content: {}
+          description: Success
+      security:
+      - BearerAuth: []
+      summary: Abort a PromotionRollout
+      tags:
+      - Core
   /v1beta1/projects/{project}/stages/{stage}/promotions:
     post:
       description: |-
         Create a Promotion resource to transition a specified Stage into
         the state represented by the specified Freight.
-        A Stage that selects Targets yields a PromotionRequest, which fans
-        the Freight out to each of them, in place of a single Promotion.
+        A Stage that selects Targets yields, in place of a single
+        Promotion, a PromotionRollout that fans the Freight out to
+        each of them. The body's targets and updateStrategy narrow
+        which Targets are promoted to and at what pace. A
+        PromotionRollout is not created for a Stage that governs no
+        Targets: the response is a 409 until its selectors match one.
+        A server without a database answers 501.
       operationId: PromoteToStage
       parameters:
       - description: Project name
@@ -1963,8 +2147,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Promotion"
-          description: "Promotion resource, or a PromotionRequest for a Stage that\
-            \ selects Targets"
+          description: Promotion; a PromotionRollout for a Stage with Targets
       security:
       - BearerAuth: []
       summary: Promote to Stage
@@ -1975,8 +2158,16 @@ paths:
     post:
       description: |-
         Creates a Promotion resource for each of a Stage's immediately
-        downstream Stages. Downstream Stages that select Targets yield a
-        PromotionRequest each, returned separately under "promotionRequests".
+        downstream Stages, returned under "promotions". Downstream
+        Stages that select Targets each yield, in place of a
+        Promotion, a PromotionRollout, returned under
+        "promotionRollouts", which is present only when it has
+        entries. Each promotes to every Target its Stage governs, at
+        the Stage's pace. A Stage that could not be promoted to is
+        reported under "errors", with a 207 status, and the rest
+        are still promoted to. That includes a Stage that governs no
+        Targets, and every Stage that selects Targets on a server
+        without a database.
       operationId: PromoteDownstream
       parameters:
       - description: Project name
@@ -2094,12 +2285,135 @@ paths:
       summary: Abort a running Verification process
       tags:
       - Verifications
+  /v1beta1/projects/{project}/target-statuses:
+    get:
+      description: |-
+        List where a project's Targets stand with the Stages that
+        govern them, one page at a time: one entry per Target and
+        governing Stage, ordered by Target name and then Stage name.
+        Nothing records a Target's status. Each entry is derived, on
+        request, from the Promotions and PromotionRollouts on record,
+        and which Stages govern a Target from the Stages' selectors
+        as they are now. A Target no Stage governs has no entry.
+
+        Each entry has one state, the first of these that holds:
+        Promoting -- the last Promotion to the Target is running.
+        Pending -- the last Promotion has yet to start, or a
+        PromotionRollout that has not finished names the Target and
+        has not reached it yet.
+        NotAttempted -- a PromotionRollout that names the Target
+        ended, without succeeding, before creating a Promotion to it,
+        and there has been no Promotion to it since. A later rollout
+        that does not name the Target changes nothing.
+        NeverPromoted -- there has never been a Promotion to the
+        Target.
+        Failed -- the last Promotion failed, errored or was aborted.
+        Behind -- the last Promotion succeeded, and the Freight it
+        left on the Target is not the Stage's current Freight.
+        UpToDate -- the last Promotion succeeded and the Target is
+        not known to be behind.
+
+        A state says how promotion went, not how the Target is
+        doing: Target health is not recorded, so nothing here
+        reports it. Entries are read from the database's mirror of
+        Promotions, so they trail the cluster by its sync.
+      operationId: ListTargetStatuses
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Only entries for this Stage
+        in: query
+        name: stage
+        schema:
+          type: string
+      - description: Only entries in one of these states; repeat to give several
+        explode: true
+        in: query
+        name: state
+        schema:
+          items:
+            enum:
+            - Promoting
+            - Pending
+            - Failed
+            - NotAttempted
+            - NeverPromoted
+            - Behind
+            - UpToDate
+            type: string
+          type: array
+        style: form
+      - description: "The previous page's continue, to read the page after it; resend\
+          \ stage and state"
+        in: query
+        name: continue
+        schema:
+          type: string
+      - description: "The page size, at most 500; 100 if omitted"
+        in: query
+        name: limit
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetStatusList"
+          description: A page of Target statuses
+      security:
+      - BearerAuth: []
+      summary: List Target statuses
+      tags:
+      - Core
+  /v1beta1/projects/{project}/target-statuses/summary:
+    get:
+      description: |-
+        Count a project's Targets by where they stand with the
+        Stages that govern them: for each Stage, how many of the
+        Targets it governs are in each state; and for the project,
+        how many Targets are in each state, a Target governed by
+        several Stages counted once, under the worst state any of
+        them reports. The states and the entries counted are those
+        the Target status list serves, and are counted in the
+        database rather than read. Targets behind their Stage's
+        current Freight are counted as well, whatever their state.
+        Target health is not recorded, so nothing here reports it.
+      operationId: GetTargetStatusSummary
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Only count the Targets this Stage governs
+        in: query
+        name: stage
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetStatusSummary"
+          description: Counts of Targets by state
+      security:
+      - BearerAuth: []
+      summary: Summarize Target statuses
+      tags:
+      - Core
   /v1beta1/projects/{project}/targets:
     get:
       description: |-
-        List Target resources from a project's namespace, optionally
-        narrowed to those a particular Stage governs or those matching a
-        label selector. Returns a TargetList resource.
+        List a project's Targets, optionally narrowed to those a
+        particular Stage governs or those matching a label selector.
+        Returns a TargetList resource.
       operationId: ListTargets
       parameters:
       - description: Project name
@@ -2124,15 +2438,75 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TargetList"
-          description: TargetList custom resource
+          description: TargetList resource
       security:
       - BearerAuth: []
       summary: List Targets
       tags:
       - Core
-  /v1beta1/projects/{project}/targets/{target}:
+    post:
+      description: |-
+        Create a Target in a project. Targets are managed through
+        this API rather than as Kubernetes resources. The body's
+        metadata.name is required; its metadata.namespace, if given,
+        must be the project. Status and server-managed metadata are
+        ignored.
+      operationId: CreateTarget
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Target"
+        description: Target resource
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+          description: Target resource
+      security:
+      - BearerAuth: []
+      summary: Create a Target
+      tags:
+      - Core
+      x-codegen-request-body-name: body
+  /v1beta1/projects/{project}/targets/{target-name}:
+    delete:
+      description: Delete one of a project's Targets.
+      operationId: DeleteTarget
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Target name
+        in: path
+        name: target-name
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          content: {}
+          description: Deleted successfully
+      security:
+      - BearerAuth: []
+      summary: Delete a Target
+      tags:
+      - Core
     get:
-      description: Retrieve a Target resource from a project's namespace.
+      description: Retrieve one of a project's Targets.
       operationId: GetTarget
       parameters:
       - description: Project name
@@ -2143,7 +2517,7 @@ paths:
           type: string
       - description: Target name
         in: path
-        name: target
+        name: target-name
         required: true
         schema:
           type: string
@@ -2153,10 +2527,105 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Target"
-          description: Target custom resource
+          description: Target resource
       security:
       - BearerAuth: []
       summary: Retrieve a Target
+      tags:
+      - Core
+    put:
+      description: |-
+        Replace a Target's labels and params. The body's metadata.name,
+        if given, must match the name in the URL, and its spec.targetSet
+        must name the TargetSet that manages the Target, which cannot
+        change. A metadata.uid or metadata.resourceVersion in the body
+        is a precondition: the update is refused if the Target no
+        longer matches it.
+      operationId: UpdateTarget
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Target name
+        in: path
+        name: target-name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Target"
+        description: Target resource
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+          description: Target resource
+      security:
+      - BearerAuth: []
+      summary: Update a Target
+      tags:
+      - Core
+      x-codegen-request-body-name: body
+  /v1beta1/projects/{project}/targets/{target-name}/promotions:
+    get:
+      description: |-
+        List the Promotions to one of a project's Targets, newest
+        first, one page at a time: those of every Stage, or of one.
+        They are read from the database's record of Promotions,
+        which outlives the Promotions themselves, so the list
+        reaches further back than the project's Promotions do. A
+        Target is recorded by name, so this is the history of the
+        name: a Target that has had no Promotion, or that does not
+        exist, has an empty one.
+      operationId: ListTargetPromotions
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Target name
+        in: path
+        name: target-name
+        required: true
+        schema:
+          type: string
+      - description: Only Promotions of this Stage
+        in: query
+        name: stage
+        schema:
+          type: string
+      - description: "The previous page's continue, to read the page after it; resend\
+          \ stage"
+        in: query
+        name: continue
+        schema:
+          type: string
+      - description: "The page size, at most 500; 100 if omitted"
+        in: query
+        name: limit
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetPromotionList"
+          description: A page of the Target's Promotions
+      security:
+      - BearerAuth: []
+      summary: List a Target's Promotions
       tags:
       - Core
   /v1beta1/projects/{project}/warehouses:
@@ -3593,6 +4062,36 @@ components:
             type: object
           type: object
       type: object
+    CreatePromotionRolloutRequest:
+      example:
+        freight: freight
+        targets:
+        - targets
+        - targets
+        updateStrategy: "{}"
+      properties:
+        freight:
+          description: Freight is the name of the Freight to promote.
+          type: string
+        targets:
+          description: |-
+            Targets names the Targets to promote to, each of which the Stage must
+            govern. Omitted, the rollout promotes to every Target the Stage
+            governs. Naming a few is how a canary is run or a failed rollout is
+            retried for only the Targets that failed.
+          items:
+            type: string
+          type: array
+        updateStrategy:
+          allOf:
+          - $ref: "#/components/schemas/TargetUpdateStrategy"
+          description: |-
+            UpdateStrategy paces this rollout in place of the Stage's update
+            strategy. Omitted, the Stage's applies. Either way, a percentage is
+            resolved against the Targets the rollout promotes to, and the numbers
+            that gives are recorded with the rollout for good.
+          type: object
+      type: object
     CreateRepoCredentialsRequest:
       example:
         description: description
@@ -4049,6 +4548,10 @@ components:
         freight: freight
         freightAlias: freightAlias
         origin: origin
+        targets:
+        - targets
+        - targets
+        updateStrategy: "{}"
       properties:
         freight:
           type: string
@@ -4060,6 +4563,21 @@ components:
             set, the promotion webhook resolves it to the current auto-promotion
             candidate. Exactly one of Freight, FreightAlias, or Origin must be set.
           type: string
+        targets:
+          description: |-
+            Targets is a list of target names to promote to. If set to `nil` - selects all targets for the stage.
+            If non-nil, should be a subset of targets selected by the stage, empty list is an error.
+          items:
+            type: string
+          type: array
+        updateStrategy:
+          allOf:
+          - $ref: "#/components/schemas/TargetUpdateStrategy"
+          description: |-
+            UpdateStrategy configures overrides for maxConcurrent and maxErrors for this request.
+            Percentage values are calculated based on the total stage targets and not just ones selected for promotion
+            If nil - calculated from the stages updateStrategy based on the number of stage targets.
+          type: object
       type: object
     PublicConfig:
       example:
@@ -4071,14 +4589,11 @@ components:
           scopes:
           - scopes
           - scopes
-        skipAuth: true
       properties:
         adminAccountEnabled:
           type: boolean
         oidcConfig:
           $ref: "#/components/schemas/OIDCConfig"
-        skipAuth:
-          type: boolean
       type: object
     ResolvedLink:
       example:
@@ -4150,6 +4665,290 @@ components:
           additionalProperties:
             $ref: "#/components/schemas/ImageStageMap"
           type: object
+      type: object
+    TargetFreight:
+      example:
+        name: name
+        origin: "{}"
+      properties:
+        name:
+          description: Name is the Freight's name.
+          type: string
+        origin:
+          allOf:
+          - $ref: "#/components/schemas/FreightOrigin"
+          description: Origin is where the Freight comes from.
+          type: object
+      type: object
+    TargetPromotion:
+      example:
+        createdAt: createdAt
+        finishedAt: finishedAt
+        freight: freight
+        name: name
+        phase: phase
+        rollout: 0
+        stage: stage
+      properties:
+        createdAt:
+          description: CreatedAt is when the Promotion was created.
+          type: string
+        finishedAt:
+          description: FinishedAt is when the Promotion finished. It is absent until
+            it has.
+          type: string
+        freight:
+          description: Freight is the name of the Freight promoted.
+          type: string
+        name:
+          description: Name is the Promotion's name.
+          type: string
+        phase:
+          description: |-
+            Phase is the Promotion's phase. One that has yet to be picked up is
+            Pending.
+          type: string
+        rollout:
+          description: |-
+            Rollout is the number, among the Stage's, of the PromotionRollout that
+            created the Promotion. It is absent for one created on its own.
+          type: integer
+        stage:
+          description: Stage is the name of the Stage that promoted.
+          type: string
+      type: object
+    TargetPromotionList:
+      example:
+        continue: continue
+        items:
+        - createdAt: createdAt
+          finishedAt: finishedAt
+          freight: freight
+          name: name
+          phase: phase
+          rollout: 0
+          stage: stage
+        - createdAt: createdAt
+          finishedAt: finishedAt
+          freight: freight
+          name: name
+          phase: phase
+          rollout: 0
+          stage: stage
+      properties:
+        continue:
+          description: |-
+            Continue is set when there may be more: pass it as continue to read
+            the next page.
+          type: string
+        items:
+          description: "Items are the Promotions, newest first."
+          items:
+            $ref: "#/components/schemas/TargetPromotion"
+          type: array
+      type: object
+    TargetState:
+      enum:
+      - Promoting
+      - Pending
+      - Failed
+      - NotAttempted
+      - NeverPromoted
+      - Behind
+      - UpToDate
+      type: string
+      x-enum-varnames:
+      - StatePromoting
+      - StatePending
+      - StateFailed
+      - StateNotAttempted
+      - StateNeverPromoted
+      - StateBehind
+      - StateUpToDate
+    TargetStatusEntry:
+      example:
+        behind: true
+        freight:
+        - name: name
+          origin: "{}"
+        - name: name
+          origin: "{}"
+        inFlight: true
+        labels:
+          key: labels
+        lastPromotion: "{}"
+        rollout: 0
+        stage: stage
+        state: "{}"
+        target: target
+      properties:
+        behind:
+          description: |-
+            Behind is whether the Freight the Target is on is not the Stage's
+            current Freight. It cuts across State: a Target whose last Promotion
+            failed, or that a rollout never attempted, is usually behind as well.
+            It is false while either side is unknown, as for a Target nothing has
+            been promoted to.
+          type: boolean
+        freight:
+          description: |-
+            Freight is what the Target is on for the Stage, one piece per origin,
+            ordered by origin: what the newest Promotion to succeed left there. It
+            is empty until one has succeeded.
+          items:
+            $ref: "#/components/schemas/TargetFreight"
+          type: array
+        inFlight:
+          description: |-
+            InFlight is whether a promotion to the Target is on its way or under
+            way: a Promotion to it is pending or running, or a PromotionRollout
+            that has not finished names it and has not reached it yet.
+          type: boolean
+        labels:
+          additionalProperties:
+            type: string
+          description: Labels are the Target's labels.
+          type: object
+        lastPromotion:
+          allOf:
+          - $ref: "#/components/schemas/TargetPromotion"
+          description: |-
+            LastPromotion is the Stage's newest Promotion to the Target, whatever
+            its phase. It is absent until there has been one.
+          type: object
+        rollout:
+          description: |-
+            Rollout is the number, among the Stage's, of the PromotionRollout the
+            State comes from when no Promotion says it: the one a Pending Target is
+            waiting for, or the one that did not attempt a NotAttempted Target. It
+            is absent otherwise.
+          type: integer
+        stage:
+          description: Stage is the name of the Stage that governs the Target.
+          type: string
+        state:
+          allOf:
+          - $ref: "#/components/schemas/TargetState"
+          description: State is the one word for where the Target stands with the
+            Stage.
+          type: object
+        target:
+          description: Target is the Target's name.
+          type: string
+      type: object
+    TargetStatusList:
+      example:
+        continue: continue
+        items:
+        - behind: true
+          freight:
+          - name: name
+            origin: "{}"
+          - name: name
+            origin: "{}"
+          inFlight: true
+          labels:
+            key: labels
+          lastPromotion: "{}"
+          rollout: 0
+          stage: stage
+          state: "{}"
+          target: target
+        - behind: true
+          freight:
+          - name: name
+            origin: "{}"
+          - name: name
+            origin: "{}"
+          inFlight: true
+          labels:
+            key: labels
+          lastPromotion: "{}"
+          rollout: 0
+          stage: stage
+          state: "{}"
+          target: target
+      properties:
+        continue:
+          description: |-
+            Continue is set when there may be more: pass it as continue to read
+            the next page.
+          type: string
+        items:
+          description: "Items are the entries, ordered by Target name and then Stage\
+            \ name."
+          items:
+            $ref: "#/components/schemas/TargetStatusEntry"
+          type: array
+      type: object
+    TargetStatusStageSummary:
+      example:
+        behind: 6
+        stage: stage
+        states:
+          key: 1
+      properties:
+        behind:
+          description: |-
+            Behind is how many of those Targets are behind the Stage, whatever
+            their State.
+          type: integer
+        stage:
+          description: Stage is the Stage's name.
+          type: string
+        states:
+          additionalProperties:
+            format: int64
+            type: integer
+          description: |-
+            States counts the Targets the Stage governs, by State. Every State is
+            present, and the counts add up to the number of Targets it governs.
+          type: object
+      type: object
+    TargetStatusSummary:
+      example:
+        behind: 0
+        stages:
+        - behind: 6
+          stage: stage
+          states:
+            key: 1
+        - behind: 6
+          stage: stage
+          states:
+            key: 1
+        states:
+          key: 5
+        targets: 5
+      properties:
+        behind:
+          description: |-
+            Behind is how many of those Targets are behind any Stage that governs
+            them, whatever their State.
+          type: integer
+        stages:
+          description: |-
+            Stages holds the same counts for each Stage that governs Targets,
+            ordered by Stage name.
+          items:
+            $ref: "#/components/schemas/TargetStatusStageSummary"
+          type: array
+        states:
+          additionalProperties:
+            format: int64
+            type: integer
+          description: |-
+            States counts the Targets some Stage governs, by State. Every State is
+            present. A Target governed by several Stages is counted once, under
+            the worst State any of them reports, in the order Promoting, Pending,
+            Failed, NotAttempted, NeverPromoted, Behind, UpToDate. The counts add
+            up to the number of governed Targets.
+          type: object
+        targets:
+          description: |-
+            Targets is how many Targets the Project has, including any that no
+            Stage governs.
+          type: integer
       type: object
     UpdateConfigMapRequest:
       example:
@@ -10925,6 +11724,11 @@ components:
       type: object
     AnalysisRunReference:
       properties:
+        kind:
+          description: |-
+            Kind is a string representation of GroupVersionKind describing this run
+            For classic analysis run it is AnalysisRunKindRun or AnalysisRunKindLegacy (empty)
+          type: string
         name:
           description: Name is the name of the AnalysisRun.
           type: string
@@ -11655,8 +12459,9 @@ components:
           type: string
         if:
           description: |-
-            If is an optional expression condition. When set, the link is only shown
-            when the expression evaluates to true.
+            If is an optional expr-lang expression, offset by ${{ }}, that must
+            evaluate to a boolean. When set, the link is shown only when it
+            evaluates to true.
 
             +optional
           type: string
@@ -11668,7 +12473,8 @@ components:
           type: string
         url:
           description: |-
-            URL is an expression that resolves to the link's href.
+            URL is the link's href. It may contain expr-lang expressions offset by
+            ${{ }}, evaluated against the resource as freight or stage.
 
             +kubebuilder:validation:MinLength=1
           type: string
@@ -12043,6 +12849,77 @@ components:
       - origin
       type: object
     FreightCollection:
+      example:
+        id: id
+        items:
+          key:
+            artifacts:
+            - artifactType: artifactType
+              metadata: "{}"
+              subscriptionName: subscriptionName
+              version: version
+            - artifactType: artifactType
+              metadata: "{}"
+              subscriptionName: subscriptionName
+              version: version
+            charts:
+            - name: name
+              repoURL: repoURL
+              subscriptionName: subscriptionName
+              version: version
+            - name: name
+              repoURL: repoURL
+              subscriptionName: subscriptionName
+              version: version
+            commits:
+            - author: author
+              branch: branch
+              committer: committer
+              id: id
+              message: message
+              repoURL: repoURL
+              subscriptionName: subscriptionName
+              tag: tag
+            - author: author
+              branch: branch
+              committer: committer
+              id: id
+              message: message
+              repoURL: repoURL
+              subscriptionName: subscriptionName
+              tag: tag
+            images:
+            - annotations:
+                key: annotations
+              digest: digest
+              repoURL: repoURL
+              subscriptionName: subscriptionName
+              tag: tag
+            - annotations:
+                key: annotations
+              digest: digest
+              repoURL: repoURL
+              subscriptionName: subscriptionName
+              tag: tag
+            name: name
+            origin: "{}"
+        verificationHistory:
+        - actor: actor
+          analysisRun: "{}"
+          finishTime: finishTime
+          id: id
+          message: message
+          phase: phase
+          promotionName: promotionName
+          startTime: startTime
+        - actor: actor
+          analysisRun: "{}"
+          finishTime: finishTime
+          id: id
+          message: message
+          phase: phase
+          promotionName: promotionName
+          startTime: startTime
       properties:
         id:
           description: |-
@@ -12093,6 +12970,57 @@ components:
       - name
       type: object
     FreightReference:
+      example:
+        artifacts:
+        - artifactType: artifactType
+          metadata: "{}"
+          subscriptionName: subscriptionName
+          version: version
+        - artifactType: artifactType
+          metadata: "{}"
+          subscriptionName: subscriptionName
+          version: version
+        charts:
+        - name: name
+          repoURL: repoURL
+          subscriptionName: subscriptionName
+          version: version
+        - name: name
+          repoURL: repoURL
+          subscriptionName: subscriptionName
+          version: version
+        commits:
+        - author: author
+          branch: branch
+          committer: committer
+          id: id
+          message: message
+          repoURL: repoURL
+          subscriptionName: subscriptionName
+          tag: tag
+        - author: author
+          branch: branch
+          committer: committer
+          id: id
+          message: message
+          repoURL: repoURL
+          subscriptionName: subscriptionName
+          tag: tag
+        images:
+        - annotations:
+            key: annotations
+          digest: digest
+          repoURL: repoURL
+          subscriptionName: subscriptionName
+          tag: tag
+        - annotations:
+            key: annotations
+          digest: digest
+          repoURL: repoURL
+          subscriptionName: subscriptionName
+          tag: tag
+        name: name
+        origin: "{}"
       properties:
         artifacts:
           description: |-
@@ -12163,7 +13091,7 @@ components:
           description: |-
             AvailabilityStrategy specifies the semantics for how requested Freight is
             made available to the Stage. This field is optional. When left unspecified,
-            the field is implicitly treated as if its value were "OneOf".
+            the field is implicitly treated as if its value were "All".
 
             Accepted Values:
 
@@ -12171,7 +13099,7 @@ components:
               upstream Stages to be considered available for promotion.
             - "OneOf": Freight must be verified and, if applicable, soaked in at least
                one upstream Stage to be considered available for promotion.
-            - "": Treated the same as "OneOf".
+            - "": Treated the same as "All".
 
             +kubebuilder:validation:Optional
           type: string
@@ -12518,9 +13446,14 @@ components:
             For cluster-scoped webhook receivers, the referenced Secret must be in the
             designated "system resources" namespace.
 
-            The secret is expected to contain a `secret-token` key containing the
-            shared secret specified when registering the webhook in GitLab. For more
-            information about this token, please refer to the GitLab documentation:
+            The Secret is expected to contain a `signing-token` key, a `secret-token`
+            key, or both. `signing-token` holds the signing token GitLab generated
+            for the webhook and is used to verify each request's signature.
+            `secret-token` holds the secret token specified when registering the
+            webhook in GitLab and is compared with each request's X-Gitlab-Token
+            header. When both keys are present, requests must pass both checks. For
+            more information about these tokens, please refer to the GitLab
+            documentation:
               https://docs.gitlab.com/user/project/integrations/webhooks/
 
             +kubebuilder:validation:Required
@@ -12716,6 +13649,41 @@ components:
 
             kubebuilder:validation:Required
           type: string
+      type: object
+    InflatedPromotionTask:
+      properties:
+        alias:
+          description: |-
+            Alias is the alias of the step that referenced the task. The aliases of
+            the steps inflated from the task are prefixed with it.
+          type: string
+        description:
+          description: |-
+            Description is the description of the step that referenced the task.
+
+            +kubebuilder:validation:Optional
+          type: string
+        steps:
+          description: |-
+            Steps are the aliases of the Promotion's steps that were inflated from
+            the task, in order.
+          items:
+            type: string
+          type: array
+        task:
+          allOf:
+          - $ref: "#/components/schemas/PromotionTaskReference"
+          description: Task is the (Cluster)PromotionTask that was inflated.
+          type: object
+        vars:
+          description: |-
+            Vars are the variables the task was inflated with: the task's defaults
+            and the variables set by the step that referenced the task.
+
+            +kubebuilder:validation:Optional
+          items:
+            $ref: "#/components/schemas/ExpressionVariable"
+          type: array
       type: object
     Project:
       example:
@@ -13332,10 +14300,8 @@ components:
           description: Status is the (optional) status of the Promotion.
           type: object
       type: object
-    PromotionRequest:
+    PromotionRollout:
       example:
-        apiVersion: apiVersion
-        kind: kind
         metadata:
           annotations:
             key: annotations
@@ -13382,56 +14348,36 @@ components:
           resourceVersion: resourceVersion
           selfLink: selfLink
           uid: uid
+        number: 0
         spec: "{}"
         status: "{}"
       properties:
-        apiVersion:
-          description: |-
-            APIVersion defines the versioned schema of this representation of an object.
-            Servers should convert recognized schemas to the latest internal value, and
-            may reject unrecognized values.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-            +optional
-          type: string
-        kind:
-          description: |-
-            Kind is a string value representing the REST resource this object represents.
-            Servers may infer this from the endpoint the client submits requests to.
-            Cannot be updated.
-            In CamelCase.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-            +optional
-          type: string
         metadata:
           $ref: "#/components/schemas/V1ObjectMeta"
+        number:
+          description: |-
+            Number is the rollout's position among its Stage's rollouts, counting
+            from 1. It is assigned when the rollout is created and never changes.
+          type: integer
         spec:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestSpec"
+          - $ref: "#/components/schemas/PromotionRolloutSpec"
           description: |-
             Spec describes the Stage, the Freight, and the Targets of the
-            PromotionRequest.
-
-            +kubebuilder:validation:Required
+            PromotionRollout.
           type: object
         status:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestStatus"
+          - $ref: "#/components/schemas/PromotionRolloutStatus"
           description: |-
             Status describes the per-Target progress and the aggregate state of the
-            PromotionRequest's Promotions.
-
-            +kubebuilder:validation:Optional
+            PromotionRollout's Promotions.
           type: object
-      required:
-      - spec
       type: object
-    PromotionRequestList:
+    PromotionRolloutList:
       example:
-        apiVersion: apiVersion
         items:
-        - apiVersion: apiVersion
-          kind: kind
-          metadata:
+        - metadata:
             annotations:
               key: annotations
             creationTimestamp: creationTimestamp
@@ -13477,11 +14423,10 @@ components:
             resourceVersion: resourceVersion
             selfLink: selfLink
             uid: uid
+          number: 0
           spec: "{}"
           status: "{}"
-        - apiVersion: apiVersion
-          kind: kind
-          metadata:
+        - metadata:
             annotations:
               key: annotations
             creationTimestamp: creationTimestamp
@@ -13527,9 +14472,9 @@ components:
             resourceVersion: resourceVersion
             selfLink: selfLink
             uid: uid
+          number: 0
           spec: "{}"
           status: "{}"
-        kind: kind
         metadata:
           continue: continue
           remainingItemCount: 0
@@ -13537,31 +14482,14 @@ components:
           selfLink: selfLink
           shardInfo: "{}"
       properties:
-        apiVersion:
-          description: |-
-            APIVersion defines the versioned schema of this representation of an object.
-            Servers should convert recognized schemas to the latest internal value, and
-            may reject unrecognized values.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-            +optional
-          type: string
         items:
           items:
-            $ref: "#/components/schemas/PromotionRequest"
+            $ref: "#/components/schemas/PromotionRollout"
           type: array
-        kind:
-          description: |-
-            Kind is a string value representing the REST resource this object represents.
-            Servers may infer this from the endpoint the client submits requests to.
-            Cannot be updated.
-            In CamelCase.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-            +optional
-          type: string
         metadata:
           $ref: "#/components/schemas/V1ListMeta"
       type: object
-    PromotionRequestPhase:
+    PromotionRolloutPhase:
       enum:
       - Pending
       - Running
@@ -13571,256 +14499,171 @@ components:
       - Aborted
       type: string
       x-enum-varnames:
-      - PromotionRequestPhasePending
-      - PromotionRequestPhaseRunning
-      - PromotionRequestPhaseSucceeded
-      - PromotionRequestPhaseFailed
-      - PromotionRequestPhaseErrored
-      - PromotionRequestPhaseAborted
-    PromotionRequestReference:
+      - PromotionRolloutPhasePending
+      - PromotionRolloutPhaseRunning
+      - PromotionRolloutPhaseSucceeded
+      - PromotionRolloutPhaseFailed
+      - PromotionRolloutPhaseErrored
+      - PromotionRolloutPhaseAborted
+    PromotionRolloutReference:
       properties:
         finishedAt:
-          description: FinishedAt is the time at which the PromotionRequest completed.
-          type: string
-        freight:
-          allOf:
-          - $ref: "#/components/schemas/FreightReference"
-          description: Freight identifies the Freight being promoted.
-          type: object
-        freightCollection:
-          allOf:
-          - $ref: "#/components/schemas/FreightCollection"
           description: |-
-            FreightCollection contains the details of the piece of Freight referenced
-            by this Promotion as well as any additional Freight that is carried over
-            from the target Stage's current state.
-          type: object
+            FinishedAt is the time at which the PromotionRollout completed. It is
+            absent for one that has not.
+          type: string
         message:
-          description: Message is a human-readable description of the promotion status
+          description: |-
+            Message is a human-readable description of how the PromotionRollout
+            ended. It is empty for one that has not.
           type: string
         name:
-          description: Name is the name of the PromotionRequest.
+          description: Name is the name of the PromotionRollout.
           type: string
+        number:
+          description: |-
+            Number is the PromotionRollout's position among its Stage's rollouts,
+            counting from 1.
+
+            +kubebuilder:validation:Minimum=1
+          type: integer
         phase:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestPhase"
-          description: Phase is a high-level summary of the PromotionRequest's lifecycle.
+          - $ref: "#/components/schemas/PromotionRolloutPhase"
+          description: Phase is a high-level summary of the PromotionRollout's lifecycle.
           type: object
       type: object
-    PromotionRequestSpec:
+    PromotionRolloutSpec:
       properties:
         freight:
           description: |-
-            Freight specifies the piece of Freight promoted by the Stage.
-            The Freight MUST be in the same namespace as the PromotionRequest.
-
-            +kubebuilder:validation:Required
-            +kubebuilder:validation:MinLength=1
-            +kubebuilder:validation:MaxLength=253
-            +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
-            +akuity:test-kubebuilder-pattern=KubernetesName
-            +kubebuilder:validation:XValidation:rule="self == oldSelf"
+            Freight specifies the piece of Freight promoted by the Stage. The
+            Freight is in the same Project as the PromotionRollout.
           type: string
         stage:
           description: |-
-            Stage specifies the name of the Stage that promotes the Freight.
-            The Stage MUST be in the same namespace as the PromotionRequest.
-
-            +kubebuilder:validation:Required
-            +kubebuilder:validation:MinLength=1
-            +kubebuilder:validation:MaxLength=253
-            +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
-            +akuity:test-kubebuilder-pattern=KubernetesName
-            +kubebuilder:validation:XValidation:rule="self == oldSelf"
+            Stage specifies the name of the Stage that promotes the Freight. The
+            Stage is in the same Project as the PromotionRollout.
           type: string
         targets:
           description: |-
-            Targets names the Targets to which this PromotionRequest promotes Freight.
-            Each Target MUST be in the same namespace as the PromotionRequest. The
-            list may be empty, which records that the governing Stage governed no
-            Targets when the PromotionRequest was created -- distinct from the field
-            being absent, which asks for it to be resolved.
+            Targets names the Targets to which this PromotionRollout promotes
+            Freight. Each Target is in the same Project as the PromotionRollout.
 
-            This is a resolved list, not a selector: the Stage's target selectors are
-            evaluated once, at creation, and the result recorded here. The membership
-            of the PromotionRequest is therefore a snapshot of what the Stage governed
-            at that moment, and its threshold and terminal state are computed against
-            it rather than against a selector that could match differently later.
-
-            This is the only mutable field in the spec. The governing Stage owns it,
-            and may add Targets to an in-flight PromotionRequest so that Targets
-            discovered after creation can still receive the Freight. Target names MUST
-            be unique; this is enforced by the validating webhook rather than by the
-            schema, since a list-map's per-item ownership tracking would roughly
-            double the storage cost of every entry.
-
-            +listType=atomic
-            +kubebuilder:validation:Required
+            This is a resolved list, not a selector: the Stage's target selectors
+            are evaluated once, when the rollout is created, and the result
+            recorded here. The list may be empty, which records that the governing
+            Stage governed no Targets at that moment.
           items:
-            $ref: "#/components/schemas/PromotionRequestTarget"
+            $ref: "#/components/schemas/PromotionRolloutTarget"
           type: array
         updateStrategy:
           allOf:
-          - $ref: "#/components/schemas/TargetUpdateStrategy"
-          description: |-
-            UpdateStrategy configures the pace of updating the targets
-            +optional
-            +kubebuilder:validation:XValidation:rule="self == oldSelf"
+          - $ref: "#/components/schemas/PromotionRolloutUpdateStrategy"
+          description: UpdateStrategy configures the pace of updating the Targets.
           type: object
-      required:
-      - freight
-      - stage
-      - targets
       type: object
-    PromotionRequestStatus:
+    PromotionRolloutStatus:
       properties:
         conditions:
           description: |-
-            Conditions contains the last observations of the PromotionRequest's current
-            state.
-
-            +patchMergeKey=type
-            +patchStrategy=merge
-            +listType=map
-            +listMapKey=type
+            Conditions contains the last observations of the PromotionRollout's
+            current state.
           items:
             $ref: "#/components/schemas/V1Condition"
           type: array
         finishedAt:
-          description: FinishedAt is the time at which the PromotionRequest completed.
+          description: FinishedAt is the time at which the PromotionRollout completed.
           type: string
-        freight:
-          allOf:
-          - $ref: "#/components/schemas/FreightReference"
-          description: Freight is the detail of the piece of freight that was referenced
-            by this promotion.
-          type: object
-        freightCollection:
-          allOf:
-          - $ref: "#/components/schemas/FreightCollection"
-          description: |-
-            FreightCollection contains the details of the piece of Freight referenced
-            by this Promotion as well as any additional Freight that is carried over
-            from the target Stage's current state.
-          type: object
         message:
           description: |-
             Message is a display message explaining the current Phase: what the
-            PromotionRequest is waiting on, how far its fan-out has progressed, or
-            why it did not succeed. i.e. If the Phase field has a value of Failed or
-            Errored, this field can be expected to explain why.
-
-            +kubebuilder:validation:Optional
+            PromotionRollout is waiting on, how far its fan-out has progressed, or
+            why it did not succeed.
           type: string
-        observedGeneration:
-          description: |-
-            ObservedGeneration is the generation of the spec last reconciled.
-
-            +kubebuilder:validation:Optional
-          type: integer
         phase:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestPhase"
-          description: |-
-            Phase is a high-level summary of the PromotionRequest's lifecycle.
-
-            +kubebuilder:validation:Optional
+          - $ref: "#/components/schemas/PromotionRolloutPhase"
+          description: Phase is a high-level summary of the PromotionRollout's lifecycle.
           type: object
         startedAt:
-          description: |-
-            StartedAt is the time at which the PromotionRequest started.
-
-            +kubebuilder:validation:Optional
+          description: StartedAt is the time at which the PromotionRollout started.
           type: string
         summary:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestSummary"
-          description: |-
-            Summary aggregates the phases of this PromotionRequest's child Promotions.
-
-            +kubebuilder:validation:Optional
+          - $ref: "#/components/schemas/PromotionRolloutSummary"
+          description: Summary tallies the entries of Targets by phase.
           type: object
         targets:
           description: |-
-            Targets records progress against spec.targets: one entry per Target, with
-            the child Promotion promoting to it and that Promotion's phase. Entries
-            appear as the reconciler acts on each Target in spec.targets.
-
-            The list is atomic rather than a map keyed by name: the reconciler is its
-            only writer, so per-item ownership tracking in managedFields would only
-            inflate the object -- roughly doubling the storage cost of each entry --
-            without ever being used to merge.
-
-            +kubebuilder:validation:Optional
-            +listType=atomic
+            Targets records progress against spec.targets: one entry per Target
+            that has been promoted to, naming the latest Promotion promoting the
+            Freight to it and that Promotion's phase. A Target promoted to more
+            than once within the rollout, for instance after a retry, reports its
+            newest Promotion.
           items:
-            $ref: "#/components/schemas/PromotionRequestTargetStatus"
+            $ref: "#/components/schemas/PromotionRolloutTargetStatus"
           type: array
       type: object
-    PromotionRequestSummary:
+    PromotionRolloutSummary:
       properties:
         aborted:
-          description: Aborted is the number of child Promotions in the Aborted phase.
+          description: Aborted is the number of Targets whose Promotion was Aborted.
           type: integer
         errored:
-          description: Errored is the number of child Promotions in the Errored phase.
+          description: Errored is the number of Targets whose Promotion Errored.
           type: integer
         failed:
-          description: Failed is the number of child Promotions in the Failed phase.
+          description: Failed is the number of Targets whose Promotion Failed.
           type: integer
         pending:
-          description: Pending is the number of child Promotions in the Pending phase.
+          description: Pending is the number of Targets whose Promotion is Pending.
           type: integer
         running:
-          description: Running is the number of child Promotions in the Running phase.
+          description: Running is the number of Targets whose Promotion is Running.
           type: integer
         succeeded:
-          description: Succeeded is the number of child Promotions in the Succeeded
-            phase.
+          description: Succeeded is the number of Targets whose Promotion Succeeded.
           type: integer
       type: object
-    PromotionRequestTarget:
+    PromotionRolloutTarget:
       properties:
         name:
-          description: |-
-            Name is the name of the Target.
-
-            +kubebuilder:validation:Required
-            +kubebuilder:validation:MinLength=1
-            +kubebuilder:validation:MaxLength=253
-            +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
-            +akuity:test-kubebuilder-pattern=KubernetesName
+          description: Name is the name of the Target.
           type: string
-      required:
-      - name
       type: object
-    PromotionRequestTargetStatus:
+    PromotionRolloutTargetStatus:
       properties:
         name:
-          description: |-
-            Name is the name of the Target.
-
-            +kubebuilder:validation:Required
-            +kubebuilder:validation:MinLength=1
-            +kubebuilder:validation:MaxLength=253
-            +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
-            +akuity:test-kubebuilder-pattern=KubernetesName
+          description: Name is the name of the Target.
           type: string
         phase:
-          description: |-
-            Phase is the phase of that Promotion.
-
-            +kubebuilder:validation:Optional
+          description: Phase is the phase of that Promotion.
           type: string
         promotion:
           description: |-
-            Promotion is the name of the child Promotion currently promoting the
-            Freight to this Target. Empty if none has been created yet.
-
-            +kubebuilder:validation:Optional
+            Promotion is the name of the newest Promotion promoting the Freight to
+            this Target.
           type: string
-      required:
-      - name
+      type: object
+    PromotionRolloutUpdateStrategy:
+      properties:
+        maxConcurrent:
+          description: |-
+            MaxConcurrent specifies a number of Targets which can be promoted to at
+            the same time. Zero means there is no limit (default).
+
+            +optional
+          type: integer
+        maxFailures:
+          description: |-
+            MaxFailures specifies a number of Target promotions which can fail
+            before the PromotionRollout is considered failed: N failing promotions
+            with maxFailures: N is a success, N+1 is a failure. Defaults to 0,
+            meaning no failures tolerated.
+
+            +optional
+          type: integer
       type: object
     PromotionSpec:
       properties:
@@ -13835,6 +14678,17 @@ components:
             +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
             +akuity:test-kubebuilder-pattern=KubernetesName
           type: string
+        inflatedTasks:
+          description: |-
+            InflatedTasks records each step of the Stage's PromotionTemplate that
+            referenced a (Cluster)PromotionTask and was inflated into Steps. It is
+            set by Kargo when the Promotion is created and any value supplied by
+            users is discarded.
+
+            +kubebuilder:validation:Optional
+          items:
+            $ref: "#/components/schemas/InflatedPromotionTask"
+          type: array
         origin:
           allOf:
           - $ref: "#/components/schemas/FreightOrigin"
@@ -13846,6 +14700,23 @@ components:
 
             +kubebuilder:validation:Optional
           type: object
+        promotionRollout:
+          description: |-
+            PromotionRollout optionally holds the id of the PromotionRollout this
+            Promotion was created by, as one part of that rollout's fan-out to
+            Targets. The id is the UID the API serves the rollout with. A
+            PromotionRollout is not a Kubernetes resource, so it cannot own the
+            Promotion; this field is the link in place of an owner reference, and
+            the one the database's record of the Promotion is linked by.
+
+            When empty (the default), the Promotion was not created by a
+            PromotionRollout. When set, Target must be set too, and only the Kargo
+            control plane may set it.
+
+            +kubebuilder:validation:Optional
+            +kubebuilder:validation:Pattern=`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+            +akuity:test-kubebuilder-pattern=UUID
+          type: string
         stage:
           description: |-
             Stage specifies the name of the Stage to which this Promotion
@@ -14869,17 +15740,16 @@ components:
           - $ref: "#/components/schemas/PromotionReference"
           description: CurrentPromotion is a reference to the currently Running promotion.
           type: object
-        currentPromotionRequest:
+        currentPromotionRollout:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestReference"
+          - $ref: "#/components/schemas/PromotionRolloutReference"
           description: |-
-            CurrentPromotionRequest is a reference to the PromotionRequest currently
-            fanning Freight out to this Stage's Targets. It is absent for a Stage that
-            governs no Targets.
-
-            Fanning Freight out to Targets is a Kargo Enterprise-only feature. Kargo
-            OSS maintains this field all the same, but the PromotionRequest it refers
-            to never gets further than being marked Errored for that reason.
+            CurrentPromotionRollout is a reference to the PromotionRollout this Stage
+            is promoting through. A PromotionRollout does not start until its Stage
+            names it here, and the Stage names the next one only once it has recorded
+            the one before it and is not still to verify the Freight it is on. The
+            reference stays until the Stage has recorded how that PromotionRollout
+            ended. It is absent for a Stage that governs no Targets.
 
             +optional
           type: object
@@ -14931,13 +15801,14 @@ components:
           - $ref: "#/components/schemas/PromotionReference"
           description: LastPromotion is a reference to the last completed promotion.
           type: object
-        lastPromotionRequest:
+        lastPromotionRollout:
           allOf:
-          - $ref: "#/components/schemas/PromotionRequestReference"
+          - $ref: "#/components/schemas/PromotionRolloutReference"
           description: |-
-            LastPromotionRequest is a reference to the last PromotionRequest to reach a
-            terminal phase. It is absent for a Stage that governs no Targets, and only
-            ever moves forward, so it outlives the PromotionRequest it refers to.
+            LastPromotionRollout is a reference to the last PromotionRollout whose
+            outcome this Stage has recorded. It is absent for a Stage that governs no
+            Targets, and only ever moves forward: its number marks how far through
+            its PromotionRollouts the Stage has read.
 
             +optional
           type: object
@@ -14989,7 +15860,14 @@ components:
           allOf:
           - $ref: "#/components/schemas/TargetUpdateStrategy"
           description: |-
-            UpdateStrategy configures the pace of updating the targets
+            UpdateStrategy configures the pace of promoting the targets
+            +optional
+          type: object
+        verification:
+          allOf:
+          - $ref: "#/components/schemas/TargetVerificaitonSpec"
+          description: |-
+            Verification configures mode and pace of target promotion verifications
             +optional
           type: object
       required:
@@ -15031,8 +15909,6 @@ components:
       type: object
     Target:
       example:
-        apiVersion: apiVersion
-        kind: kind
         metadata:
           annotations:
             key: annotations
@@ -15082,23 +15958,6 @@ components:
         spec: "{}"
         status: "{}"
       properties:
-        apiVersion:
-          description: |-
-            APIVersion defines the versioned schema of this representation of an object.
-            Servers should convert recognized schemas to the latest internal value, and
-            may reject unrecognized values.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-            +optional
-          type: string
-        kind:
-          description: |-
-            Kind is a string value representing the REST resource this object represents.
-            Servers may infer this from the endpoint the client submits requests to.
-            Cannot be updated.
-            In CamelCase.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-            +optional
-          type: string
         metadata:
           $ref: "#/components/schemas/V1ObjectMeta"
         spec:
@@ -15114,11 +15973,8 @@ components:
       type: object
     TargetList:
       example:
-        apiVersion: apiVersion
         items:
-        - apiVersion: apiVersion
-          kind: kind
-          metadata:
+        - metadata:
             annotations:
               key: annotations
             creationTimestamp: creationTimestamp
@@ -15166,9 +16022,7 @@ components:
             uid: uid
           spec: "{}"
           status: "{}"
-        - apiVersion: apiVersion
-          kind: kind
-          metadata:
+        - metadata:
             annotations:
               key: annotations
             creationTimestamp: creationTimestamp
@@ -15216,7 +16070,6 @@ components:
             uid: uid
           spec: "{}"
           status: "{}"
-        kind: kind
         metadata:
           continue: continue
           remainingItemCount: 0
@@ -15224,27 +16077,10 @@ components:
           selfLink: selfLink
           shardInfo: "{}"
       properties:
-        apiVersion:
-          description: |-
-            APIVersion defines the versioned schema of this representation of an object.
-            Servers should convert recognized schemas to the latest internal value, and
-            may reject unrecognized values.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-            +optional
-          type: string
         items:
           items:
             $ref: "#/components/schemas/Target"
           type: array
-        kind:
-          description: |-
-            Kind is a string value representing the REST resource this object represents.
-            Servers may infer this from the endpoint the client submits requests to.
-            Cannot be updated.
-            In CamelCase.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-            +optional
-          type: string
         metadata:
           $ref: "#/components/schemas/V1ListMeta"
       type: object
@@ -15262,6 +16098,12 @@ components:
 
             +optional
           type: object
+        targetSet:
+          description: |-
+            TargetSet names the TargetSet that manages this Target. Every Target is
+            created by one, which owns its lifecycle, so this is required and does
+            not change for as long as the Target exists.
+          type: string
       type: object
     TargetStageStatus:
       properties:
@@ -15366,8 +16208,33 @@ components:
         maxConcurrent:
           description: |-
             MaxConcurrent specifies a number of targets which can be promoted to at the same time
-            Zero means there is no limit (default)
-          type: integer
+            Value can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).
+            Absolute number is calculated from percentage by rounding up to a minimum of 1.
+            Percentage value cannot be 0%. Number value cannot be 0.
+            If omitted or empty string, no limit is applied (default).
+          type: object
+        maxFailures:
+          description: |-
+            MaxFailures specifies a number of target promotions which can fail before the PromotionRollout is considered failed.
+            Specifies a tolerable number, N failing promotions with maxFailures: N is a success, N+1 is a failure.
+            Value can be an absolute number (e.g.: 5) or a percentage of targets selected by the stage (e.g.: 10%).
+            Absolute number is calculated from percentage by rounding up to a minimum of 1. Default value is 0.
+          type: object
+      type: object
+    TargetVerificaitonSpec:
+      properties:
+        runMode:
+          description: |-
+            VerificationRunMode controls whether verifications run per-target or per-stage
+            +optional
+          type: string
+        updateStrategy:
+          allOf:
+          - $ref: "#/components/schemas/TargetUpdateStrategy"
+          description: |-
+            UpdateStrategy configures the pace of verification runs
+            +optional
+          type: object
       type: object
     Verification:
       properties:
@@ -15393,6 +16260,15 @@ components:
           type: array
       type: object
     VerificationInfo:
+      example:
+        actor: actor
+        analysisRun: "{}"
+        finishTime: finishTime
+        id: id
+        message: message
+        phase: phase
+        promotionName: promotionName
+        startTime: startTime
       properties:
         actor:
           description: |-
@@ -15423,6 +16299,10 @@ components:
             this will be a reflection of the underlying AnalysisRun's phase, however,
             there are exceptions to this, such as in the case where an AnalysisRun
             cannot be launched successfully.
+          type: string
+        promotionName:
+          description: PromotionName is an optional name of promotion which triggered
+            verification
           type: string
         startTime:
           description: StartTime is the time at which the Verification process was

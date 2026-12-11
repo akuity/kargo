@@ -12,12 +12,24 @@ export type FreightTimelineControllerContextType = {
   preferredFilter: {
     showColors: boolean;
     showAlias: boolean;
+    // whether the freight timeline's artifact tags name the Warehouse
+    // subscription each artifact came from; unset until the user chooses, when
+    // getShowSubscriptionNames decides
+    showSubscriptionNames?: boolean;
     sources: string[]; // repoURL
     timerange: timerangeTypes;
     warehouses: string[];
     hideUnusedFreights: boolean;
+    // the one Warehouse whose freight the freight timeline shows; '' for every
+    // Warehouse. Unlike `warehouses`, it leaves the graph alone.
+    freightTimelineWarehouse: string;
     stackedNodesParents: string[];
-    hideSubscriptions: Record<string, boolean>;
+    // whether the graph draws each Warehouse's subscriptions
+    showSubscriptions: boolean;
+    // whether the graph draws one edge between two Stages for every Warehouse
+    // whose freight passes along it, rather than one edge per Warehouse; unset
+    // until the user chooses, when getMergeEdges decides
+    mergeEdges?: boolean;
     images: boolean;
     view: 'graph' | 'list';
     showMinimap: boolean;

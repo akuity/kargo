@@ -55,12 +55,30 @@ local_resource(
   labels = ['native-processes'],
   trigger_mode = TRIGGER_MODE_AUTO
 )
+local_resource(
+  'helm-wrapper-compile',
+  'CGO_ENABLED=0 GOOS=linux GOARCH=$(go env GOARCH) go build -o bin/helm-wrapper ./cmd/helm-wrapper',
+  deps=['cmd/helm-wrapper/'],
+  labels = ['native-processes'],
+  trigger_mode = TRIGGER_MODE_AUTO
+)
+
+# Every workload that runs the Kargo image must wait for all of the binaries
+# that are compiled natively and copied into that image. Otherwise, whichever
+# workload builds the image first can do so before a binary exists.
+kargo_image_deps = [
+  'back-end-compile',
+  'credential-helper-compile',
+  'helm-wrapper-compile'
+]
+
 docker_build(
   'ghcr.io/akuity/kargo',
   '.',
   only = [
     'bin/controlplane/kargo',
-    'bin/credential-helper'
+    'bin/credential-helper',
+    'bin/helm-wrapper'
   ],
   target = 'back-end-dev', # Just the back end, built natively, copied to the image
 )
@@ -82,6 +100,21 @@ k8s_resource(
     'kargo-system-resources:namespace'
   ],
   labels = ['kargo']
+)
+
+# The chart's dependencies (e.g. NATS) must be present before it can be
+# rendered. Only fetch them when any are missing or out of date.
+# `helm dependency build` requires each dependency's repository to be known to
+# Helm, so they are added to a repository config belonging to this project
+# instead of the developer's own.
+local(
+  "helm dependency list charts/kargo | awk 'NR > 1 && NF && $NF != \"ok\" { exit 1 }' || " +
+  "{ helm repo add nats https://nats-io.github.io/k8s/helm/charts/ && helm dependency build charts/kargo; }",
+  env = {
+    'HELM_REPOSITORY_CONFIG': '.helm/repositories.yaml',
+    'HELM_REPOSITORY_CACHE': '.helm/cache'
+  },
+  quiet = True,
 )
 
 kargo_base_path = os.environ.get('KARGO_BASE_PATH', '')
@@ -135,7 +168,7 @@ k8s_resource(
     'kargo-migrate:configmap',
     'kargo-migrate:serviceaccount',
   ],
-  resource_deps = ['back-end-compile', 'postgres'],
+  resource_deps = kargo_image_deps + ['postgres'],
   labels = ['kargo'],
 )
 
@@ -153,7 +186,9 @@ k8s_resource(
     'kargo-project-creator:clusterrolebinding',
     'kargo-project-creator:serviceaccount',
     'kargo-project-secrets-reader:clusterrole',
-    'kargo-selfsigned-cert-issuer:issuer',
+    'kargo-ca:certificate',
+    'kargo-ca:issuer',
+    'kargo-selfsigned:issuer',
     'kargo-shared-resources-admin:role',
     'kargo-shared-resources-admin:rolebinding',
     'kargo-shared-resources-reader:role',
@@ -173,6 +208,17 @@ k8s_resource(
 )
 
 k8s_resource(
+  workload = 'kargo-nats',
+  new_name = 'nats',
+  labels = ['kargo'],
+  objects = [
+    'kargo-nats-config:configmap',
+    'kargo-nats:poddisruptionbudget'
+  ],
+  resource_deps = ['namespaces']
+)
+
+k8s_resource(
   workload = 'kargo-api',
   new_name = 'api',
   port_forwards = [
@@ -187,10 +233,11 @@ k8s_resource(
     'kargo-api:rolebinding',
     'kargo-api:secret',
     'kargo-api:serviceaccount',
+    'kargo-api-internal:certificate',
     'kargo-api-rollouts:clusterrole',
     'kargo-api-rollouts:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile','dex-server']
+  resource_deps = kargo_image_deps + ['dex-server', 'db-migrate', 'nats']
 )
 
 k8s_resource(
@@ -212,9 +259,11 @@ k8s_resource(
     'kargo-controller-shared-resources-reader:rolebinding',
     'kargo-controller-system-resources-reader:rolebinding',
     'kargo-shared-resources-controller-reader:role',
+    'kargo-controller-token-requester:role',
+    'kargo-controller-token-requester:rolebinding',
     'kargo-test-gpg-signing-key:secret'
   ],
-  resource_deps=['back-end-compile', 'credential-helper-compile', ]
+  resource_deps = kargo_image_deps + ['nats']
 )
 
 k8s_resource(
@@ -242,6 +291,7 @@ k8s_resource(
     'kargo-external-webhooks-server:configmap',
     'kargo-external-webhooks-server:serviceaccount'
   ],
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -254,7 +304,7 @@ k8s_resource(
     'kargo-garbage-collector:configmap',
     'kargo-garbage-collector:serviceaccount'
   ],
-  resource_deps=['back-end-compile']
+  resource_deps = kargo_image_deps
 )
 
 k8s_resource(
@@ -267,7 +317,7 @@ k8s_resource(
     'kargo-management-controller:configmap',
     'kargo-management-controller:serviceaccount'
   ],
-  resource_deps=['back-end-compile', 'db-migrate']
+  resource_deps = kargo_image_deps + ['db-migrate', 'nats']
 )
 
 k8s_resource(
@@ -297,7 +347,7 @@ k8s_resource(
     'kargo-webhooks-server-ns-controller:clusterrole',
     'kargo-webhooks-server-ns-controller:clusterrolebinding'
   ],
-  resource_deps=['back-end-compile', 'ensure-cert-manager']
+  resource_deps = kargo_image_deps + ['ensure-cert-manager', 'nats']
 )
 
 k8s_resource(

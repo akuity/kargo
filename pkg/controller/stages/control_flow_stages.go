@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"go.opentelemetry.io/otel/trace"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
@@ -21,12 +20,10 @@ import (
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/controller"
 	"github.com/akuity/kargo/pkg/event"
-	k8sevent "github.com/akuity/kargo/pkg/event/kubernetes"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/kargo"
 	"github.com/akuity/kargo/pkg/kubeclient"
 	"github.com/akuity/kargo/pkg/kubernetes"
-	libEvent "github.com/akuity/kargo/pkg/kubernetes/event"
 	"github.com/akuity/kargo/pkg/logging"
 	intpredicate "github.com/akuity/kargo/pkg/predicate"
 	"github.com/akuity/kargo/pkg/telemetry"
@@ -61,12 +58,12 @@ func (r *ControlFlowStageReconciler) SetupWithManager(
 	ctx context.Context,
 	mgr ctrl.Manager,
 	sharedIndexer client.FieldIndexer,
+	eventSender event.Sender,
+	eventSubscriber event.Subscriber,
 ) error {
-	// Configure client and event sender using manager.
+	// Configure client using manager.
 	r.client = mgr.GetClient()
-	r.eventSender = k8sevent.NewEventSender(
-		libEvent.NewRecorder(ctx, mgr.GetScheme(), mgr.GetClient(), r.cfg.Name()),
-	)
+	r.eventSender = eventSender
 
 	// This index is used to find all Freight that are directly available from
 	// a Warehouse. It is used to find Freight that can be sourced directly from
@@ -163,33 +160,57 @@ func (r *ControlFlowStageReconciler) SetupWithManager(
 	// Configure the watches.
 	// Changes to these objects that match the constraints from the predicates
 	// will enqueue a reconciliation for the related Stage(s).
+	//
+	// The Freight signals this reconciler reacts to are delivered as Kargo
+	// CloudEvents over NATS and consumed via source.Channel watches, mirroring the
+	// regular Stage reconciler, rather than through Kubernetes Freight watches.
 
-	// Watch for Freight that are directly available from a Warehouse.
-	if err := c.Watch(
-		source.Kind(
-			mgr.GetCache(),
-			&kargoapi.Freight{},
-			&warehouseStageEnqueuer[*kargoapi.Freight]{
-				kargoClient:          mgr.GetClient(),
-				forControlFlowStages: true,
-			},
+	// Watch for newly produced Freight from a Warehouse (FreightCreated events)
+	// and enqueue the subscribed control flow Stages for reconciliation.
+	freightCreatedCh, err := subscribeFreightCreated(ctx, eventSubscriber)
+	if err != nil {
+		return fmt.Errorf("unable to subscribe to FreightCreated events: %w", err)
+	}
+	if err = c.Watch(
+		source.Channel(
+			freightCreatedCh,
+			NewFreightCreatedStageEnqueuer(r.client, true),
 		),
 	); err != nil {
 		return fmt.Errorf("unable to watch Freight produced by Warehouse: %w", err)
 	}
 
-	// Watch for Freight that have been verified in upstream Stages.
-	if err := c.Watch(
-		source.Kind(
-			mgr.GetCache(),
-			&kargoapi.Freight{},
-			&downstreamStageEnqueuer[*kargoapi.Freight]{
-				kargoClient:          mgr.GetClient(),
-				forControlFlowStages: true,
-			},
+	// Watch for Freight newly verified in an upstream Stage
+	// (FreightVerifiedInStage events) and enqueue downstream control flow Stages
+	// for reconciliation.
+	verifiedCh, err := subscribeFreightVerifiedInStage(ctx, eventSubscriber)
+	if err != nil {
+		return fmt.Errorf("unable to subscribe to FreightVerifiedInStage events: %w", err)
+	}
+	if err = c.Watch(
+		source.Channel(
+			verifiedCh,
+			NewFreightVerifiedStageEnqueuer(r.client, true),
 		),
 	); err != nil {
 		return fmt.Errorf("unable to watch Freight verified in upstream Stages: %w", err)
+	}
+
+	// Watch for Freight newly current in an upstream Stage (FreightCurrentlyInStage
+	// events) and enqueue downstream Stages, so a downstream Stage using the
+	// MatchUpstream auto-promotion selection policy re-evaluates its upstream's
+	// current Freight even when that Freight was verified earlier.
+	currentlyInCh, err := subscribeFreightCurrentlyInStage(ctx, eventSubscriber)
+	if err != nil {
+		return fmt.Errorf("unable to subscribe to FreightCurrentlyInStage events: %w", err)
+	}
+	if err = c.Watch(
+		source.Channel(
+			currentlyInCh,
+			NewFreightCurrentlyInStageEnqueuer(r.client, true),
+		),
+	); err != nil {
+		return fmt.Errorf("unable to watch Freight currently in upstream Stages: %w", err)
 	}
 
 	logging.LoggerFromContext(ctx).Info(
@@ -201,16 +222,12 @@ func (r *ControlFlowStageReconciler) SetupWithManager(
 }
 
 // Reconcile reconciles the given control flow Stage.
-func (r *ControlFlowStageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	ctx, span := tracer.Start(
-		ctx,
-		"Reconcile Stage",
-		trace.WithAttributes(
-			telemetry.ProjectKey.String(req.Namespace),
-			telemetry.StageKey.String(req.Name),
-		),
-	)
-	defer span.End()
+func (r *ControlFlowStageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, err error) {
+	ctx, span := startReconcileSpan(ctx, req)
+	defer func() {
+		telemetry.RecordError(span, err)
+		span.End()
+	}()
 
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"namespace", req.Namespace,
@@ -444,27 +461,28 @@ func (r *ControlFlowStageReconciler) markFreightVerifiedForStage(
 
 		newlyVerified++
 
-		common, fr := event.NewFreightCommon(
-			"Freight verification succeeded",
+		evt, err := event.NewFreightVerification(
 			api.FormatEventControllerActor(r.cfg.Name()),
 			stage.Name,
 			&f,
-		)
-		evt := &event.FreightVerificationSucceeded{
-			Common:  common,
-			Freight: fr,
-			FreightVerification: event.FreightVerification{
-				StartTime:  &startTime,
-				FinishTime: &finishTime,
+			&kargoapi.VerificationInfo{
+				Phase:      kargoapi.VerificationPhaseSuccessful,
+				StartTime:  &metav1.Time{Time: startTime},
+				FinishTime: &metav1.Time{Time: finishTime},
 			},
+			nil,
+		)
+		if err == nil {
+			err = r.eventSender.Send(ctx, evt)
 		}
-
-		if err := r.eventSender.Send(ctx, evt); err != nil {
+		if err != nil {
 			logger.Error(
 				err,
 				"failed to send Freight verification succeeded event",
 			)
 		}
+
+		emitFreightVerifiedInStage(ctx, r.eventSender, &f, stage.Name)
 	}
 
 	if failures > 0 {

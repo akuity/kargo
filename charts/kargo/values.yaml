@@ -78,12 +78,23 @@ global:
   affinity: {}
   ## @param global.priorityClassName [nullable] Default priority class for all Kargo pods.
   # priorityClassName:
-  ## @param global.securityContext Default security context for all Kargo pods.
-  securityContext: {}
+  ## Default security context for all Kargo containers
+  securityContext:
+    ## @param global.securityContext.runAsNonRoot Require containers to run as a non-root user.
+    runAsNonRoot: true
+    ## @param global.securityContext.allowPrivilegeEscalation Prevent containers from gaining more privileges than their parent process.
+    allowPrivilegeEscalation: false
+    capabilities:
+      ## @param global.securityContext.capabilities.drop Linux capabilities to drop from containers.
+      drop:
+      - ALL
+    seccompProfile:
+      ## @param global.securityContext.seccompProfile.type Seccomp profile applied to containers.
+      type: RuntimeDefault
 
   ## Distributed tracing settings shared by all Kargo components.
   tracing:
-    ## @param global.tracing.enabled Whether Kargo's components export traces using OpenTelemetry. When enabled, every component sets `TRACING_ENABLED` and exports spans over OTLP to the configured endpoint. Further OpenTelemetry settings not covered below (headers, TLS, resource attributes, and so on) can be supplied as standard `OTEL_*` environment variables via `global.env`.
+    ## @param global.tracing.enabled Whether Kargo's components export traces over OTLP to the configured endpoint. `true` sets `OTEL_SDK_DISABLED=false` in every component; `false` sets `OTEL_SDK_DISABLED=true`. Further OpenTelemetry settings not covered below (headers, TLS, resource attributes, and so on) can be supplied as standard `OTEL_*` environment variables via `global.env`.
     enabled: false
     otlp:
       ## @param global.tracing.otlp.endpoint The OTLP endpoint traces are exported to (sets `OTEL_EXPORTER_OTLP_ENDPOINT`), for example `http://otel-collector.observability.svc:4318`. When empty, the OpenTelemetry SDK's default of `localhost:4318` (for `http/protobuf`) or `localhost:4317` (for `grpc`) applies, which suits a collector running as a sidecar or as a DaemonSet with host networking.
@@ -94,6 +105,8 @@ global:
     sampler: parentbased_always_on
     ## @param global.tracing.samplerArg An argument for the sampler (sets `OTEL_TRACES_SAMPLER_ARG`). For the `traceidratio` samplers, this is the fraction of traces to record, for example `0.1`.
     samplerArg: ""
+    ## @param global.tracing.categories The span categories to record (sets `TRACING_CATEGORIES`): category names and the keywords `default` (the categories on by default), `all` and `none`. The categories are `database` (database queries, on by default) and `discovery` (artifact discovery, container registry requests and Freight creation, off by default). When empty, the default categories are recorded. A list without `default` replaces the default categories; include `default` to add to them. An unknown name stops each component at startup.
+    categories: []
 
 ## @section Workloads
 workloads:
@@ -160,6 +173,92 @@ kubeconfigSecrets: {}
   ## @param kubeconfigSecrets.argocd [nullable] Kubernetes `Secret` name containing kubeconfig for a remote Kubernetes cluster hosting Argo CD resources. Used by Kargo controller(s) only.
   # argocd: ""
 
+## @section NATS
+## @descriptionStart
+## The API server, controller, management controller, and Kubernetes webhooks
+## server connect to a NATS server at startup. By default, this chart installs a NATS cluster using the
+## upstream NATS chart. Any setting supported by that chart may be specified
+## under `nats`. See
+## https://github.com/nats-io/k8s/tree/main/helm/charts/nats for details.
+##
+## To use an existing NATS server instead, set `nats.enabled` to `false` and
+## configure `nats.external`.
+## @descriptionEnd
+nats:
+  ## @param nats.enabled Whether to install NATS as part of this chart. When `false`, `nats.external.url` must be set.
+  enabled: true
+  ## @param nats.fullnameOverride Name of the NATS resources. Kargo components derive the URL of the NATS server from it.
+  fullnameOverride: kargo-nats
+  # Settings for connecting to a NATS server not installed by this chart. These
+  # are Kargo's own; the NATS chart ignores them.
+  external:
+    ## @param nats.external.url URL of an existing NATS server for Kargo components to connect to (e.g. `nats://nats.example.com:4222`). Multiple, comma-separated URLs may be specified. Only used, and then required, when `nats.enabled` is `false`.
+    url: ""
+    # Credentials with which Kargo components authenticate to the server. At
+    # most one of the following may be set. Leave all unset if the server does
+    # not require authentication.
+    nkeySeedSecret:
+      ## @param nats.external.nkeySeedSecret.name Name of a `Secret` in the release namespace containing an nkey seed with which Kargo components authenticate to the NATS server specified by `nats.external.url`. Mutually exclusive with the other `nats.external.*Secret.name` settings.
+      name: ""
+      ## @param nats.external.nkeySeedSecret.key Key within the `Secret` specified by `nats.external.nkeySeedSecret.name` that contains the nkey seed.
+      key: seed.nk
+    credsSecret:
+      ## @param nats.external.credsSecret.name Name of a `Secret` in the release namespace containing a NATS credentials (`.creds`) file, holding a user JWT and nkey seed, with which Kargo components authenticate to the NATS server specified by `nats.external.url`. Used with servers in decentralized (operator) mode. The file is re-read on every reconnect, so updates to the `Secret` take effect without restarting Kargo components. Mutually exclusive with the other `nats.external.*Secret.name` settings.
+      name: ""
+      ## @param nats.external.credsSecret.key Key within the `Secret` specified by `nats.external.credsSecret.name` that contains the credentials file.
+      key: user.creds
+    tokenSecret:
+      ## @param nats.external.tokenSecret.name Name of a `Secret` in the release namespace containing a token with which Kargo components authenticate to the NATS server specified by `nats.external.url`. Mutually exclusive with the other `nats.external.*Secret.name` settings.
+      name: ""
+      ## @param nats.external.tokenSecret.key Key within the `Secret` specified by `nats.external.tokenSecret.name` that contains the token.
+      key: token
+    userPasswordSecret:
+      ## @param nats.external.userPasswordSecret.name Name of a `Secret` in the release namespace containing a username and password with which Kargo components authenticate to the NATS server specified by `nats.external.url`. The default keys match those of a `kubernetes.io/basic-auth` `Secret`. Both are mounted as files that are re-read on every reconnect, so updates to the `Secret` take effect without restarting Kargo components. Mutually exclusive with the other `nats.external.*Secret.name` settings.
+      name: ""
+      ## @param nats.external.userPasswordSecret.usernameKey Key within the `Secret` specified by `nats.external.userPasswordSecret.name` that contains the username.
+      usernameKey: username
+      ## @param nats.external.userPasswordSecret.passwordKey Key within the `Secret` specified by `nats.external.userPasswordSecret.name` that contains the password.
+      passwordKey: password
+    # TLS settings for the connection to the server. These may be combined with
+    # any of the credentials above. Setting clientCertSecret requires the server
+    # to use TLS. Otherwise, only a tls:// or wss:// URL does.
+    tls:
+      caSecret:
+        ## @param nats.external.tls.caSecret.name Name of a `Secret` in the release namespace containing PEM-encoded CA certificates with which Kargo components verify the certificate of the NATS server specified by `nats.external.url`. The certificates are added to the trust store of every Kargo component that connects to NATS, and a change to them takes effect when those components restart. Leave empty to use the system's root CAs.
+        name: ""
+        ## @param nats.external.tls.caSecret.key Key within the `Secret` specified by `nats.external.tls.caSecret.name` that contains the CA certificates.
+        key: ca.crt
+      clientCertSecret:
+        ## @param nats.external.tls.clientCertSecret.name Name of a `kubernetes.io/tls` `Secret` in the release namespace containing a client certificate (`tls.crt`) and private key (`tls.key`) that Kargo components present to the NATS server specified by `nats.external.url`. Required by servers that verify client certificates, including those that authenticate clients by them.
+        name: ""
+  ## @skip nats.config
+  config:
+    cluster:
+      enabled: true
+      replicas: 3
+    jetstream:
+      enabled: true
+      # Without a memory store, JetStream refuses to create in-memory streams,
+      # such as one holding a short-lived history of Kargo events.
+      memoryStore:
+        enabled: true
+        maxSize: 256Mi
+  ## @skip nats.container
+  container:
+    # Requests and limits are equal (Guaranteed QoS) so that NATS is neither
+    # CPU-throttled nor evicted ahead of other workloads under node pressure.
+    resources:
+      requests:
+        cpu: "1"
+        memory: 2Gi
+      limits:
+        cpu: "1"
+        memory: 2Gi
+  ## @skip nats.natsBox
+  natsBox:
+    # A debugging aid only. Enable if a NATS CLI inside the cluster is needed.
+    enabled: false
+
 ## @section API
 api:
   ## @param api.enabled Whether the API server is enabled.
@@ -216,7 +315,7 @@ api:
   adminAccount:
     ## @param api.adminAccount.enabled Whether to enable the admin account.
     enabled: true
-    ## @param api.adminAccount.passwordHash Bcrypt password hash for the admin account. A value **must** be provided for this field unless `api.secret.name` is specified.
+    ## @param api.adminAccount.passwordHash Password hash for the admin account, as generated by `kargo hash-password`. bcrypt hashes are also accepted. A value **must** be provided for this field unless `api.secret.name` is specified.
     passwordHash: ""
     ## @param api.adminAccount.tokenSigningKey Key used to sign ID tokens (JWTs) for the admin account. It is suggested that you generate this using a password manager or a command like: `openssl rand -base64 29 \| tr -d "=+/" \| cut`. A value **must** be provided for this field, unless `api.secret.name` is specified.
     tokenSigningKey: ""
@@ -322,10 +421,8 @@ api:
       byo:
         ## @param api.oidc.dex.byo.enabled Whether to enable proxying to an externally-managed Dex server.
         enabled: false
-        ## @param api.oidc.dex.byo.serverAddress Address (scheme + host + optional port) at which the Kargo API server should reach the externally-managed Dex server. This is used for in-cluster traffic from the API server pod to Dex, not for what end-user clients see (clients see `api.oidc.issuerURL`). Defaults to `https://kargo-dex-server.<release.namespace>.svc` — matching the chart's convention for a Dex Service named `kargo-dex-server` in the release namespace.
+        ## @param api.oidc.dex.byo.serverAddress Address (scheme + host + optional port) at which the Kargo API server should reach the externally-managed Dex server. This is used for in-cluster traffic from the API server pod to Dex, not for what end-user clients see (clients see `api.oidc.issuerURL`). Defaults to `https://kargo-dex-server.<release.namespace>.svc` — matching the chart's convention for a Dex Service named `kargo-dex-server` in the release namespace. The API server will not trust the Dex server's certificate unless its CA is one the API server already trusts, or one supplied through `api.cabundle`.
         serverAddress: ""
-        ## @param api.oidc.dex.byo.caCertPath Path inside the Kargo API server container at which a CA certificate trusted by Dex is mounted. Optional. When set, the API server will use this certificate when making outbound TLS connections to the externally-managed Dex server. The cert itself must be made available via `api.containers` / `api.volumes` / `api.volumeMounts` (or another out-of-band mechanism).
-        caCertPath: ""
 
       ## @param api.oidc.dex.revisionHistoryLimit Number of old ReplicaSets the Dex server Deployment retains for rollback.
       revisionHistoryLimit: 10
@@ -339,7 +436,7 @@ api:
         ## @param api.oidc.dex.image.repository Image repository of Dex
         repository: ghcr.io/dexidp/dex
         ## @param api.oidc.dex.image.tag Image tag for Dex.
-        tag: v2.44.0
+        tag: v2.46.0
         ## @param api.oidc.dex.image.pullPolicy Image pull policy for Dex.
         pullPolicy: IfNotPresent
         ## @param api.oidc.dex.image.pullSecrets List of imagePullSecrets.
@@ -384,6 +481,9 @@ api:
       #     clientSecret: "$CLIENT_SECRET"
       #     redirectURI: <http(s)>://<api.host>/dex/callback
       #     tenant: <tenant ID>
+
+      ## @param api.oidc.dex.automountServiceAccountToken Whether to mount a Kubernetes API token in Dex server pods. Applies to both the pods and their ServiceAccount. Dex keeps its state in memory and reads its configuration from a mounted Secret, so it does not need one.
+      automountServiceAccountToken: false
 
       ## ServiceAccount specific settings
       serviceAccount:
@@ -445,8 +545,17 @@ api:
       annotations: {}
       ## @param api.oidc.dex.podAnnotations Annotations to add to the Dex server pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
       podAnnotations: {}
-      ## @param api.oidc.dex.securityContext Security context for Dex server pods. Defaults to `global.securityContext`.
-      securityContext: {}
+      ## @param api.oidc.dex.securityContext [object] Security context for the Dex server container. When empty, `global.securityContext` applies. The default is the hardened global default plus a numeric `runAsUser` and `runAsGroup` for the image's `dex` user, without which `runAsNonRoot` cannot be verified.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+          - ALL
+        seccompProfile:
+          type: RuntimeDefault
 
       probes:
         ## @param api.oidc.dex.probes.enabled Whether startup, liveness, and readiness probes should be included in the Dex server deployment. It is sometimes advantageous to disable these during local development.
@@ -473,11 +582,16 @@ api:
           # successThreshold: 1
           # failureThreshold: 3
 
+      # There is no provision for running Dex without TLS.
       tls:
-        ## @param api.oidc.dex.tls.selfSignedCert Whether to generate a self-signed certificate for use with Dex. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `api.oidc.dex.tls.secretName` **must** be provided in the same namespace as Kargo. There is no provision for running Dex without TLS.
-        selfSignedCert: true
-        ## @param api.oidc.dex.tls.secretName Name of the cert `Secret` for use with Dex. When `api.oidc.dex.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `api.oidc.dex.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. There is no provision for running Dex without TLS.
-        secretName: kargo-dex-server-cert
+        ## @param api.oidc.dex.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for Dex to use, e.g. one written by a cert-manager `Certificate` you manage yourself. The API server will not trust this cert unless configured to, e.g. through `api.cabundle`. If set, the chart creates no `Certificate` and `api.oidc.dex.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+        existingSecret: ""
+        certManager:
+          ## @param api.oidc.dex.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The API server will not trust its certs unless configured to, e.g. through `api.cabundle`. If empty, the cert is issued by a CA that cert-manager creates for the chart, which the API server trusts automatically.
+          issuerRef: {}
+            # name: example-issuer
+            # kind: ClusterIssuer
+            # group: cert-manager.io
 
   argocd:
     ## @param api.argocd.urls Mapping of Argo CD shards names to URLs to support deep links to Argo CD URLs. If sharding is not used, map the empty string to the single Argo CD URL.
@@ -511,6 +625,9 @@ api:
   podLabels: {}
   ## @param api.podAnnotations Optional annotations to add to pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
   podAnnotations: {}
+
+  ## @param api.automountServiceAccountToken Whether to mount a Kubernetes API token in API server pods. Applies to both the pods and their ServiceAccount. The API server uses it to reach the Kubernetes API unless a kubeconfig Secret is configured. Set this to false only if those kubeconfigs authenticate without the mounted token (a kubeconfig can still reference the ServiceAccount token path).
+  automountServiceAccountToken: true
 
   ## ServiceAccount specific settings
   serviceAccount:
@@ -611,14 +728,31 @@ api:
       # failureThreshold: 3
 
   tls:
-    ## @param api.tls.enabled Whether to enable TLS directly on the API server. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`.
+    ## @param api.tls.enabled Whether to enable TLS directly on the API server's public port, which the `kargo-api` `Service`, and through it the `Ingress` and clients outside the cluster, reach. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`. The API server's internal port has its own settings, under `api.internal.tls`.
     enabled: true
-    ## @param api.tls.selfSignedCert Whether to generate a self-signed certificate for use by the API server. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `api.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.tls.enabled` is `false`.
-    selfSignedCert: true
-    ## @param api.tls.secretName Name of the cert `Secret` to use for the API server. When `api.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `api.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.tls.enabled` is `false`.
-    secretName: kargo-api-cert
+    ## @param api.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `api.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+    existingSecret: ""
+    certManager:
+      ## @param api.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+      issuerRef: {}
+        # name: example-issuer
+        # kind: ClusterIssuer
+        # group: cert-manager.io
     ## @param api.tls.terminatedUpstream Whether TLS is terminated upstream, i.e. a load balancer, reverse-proxy, or an `Ingress` controller using a single wildcard cert is terminating it. Setting this to `true` forces all API server URLs to use HTTPS even if the `Ingress` (if applicable) or API server itself are listening for plain HTTP requests.
     terminatedUpstream: false
+
+  internal:
+    tls:
+      ## @param api.internal.tls.enabled Whether to enable TLS on the API server's internal port, which Kargo's components inside the cluster, such as the controller, reach through the `kargo-api-internal` `Service`. This is independent of `api.tls`. All other settings in this section will be ignored when this is set to `false`.
+      enabled: true
+      ## @param api.internal.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server's internal port to use. The cert **must** be valid for `kargo-api-internal.<namespace>.svc`, and the controller will not trust it unless configured to, e.g. through `controller.cabundle`. If set, the chart creates no `Certificate` and `api.internal.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Leaving this empty is strongly recommended.
+      existingSecret: ""
+      certManager:
+        ## @param api.internal.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The issuer **must** be able to issue certs for in-cluster names, which public certificate authorities cannot, and the controller will not trust its certs unless configured to, e.g. through `controller.cabundle`. If empty, the cert is issued by a CA that cert-manager creates for the chart, which the controller trusts automatically. Leaving this empty is strongly recommended.
+        issuerRef: {}
+          # name: example-issuer
+          # kind: ClusterIssuer
+          # group: cert-manager.io
 
   ingress:
     ## @param api.ingress.enabled Whether to enable ingress by creating an Ingress resource. By default, this is disabled. Enabling ingress is advanced usage.
@@ -631,10 +765,14 @@ api:
     tls:
       ## @param api.ingress.tls.enabled Whether to associate a certificate with the Ingress resource.
       enabled: true
-      ## @param api.ingress.tls.selfSignedCert Whether to generate a self-signed certificate for use with the API server's `Ingress` resource. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `api.ingress.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.ingress.tls.enabled` is `false`.
-      selfSignedCert: true
-      ## @param api.ingress.tls.secretName Name of the cert `Secret` for use with the API server's `Ingress` resource. When `api.ingress.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `api.ingress.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `api.ingress.tls.enabled` is `false`.
-      secretName: kargo-api-ingress-cert
+      ## @param api.ingress.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the API server's `Ingress` resource to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `api.ingress.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Ignored if `api.ingress.tls.enabled` is `false`.
+      existingSecret: ""
+      certManager:
+        ## @param api.ingress.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+        issuerRef: {}
+          # name: example-issuer
+          # kind: ClusterIssuer
+          # group: cert-manager.io
     ## @param api.ingress.pathType You may want to use `Prefix` for some controllers (like AWS LoadBalancer Ingress controller), which don't support `/` as wildcard path when pathType is set to `ImplementationSpecific`
     pathType: ImplementationSpecific
 
@@ -688,9 +826,6 @@ controller:
       maxConcurrentReconciles:
     promotions:
       ## @param controller.reconcilers.promotions.maxConcurrentReconciles optionally overrides the maximum number of Promotion resources the controller can reconcile concurrently.
-      maxConcurrentReconciles:
-    promotionRequests:
-      ## @param controller.reconcilers.promotionRequests.maxConcurrentReconciles optionally overrides the maximum number of PromotionRequest resources the controller can reconcile concurrently.
       maxConcurrentReconciles:
     stages:
       ## @param controller.reconcilers.stages.maxConcurrentReconciles optionally overrides the maximum number of (non-control flow) Stage resources the controller can reconcile concurrently.
@@ -761,6 +896,9 @@ controller:
   ## @param controller.podAnnotations Optional annotations to add to pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
   podAnnotations: {}
 
+  ## @param controller.automountServiceAccountToken Whether to mount a Kubernetes API token in controller pods. Applies to both the pods and their ServiceAccount. The controller uses it to reach the Kubernetes API, and Argo CD, unless kubeconfig Secrets are configured for both. Set this to false only if those kubeconfigs authenticate without the mounted token (a kubeconfig can still reference the ServiceAccount token path).
+  automountServiceAccountToken: true
+
   ## All settings relating to the service account for the controller
   serviceAccount:
     ## @param controller.serviceAccount.iamRole Specifies the ARN of an AWS IAM role to be used by the controller in an IRSA-enabled EKS cluster.
@@ -820,6 +958,13 @@ controller:
   ## @param controller.securityContext Security context for controller pods. Defaults to `global.securityContext`.
   securityContext: {}
 
+  ## Settings for how the controller reaches the Kargo API server. Targets live
+  ## in the control plane's database and the controller, which may run far from
+  ## it, reads them through the API server.
+  apiServer:
+    ## @param controller.apiServer.address The URL at which the controller reaches the API server, e.g. `https://kargo.example.com`. When empty and `api.enabled` is `true`, the controller reaches the API server's internal port through the `kargo-api-internal` `Service`, and trusts that port's certificate automatically if the chart's own CA issued it; see `api.internal.tls`. Set this for a controller installed apart from the API server, such as a shard in another cluster; a certificate the controller does not already trust can be added through `controller.cabundle`. Without an API server the controller cannot fully function. The controller acts as the ServiceAccount of the control plane that its control plane credential resolves to, requesting short-lived tokens for it; a controller installed apart from the control plane must therefore be given a credential for a ServiceAccount there, bound to the `kargo-controller` ClusterRole and allowed to `create` its own `token` subresource.
+    address: ""
+
   cabundle:
     ## @param controller.cabundle.configMapName Specifies the name of an optional ConfigMap containing CA certs that is managed "out of band." Values in the ConfigMap named here should each contain a single PEM-encoded CA cert. If secretName is also defined, it will take precedence over this field.
     configMapName: ""
@@ -878,6 +1023,10 @@ garbageCollector:
 
   ## @param garbageCollector.schedule When to run the garbage collector.
   schedule: "0 * * * *"
+  ## @param garbageCollector.timeZone [nullable] IANA time zone for the garbage collector schedule. When empty, Kubernetes uses the time zone of the controller manager.
+  timeZone: ""
+  ## @param garbageCollector.startingDeadlineSeconds [nullable] Maximum number of seconds after a missed schedule when the garbage collector Job may still start. When empty, Kubernetes applies no starting deadline.
+  startingDeadlineSeconds:
 
   ## @param garbageCollector.suspend Whether to suspend the garbage collector CronJob. When `true`, the CronJob remains in place but stops launching new Jobs.
   suspend: false
@@ -887,6 +1036,10 @@ garbageCollector:
   failedJobsHistoryLimit: 1
   ## @param garbageCollector.ttlSecondsAfterFinished Optional automatic cleanup delay (in seconds) for completed garbage collector Jobs. Each Job will be eligible for deletion this many seconds after it finishes. Leave empty/unset to retain Jobs indefinitely (subject to the `*JobsHistoryLimit` knobs).
   ttlSecondsAfterFinished:
+  ## @param garbageCollector.activeDeadlineSeconds [nullable] Maximum duration in seconds of the complete garbage collector Job, including retries. When empty, Kubernetes applies no active deadline.
+  activeDeadlineSeconds:
+  ## @param garbageCollector.backoffLimit Number of failed garbage collector Job retries before Kubernetes marks the Job failed. Defaults to the Kubernetes Job default of `6`.
+  backoffLimit: 6
 
   ## @param garbageCollector.workers The number of concurrent workers to run. Tuning this too low will result in slow garbage collection. Tuning this too high will result in too many API calls and may result in throttling.
   workers: 3
@@ -907,6 +1060,9 @@ garbageCollector:
   podLabels: {}
   ## @param garbageCollector.podAnnotations Optional annotations to add to pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
   podAnnotations: {}
+
+  ## @param garbageCollector.automountServiceAccountToken Whether to mount a Kubernetes API token in garbage collector pods. Applies to both the pods and their ServiceAccount. The garbage collector uses it to reach the Kubernetes API unless a kubeconfig Secret is configured. Set this to false only if those kubeconfigs authenticate without the mounted token (a kubeconfig can still reference the ServiceAccount token path).
+  automountServiceAccountToken: true
 
   ## ServiceAccount specific settings
   serviceAccount:
@@ -997,6 +1153,9 @@ externalWebhooksServer:
   podLabels: {}
   ## @param externalWebhooksServer.podAnnotations Optional annotations to add to the external webhook server pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
   podAnnotations: {}
+
+  ## @param externalWebhooksServer.automountServiceAccountToken Whether to mount a Kubernetes API token in external webhooks server pods. Applies to both the pods and their ServiceAccount. The external webhooks server uses it to reach the Kubernetes API unless a kubeconfig Secret is configured. Set this to false only if those kubeconfigs authenticate without the mounted token (a kubeconfig can still reference the ServiceAccount token path).
+  automountServiceAccountToken: true
 
   ## ServiceAccount specific settings
   serviceAccount:
@@ -1093,10 +1252,14 @@ externalWebhooksServer:
   tls:
     ## @param externalWebhooksServer.tls.enabled Whether to enable TLS directly on the external webhook server. This is helpful if you do not intend to use an ingress controller or if you require TLS end-to-end. All other settings in this section EXCEPT `terminatedUpstream` will be ignored when this is set to `false`.
     enabled: true
-    ## @param externalWebhooksServer.tls.selfSignedCert Whether to generate a self-signed certificate for use by the external webhooks server. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `externalWebhooksServer.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.tls.enabled` is `false`.
-    selfSignedCert: true
-    ## @param externalWebhooksServer.tls.secretName Name of the cert `Secret` to use for the external webhooks server. When `externalWebhooksServer.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `externalWebhooksServer.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.tls.enabled` is `false`.
-    secretName: kargo-external-webhooks-server-cert
+    ## @param externalWebhooksServer.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the external webhooks server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `externalWebhooksServer.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster.
+    existingSecret: ""
+    certManager:
+      ## @param externalWebhooksServer.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+      issuerRef: {}
+        # name: example-issuer
+        # kind: ClusterIssuer
+        # group: cert-manager.io
     ## @param externalWebhooksServer.tls.terminatedUpstream Whether TLS is terminated upstream, i.e. a load balancer, reverse-proxy, or an `Ingress` controller using a single wildcard cert is terminating it. Setting this to `true` forces all external webhook server URLs to use HTTPS even if the `Ingress` (if applicable) or external webhook server itself are listening for plain HTTP requests.
     terminatedUpstream: false
 
@@ -1111,10 +1274,14 @@ externalWebhooksServer:
     tls:
       ## @param externalWebhooksServer.ingress.tls.enabled Whether to associate a certificate with the Ingress resource.
       enabled: true
-      ## @param externalWebhooksServer.ingress.tls.selfSignedCert Whether to generate a self-signed certificate for use with the external webhook server's `Ingress` resource. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `externalWebhooksServer.ingress.tls.secretName` **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.ingress.tls.enabled` is `false`.
-      selfSignedCert: true
-      ## @param externalWebhooksServer.ingress.tls.secretName Name of the cert `Secret` for the external webhooks server's `Ingress` resource. When `externalWebhooksServer.ingress.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `externalWebhooksServer.ingress.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. The value in this field has no effect if `externalWebhooksServer.ingress.tls.enabled` is `false`.
-      secretName: kargo-external-webhooks-server-ingress-cert
+      ## @param externalWebhooksServer.ingress.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the external webhooks server's `Ingress` resource to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `externalWebhooksServer.ingress.tls.certManager` is ignored. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Ignored if `externalWebhooksServer.ingress.tls.enabled` is `false`.
+      existingSecret: ""
+      certManager:
+        ## @param externalWebhooksServer.ingress.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+        issuerRef: {}
+          # name: example-issuer
+          # kind: ClusterIssuer
+          # group: cert-manager.io
     ## @param externalWebhooksServer.ingress.pathType You may want to use `Prefix` for some controllers (like AWS LoadBalancer Ingress controller), which don't support `/` as wildcard path when pathType is set to `ImplementationSpecific`
     pathType: ImplementationSpecific
 
@@ -1125,6 +1292,41 @@ externalWebhooksServer:
     # nodePort:
     ## @param externalWebhooksServer.service.annotations Annotations to add to the external webhook server's service. Merges with `global.annotations`, allowing you to override or add to the global annotations.
     annotations: {}
+
+  ## All settings relating to exposing the external webhooks server's Prometheus metrics.
+  metrics:
+    ## @param externalWebhooksServer.metrics.enabled Whether to expose the external webhooks server's Prometheus metrics. When enabled, the external webhooks server binds its metrics server (via `METRICS_BIND_ADDRESS`), declares a metrics container port, and a metrics `Service` is created. Metrics are served over plain HTTP.
+    enabled: false
+    service:
+      ## @param externalWebhooksServer.metrics.service.type The type of the metrics `Service`.
+      type: ClusterIP
+      ## @param externalWebhooksServer.metrics.service.clusterIP The cluster IP of the metrics `Service`. Set to `None` for a headless `Service`, which resolves directly to individual pod IPs -- useful for scrapers that perform their own endpoint discovery.
+      clusterIP: ""
+      ## @param externalWebhooksServer.metrics.service.annotations Annotations to add to the metrics `Service`.
+      annotations: {}
+      ## @param externalWebhooksServer.metrics.service.labels Additional labels to add to the metrics `Service`.
+      labels: {}
+      ## @param externalWebhooksServer.metrics.service.servicePort The port exposed by the metrics `Service`. Also used as the container port and the address the metrics server binds to.
+      servicePort: 9090
+      ## @param externalWebhooksServer.metrics.service.portName The name of the metrics port. Referenced by the `ServiceMonitor` endpoint.
+      portName: http-metrics
+    serviceMonitor:
+      ## @param externalWebhooksServer.metrics.serviceMonitor.enabled Whether to create a Prometheus Operator `ServiceMonitor` for the external webhooks server's metrics. Requires `externalWebhooksServer.metrics.enabled` to be `true` and the Prometheus Operator CRDs (`monitoring.coreos.com/v1`) to be present in the cluster; otherwise it is silently skipped.
+      enabled: false
+      ## @param externalWebhooksServer.metrics.serviceMonitor.interval The scrape interval for the `ServiceMonitor`.
+      interval: 30s
+      ## @param externalWebhooksServer.metrics.serviceMonitor.scheme The scheme to use when scraping. Defaults to `http` (metrics are served over plain HTTP).
+      scheme: ""
+      ## @param externalWebhooksServer.metrics.serviceMonitor.tlsConfig TLS configuration for the `ServiceMonitor` endpoint. Rendered as literal YAML.
+      tlsConfig: {}
+      ## @param externalWebhooksServer.metrics.serviceMonitor.relabelings Relabeling rules applied to samples before scraping. Rendered as literal YAML.
+      relabelings: []
+      ## @param externalWebhooksServer.metrics.serviceMonitor.metricRelabelings Relabeling rules applied to samples before ingestion. Rendered as literal YAML.
+      metricRelabelings: []
+      ## @param externalWebhooksServer.metrics.serviceMonitor.additionalLabels Additional labels to add to the `ServiceMonitor`. Often required to match the label selector of your Prometheus Operator instance.
+      additionalLabels: {}
+      ## @param externalWebhooksServer.metrics.serviceMonitor.namespace The namespace in which to create the `ServiceMonitor`. Defaults to the release namespace.
+      namespace: ""
 
 ## @section Management Controller
 ## All settings for the management controller component
@@ -1170,6 +1372,9 @@ managementController:
   podLabels: {}
   ## @param managementController.podAnnotations Optional annotations to add to pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
   podAnnotations: {}
+
+  ## @param managementController.automountServiceAccountToken Whether to mount a Kubernetes API token in management controller pods. Applies to both the pods and their ServiceAccount. The management controller uses it to reach the Kubernetes API unless a kubeconfig Secret is configured. Set this to false only if those kubeconfigs authenticate without the mounted token (a kubeconfig can still reference the ServiceAccount token path).
+  automountServiceAccountToken: true
 
   ## ServiceAccount specific settings
   serviceAccount:
@@ -1293,6 +1498,9 @@ webhooksServer:
   ## @param webhooksServer.podAnnotations Optional annotations to add to the webhook server pods. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
   podAnnotations: {}
 
+  ## @param webhooksServer.automountServiceAccountToken Whether to mount a Kubernetes API token in webhooks server pods. Applies to both the pods and their ServiceAccount. The webhooks server uses it to reach the Kubernetes API unless a kubeconfig Secret is configured. Set this to false only if those kubeconfigs authenticate without the mounted token (a kubeconfig can still reference the ServiceAccount token path).
+  automountServiceAccountToken: true
+
   ## ServiceAccount specific settings
   serviceAccount:
     ## @param webhooksServer.serviceAccount.labels Additional labels to add to the webhooks server ServiceAccount.
@@ -1395,12 +1603,19 @@ webhooksServer:
     ## @param webhooksServer.podDisruptionBudget.maxUnavailable Maximum number/percentage of pods that can be unavailable during disruption. Cannot be used with minAvailable.
     maxUnavailable: ""
 
+  # There is no provision for running the (internal) webhooks server without
+  # TLS because the Kubernetes API server will not communicate with non-TLS
+  # endpoints.
   tls:
-    ## @param webhooksServer.tls.selfSignedCert Whether to generate a self-signed certificate for the (internal) webhooks server. If `true`, `cert-manager` CRDs **must** be present in the cluster. The chart will create and use its own namespaced `Issuer`. If `false`, a cert `Secret` with the name specified by `webhooksServer.tls.secretName` **must** be provided in the same namespace as Kargo. If that cert is not already trusted by the Kubernetes API server, you must specify a value for `webhooksServer.tls.caBundle`. This is why it is strongly recommended to leave this setting as `true`. There is no provision for running the webhooks server without TLS because the Kubernetes API server will not communicate with non-TLS endpoints.
-    selfSignedCert: true
-    ## @param webhooksServer.tls.secretName Name of the cert `Secret` for use with the (internal) webhooks server. When `webhooksServer.tls.selfSignedCert` is `true`, this will be the name of the generated cert `Secret`. When `webhooksServer.tls.selfSignedCert` is `false`, a cert `Secret` with this name **must** be provided in the same namespace as Kargo. There is no provision for running the webhooks server without TLS because the Kubernetes API server will not communicate with non TLS-endpoints.
-    secretName: kargo-webhooks-server-cert
-    ## @param webhooksServer.tls.caBundle PEM-encoded TLS certificates for certificate authorities to trust when `webhooksServer.tls.selfSignedCert` is `false`. If the cert has been signed by an authority already trusted by the Kubernetes API server, this setting can be ignored.
+    ## @param webhooksServer.tls.existingSecret Name of an existing cert `Secret` in Kargo's namespace for the (internal) webhooks server to use, e.g. one written by a cert-manager `Certificate` you manage yourself. If set, the chart creates no `Certificate` and `webhooksServer.tls.certManager` is ignored, and if the Kubernetes API server does not already trust that cert, you must also set `webhooksServer.tls.caBundle`. If empty, the chart obtains a cert from cert-manager, whose CRDs **must** then be present in the cluster. Leaving this empty is strongly recommended.
+    existingSecret: ""
+    certManager:
+      ## @param webhooksServer.tls.certManager.issuerRef [object] The cert-manager issuer for the chart's `Certificate`, in the same form as a `Certificate`'s `spec.issuerRef` (`name`, and optionally `kind` and `group`). `kind` defaults to `Issuer`; set it to `ClusterIssuer` for a cluster-scoped issuer, and set `group` for an external issuer. The issuer **must** put its CA's cert in the Secret under `ca.crt`, which cert-manager injects into the webhook configurations so the Kubernetes API server can verify the webhooks server. If empty, the cert is issued by a CA that cert-manager creates for the chart, which clients will not trust unless configured to.
+      issuerRef: {}
+        # name: example-issuer
+        # kind: ClusterIssuer
+        # group: cert-manager.io
+    ## @param webhooksServer.tls.caBundle PEM-encoded certificates for certificate authorities the Kubernetes API server should trust when `webhooksServer.tls.existingSecret` is set. Unnecessary if the cert was signed by an authority the Kubernetes API server already trusts. Ignored if `webhooksServer.tls.existingSecret` is empty.
     caBundle: ""
     # caBundle: |
     #   -----BEGIN CERTIFICATE-----
@@ -1408,9 +1623,11 @@ webhooksServer:
     #   -----END CERTIFICATE-----
 
 ## @section Database
-## Kargo's components do not use a database yet. These settings provision one
-## ahead of that: either the minimal PostgreSQL bundled with the chart or a
-## reference to an external one.
+## Kargo's API server and management controller use a PostgreSQL database:
+## Targets live in it and Project identities are mirrored into it. These
+## settings provide that database, either the minimal PostgreSQL bundled with
+## the chart or a reference to an external one, and point the components that
+## use it at whichever is configured.
 database:
   migrations:
     ## @param database.migrations.enabled Whether to run a Job that applies pending database schema migrations on every install and upgrade. It runs the Kargo image's `migrate` subcommand against whichever database is configured below, waits for the database to accept connections, and serializes with any concurrent runner against the same schema on a lock keyed on that schema. It is an ordinary Job rather than a Helm hook so that it also works when the chart is rendered with `helm template`, for example by Argo CD. Disable it to apply migrations some other way, for example from a pipeline that manages schema changes with its own approvals; Kargo's components refuse to serve against a schema that is behind the version they expect.
@@ -1436,6 +1653,9 @@ database:
     podLabels: {}
     ## @param database.migrations.podAnnotations Optional annotations to add to the migration Job's pod. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
     podAnnotations: {}
+
+    ## @param database.migrations.automountServiceAccountToken Whether to mount a Kubernetes API token in the migration Job's pod. Applies to both the pod and its ServiceAccount. The Job only talks to the database, so it does not need one.
+    automountServiceAccountToken: false
 
     serviceAccount:
       ## @param database.migrations.serviceAccount.labels Additional labels to add to the migration Job's ServiceAccount.
@@ -1518,6 +1738,9 @@ database:
     ## @param database.postgres.podAnnotations Optional annotations to add to the bundled PostgreSQL pod. Merges with `global.podAnnotations`, allowing you to override or add to the global annotations.
     podAnnotations: {}
 
+    ## @param database.postgres.automountServiceAccountToken Whether to mount a Kubernetes API token in the bundled PostgreSQL pod. Applies to both the pod and its ServiceAccount. PostgreSQL does not call the Kubernetes API, so it does not need one.
+    automountServiceAccountToken: false
+
     serviceAccount:
       ## @param database.postgres.serviceAccount.labels Additional labels to add to the bundled PostgreSQL ServiceAccount.
       labels: {}
@@ -1551,8 +1774,17 @@ database:
     ## @param database.postgres.affinity Specifies pod affinity for the bundled PostgreSQL pod. Defaults to `global.affinity`.
     affinity: {}
     # priorityClassName:
-    ## @param database.postgres.securityContext Security context for the bundled PostgreSQL container. Defaults to `global.securityContext`.
-    securityContext: {}
+    ## @param database.postgres.securityContext [object] Security context for the bundled PostgreSQL container. When empty, `global.securityContext` applies. The default is the hardened global default, running as the image's `postgres` user and group (UID and GID 999).
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+      seccompProfile:
+        type: RuntimeDefault
   external:
     ## @param database.external.secretName Name of an existing Secret in Kargo's namespace that holds the connection string of an external PostgreSQL database under the key named by `database.external.secretKey`. Cannot be combined with `database.postgres.enabled`.
     secretName: ""

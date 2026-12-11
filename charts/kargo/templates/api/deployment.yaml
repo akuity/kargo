@@ -1,5 +1,6 @@
 {{- if and .Values.workloads.install .Values.api.enabled }}
 {{- $kc := .Values.api.kubeconfigSecrets.kargo | default .Values.kubeconfigSecrets.kargo }}
+{{- $trustStore := dict "component" "api" "context" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -42,6 +43,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: kargo-api
+      automountServiceAccountToken: {{ .Values.api.automountServiceAccountToken }}
       {{- with .Values.api.affinity | default .Values.global.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
@@ -75,6 +77,8 @@ spec:
               containerName: api
               divisor: "1"
               resource: {{ include "kargo.selectCpuResourceField" (dict "resources" .Values.api.resources) }}
+        {{- include "kargo.database.env" . | nindent 8 }}
+        {{- include "kargo.nats.env" . | nindent 8 }}
         {{- with (concat .Values.global.env .Values.api.env) }}
         {{- tpl (toYaml .) $ | nindent 8 }}
         {{- end }}
@@ -96,6 +100,9 @@ spec:
         ports:
         - name: h2c
           containerPort: 8080
+          protocol: TCP
+        - name: internal
+          containerPort: 8081
           protocol: TCP
         {{- if .Values.api.probes.enabled }}
         startupProbe:
@@ -129,15 +136,16 @@ spec:
           {{- toYaml . | nindent 10 }}
           {{- end }}
         {{- end }}
-        {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.volumeMounts }}
+        {{- if or $kc .Values.api.tls.enabled .Values.api.internal.tls.enabled (include "kargo.cabundle.enabled" $trustStore) .Values.api.volumeMounts (include "kargo.nats.volume" .) }}
         volumeMounts:
-        {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled }}
+        {{- include "kargo.nats.volumeMount" . | nindent 8 }}
+        {{- if or $kc .Values.api.tls.enabled .Values.api.internal.tls.enabled }}
         - mountPath: /etc/kargo
           name: config
           readOnly: true
         {{- end }}
-        {{- if or .Values.api.cabundle.configMapName .Values.api.cabundle.secretName }}
-        {{- include "kargo.cabundle.volumeMount" .Values.api.cabundle | nindent 8 }}
+        {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+        {{- include "kargo.cabundle.volumeMount" $trustStore | nindent 8 }}
         {{- end }}
         {{- with .Values.api.volumeMounts }}
         {{- toYaml . | nindent 8 }}
@@ -152,18 +160,19 @@ spec:
       {{- with .Values.api.containers }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
-      {{- if or .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.initContainers }}
+      {{- if or (include "kargo.cabundle.enabled" $trustStore) .Values.api.initContainers }}
       initContainers:
-      {{- if or .Values.api.cabundle.configMapName .Values.api.cabundle.secretName }}
-      {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.api.cabundle "context" .) | nindent 6 }}
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.initContainer" (merge (dict "securityContext" (.Values.api.securityContext | default .Values.global.securityContext)) $trustStore) | nindent 6 }}
       {{- end }}
       {{- with .Values.api.initContainers }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
       {{- end }}
-      {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled .Values.api.cabundle.configMapName .Values.api.cabundle.secretName .Values.api.volumes }}
+      {{- if or $kc .Values.api.tls.enabled .Values.api.internal.tls.enabled (include "kargo.cabundle.enabled" $trustStore) .Values.api.volumes (include "kargo.nats.volume" .) }}
       volumes:
-      {{- if or $kc (and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled) .Values.api.tls.enabled }}
+      {{- include "kargo.nats.volume" . | nindent 6 }}
+      {{- if or $kc .Values.api.tls.enabled .Values.api.internal.tls.enabled }}
       - name: config
         projected:
           sources:
@@ -177,23 +186,25 @@ spec:
           {{- end }}
           {{- if .Values.api.tls.enabled }}
           - secret:
-              name: {{ .Values.api.tls.secretName }}
+              name: {{ .Values.api.tls.existingSecret | default "kargo-api-cert" }}
               items:
               - key: tls.crt
                 path: tls.crt
               - key: tls.key
                 path: tls.key
           {{- end }}
-          {{- if and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled }}
+          {{- if .Values.api.internal.tls.enabled }}
           - secret:
-              name: {{ .Values.api.oidc.dex.tls.secretName }}
+              name: {{ .Values.api.internal.tls.existingSecret | default "kargo-api-internal-cert" }}
               items:
-              - key: ca.crt
-                path: idp-ca.crt
+              - key: tls.crt
+                path: internal-tls.crt
+              - key: tls.key
+                path: internal-tls.key
           {{- end }}
       {{- end }}
-      {{- if or .Values.api.cabundle.configMapName .Values.api.cabundle.secretName }}
-      {{- include "kargo.cabundle.volumes" .Values.api.cabundle | nindent 6 }}
+      {{- if (include "kargo.cabundle.enabled" $trustStore) }}
+      {{- include "kargo.cabundle.volumes" $trustStore | nindent 6 }}
       {{- end }}
       {{- with .Values.api.volumes }}
       {{- toYaml . | nindent 6 }}

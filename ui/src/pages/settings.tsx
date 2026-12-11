@@ -205,7 +205,7 @@ export const Settings = () => {
   return (
     <>
       <BaseHeader>
-        <Breadcrumb separator='>' items={[{ title: 'Settings' }]} />
+        <Breadcrumb items={[{ title: 'Settings' }]} />
       </BaseHeader>
       <div className='py-4 px-6'>
         <Flex gap={24} className='mt-2'>
@@ -222,7 +222,7 @@ export const Settings = () => {
           </div>
           <div
             className='flex-1 overflow-hidden'
-            style={{ maxWidth: wide ? '1440px' : '920px', minHeight: wide ? undefined : '700px' }}
+            style={{ maxWidth: wide ? '1440px' : '1080px', minHeight: wide ? undefined : '700px' }}
           >
             <Routes>
               <Route index element={<Navigate to={defaultView.path} replace={true} />} />

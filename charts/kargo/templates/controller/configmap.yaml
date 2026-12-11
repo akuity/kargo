@@ -16,11 +16,15 @@ data:
   {{- if .Values.api.enabled }}
   API_SERVER_BASE_URL: {{ include "kargo.api.baseURL" . }}
   {{- end }}
+  {{- with (include "kargo.controller.apiServerAddress" .) }}
+  API_SERVER_ADDRESS: {{ quote . }}
+  {{- end }}
   LOG_LEVEL: {{ quote .Values.controller.logLevel }}
   LOG_FORMAT: {{ quote .Values.controller.logFormat }}
   {{- with (include "kargo.tracing.configMapData" .) }}
   {{- . | nindent 2 }}
   {{- end }}
+  {{- include "kargo.nats.configMapData" . | nindent 2 }}
   {{- /*
   The controller is the only component that resolves credentials. Since all
   credential providers automatically register themselves at startup through
@@ -74,7 +78,6 @@ data:
   {{- end }}
   MAX_CONCURRENT_CONTROL_FLOW_RECONCILES: {{ .Values.controller.reconcilers.controlFlowStages.maxConcurrentReconciles | default .Values.controller.reconcilers.maxConcurrentReconciles | quote }}
   MAX_CONCURRENT_PROMOTION_RECONCILES: {{ .Values.controller.reconcilers.promotions.maxConcurrentReconciles | default .Values.controller.reconcilers.maxConcurrentReconciles | quote }}
-  MAX_CONCURRENT_PROMOTION_REQUEST_RECONCILES: {{ .Values.controller.reconcilers.promotionRequests.maxConcurrentReconciles | default .Values.controller.reconcilers.maxConcurrentReconciles | quote }}
   MAX_CONCURRENT_STAGE_RECONCILES: {{ .Values.controller.reconcilers.stages.maxConcurrentReconciles | default .Values.controller.reconcilers.maxConcurrentReconciles | quote }}
   MAX_CONCURRENT_WAREHOUSE_RECONCILES: {{ .Values.controller.reconcilers.warehouses.maxConcurrentReconciles | default .Values.controller.reconcilers.maxConcurrentReconciles | quote }}
   {{- if .Values.controller.reconcilers.warehouses.minReconciliationInterval }}

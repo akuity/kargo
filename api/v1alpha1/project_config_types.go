@@ -93,15 +93,17 @@ func (p *ProjectConfigStatus) SetConditions(conditions []metav1.Condition) {
 }
 
 // DeepLink defines a configurable external link that is rendered in the UI
-// when viewing a Freight or Stage resource. The URL is an expression evaluated
-// against the resource. The optional If field is an expression condition;
-// when set, the link is only shown when the expression evaluates to true.
+// when viewing a Freight or Stage resource. The URL may contain expr-lang
+// expressions offset by ${{ }}, evaluated against the resource. The optional
+// If field is a ${{ }} expression that must evaluate to a boolean; when set,
+// the link is only shown when it evaluates to true.
 type DeepLink struct {
 	// Title is the display label for the link.
 	//
 	// +kubebuilder:validation:MinLength=1
 	Title string `json:"title"`
-	// URL is an expression that resolves to the link's href.
+	// URL is the link's href. It may contain expr-lang expressions offset by
+	// ${{ }}, evaluated against the resource as freight or stage.
 	//
 	// +kubebuilder:validation:MinLength=1
 	URL string `json:"url"`
@@ -110,8 +112,9 @@ type DeepLink struct {
 	//
 	// +optional
 	Description string `json:"description,omitempty"`
-	// If is an optional expression condition. When set, the link is only shown
-	// when the expression evaluates to true.
+	// If is an optional expr-lang expression, offset by ${{ }}, that must
+	// evaluate to a boolean. When set, the link is shown only when it
+	// evaluates to true.
 	//
 	// +optional
 	If string `json:"if,omitempty"`
@@ -304,9 +307,14 @@ type GitLabWebhookReceiverConfig struct {
 	// For cluster-scoped webhook receivers, the referenced Secret must be in the
 	// designated "system resources" namespace.
 	//
-	// The secret is expected to contain a `secret-token` key containing the
-	// shared secret specified when registering the webhook in GitLab. For more
-	// information about this token, please refer to the GitLab documentation:
+	// The Secret is expected to contain a `signing-token` key, a `secret-token`
+	// key, or both. `signing-token` holds the signing token GitLab generated
+	// for the webhook and is used to verify each request's signature.
+	// `secret-token` holds the secret token specified when registering the
+	// webhook in GitLab and is compared with each request's X-Gitlab-Token
+	// header. When both keys are present, requests must pass both checks. For
+	// more information about these tokens, please refer to the GitLab
+	// documentation:
 	//   https://docs.gitlab.com/user/project/integrations/webhooks/
 	//
 	// +kubebuilder:validation:Required

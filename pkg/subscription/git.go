@@ -3,9 +3,9 @@ package subscription
 import (
 	"context"
 	"fmt"
-	"regexp"
-	"slices"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/utils/ptr"
 
@@ -14,8 +14,12 @@ import (
 	"github.com/akuity/kargo/pkg/controller/git/commit"
 	"github.com/akuity/kargo/pkg/credentials"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/telemetry"
 	"github.com/akuity/kargo/pkg/validation"
 )
+
+// tracer records this package's spans.
+var tracer = otel.Tracer("github.com/akuity/kargo/pkg/subscription")
 
 func init() {
 	DefaultSubscriberRegistry.MustRegister(SubscriberRegistration{
@@ -25,7 +29,8 @@ func init() {
 		) (bool, error) {
 			return sub.Git != nil, nil
 		},
-		Value: newGitSubscriber,
+		Value:    newGitSubscriber,
+		Metadata: SubscriberMetadata{Schema: mustLoadSchema("git")},
 	})
 }
 
@@ -55,19 +60,6 @@ func newGitSubscriber(
 	}, nil
 }
 
-var (
-	// nolint: lll
-	gitURLRegex = regexp.MustCompile(`^https?://(?:([\w-]+)(:(.+))?@)?([\w-]+(?:\.[\w-]+)*)(?::(\d{1,5}))?(/.*)$`)
-	branchRegex = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9._\/-]*[a-zA-Z0-9_-])?$`)
-
-	validCommitSelectionStrategies = []kargoapi.CommitSelectionStrategy{
-		kargoapi.CommitSelectionStrategyLexical,
-		kargoapi.CommitSelectionStrategyNewestFromBranch,
-		kargoapi.CommitSelectionStrategyNewestTag,
-		kargoapi.CommitSelectionStrategySemVer,
-	}
-)
-
 // ApplySubscriptionDefaults implements Subscriber.
 func (g *gitSubscriber) ApplySubscriptionDefaults(
 	_ context.Context,
@@ -88,96 +80,30 @@ func (g *gitSubscriber) ApplySubscriptionDefaults(
 	return nil
 }
 
-// ValidateSubscription implements Subscriber.
+// ValidateSubscription implements Subscriber. The subscription's schema
+// covers everything else.
 func (g *gitSubscriber) ValidateSubscription(
 	_ context.Context,
 	f *field.Path,
 	s kargoapi.RepoSubscription,
 ) field.ErrorList {
-	// TODO(krancour): Longer term, we might want to start doing this with JSON
-	// schema.
-
-	sub := s.Git
 	var errs field.ErrorList
-
-	// Validate RepoURL: MinLength=1, Pattern (Git URL regex)
-	if err := validation.MinLength(f.Child("repoURL"), sub.RepoURL, 1); err != nil {
-		errs = append(errs, err)
-	}
-	if !gitURLRegex.MatchString(sub.RepoURL) {
-		errs = append(errs, field.Invalid(
-			f.Child("repoURL"),
-			sub.RepoURL,
-			"must be a valid Git repository URL; only HTTP(S) URLs are supported",
-		))
-	}
-
-	// Validate Branch: MinLength=1, MaxLength=255, Pattern
-	if sub.Branch != "" {
-		if err := validation.MinLength(f.Child("branch"), sub.Branch, 1); err != nil {
-			errs = append(errs, err)
-		}
-		if err := validation.MaxLength(f.Child("branch"), sub.Branch, 255); err != nil {
-			errs = append(errs, err)
-		}
-		if !branchRegex.MatchString(sub.Branch) {
-			errs = append(errs, field.Invalid(
-				f.Child("branch"),
-				sub.Branch,
-				"must be a valid branch name",
-			))
-		}
-	}
-
-	// Validate CommitSelectionStrategy is one of the allowed values
-	if sub.CommitSelectionStrategy != "" {
-		if err := validateCommitSelectionStrategy(
-			f.Child("commitSelectionStrategy"),
-			sub.CommitSelectionStrategy,
-		); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	// Validate SemverConstraint
 	if err := validation.SemverConstraint(
 		f.Child("semverConstraint"),
-		sub.SemverConstraint,
+		s.Git.SemverConstraint,
 	); err != nil {
 		errs = append(errs, err)
 	}
-
-	// Validate DiscoveryLimit: Minimum=1, Maximum=100
-	if sub.DiscoveryLimit < 1 {
-		errs = append(errs, field.Invalid(
-			f.Child("discoveryLimit"),
-			sub.DiscoveryLimit,
-			"must be >= 1",
-		))
-	} else if sub.DiscoveryLimit > 100 {
-		errs = append(errs, field.Invalid(
-			f.Child("discoveryLimit"),
-			sub.DiscoveryLimit,
-			"must be <= 100",
-		))
+	if s.Git.ExpressionFilter != "" {
+		if _, err := commit.CompileFilterExpression(*s.Git); err != nil {
+			errs = append(errs, field.Invalid(
+				f.Child("expressionFilter"),
+				s.Git.ExpressionFilter,
+				err.Error(),
+			))
+		}
 	}
-
 	return errs
-}
-
-func validateCommitSelectionStrategy(
-	f *field.Path,
-	strategy kargoapi.CommitSelectionStrategy,
-) *field.Error {
-	if !slices.Contains(validCommitSelectionStrategies, strategy) {
-		return field.NotSupported(f, strategy, []string{
-			string(kargoapi.CommitSelectionStrategyLexical),
-			string(kargoapi.CommitSelectionStrategyNewestFromBranch),
-			string(kargoapi.CommitSelectionStrategyNewestTag),
-			string(kargoapi.CommitSelectionStrategySemVer),
-		})
-	}
-	return nil
 }
 
 // DiscoverArtifacts implements Subscriber.
@@ -231,7 +157,11 @@ func (g *gitSubscriber) DiscoverArtifacts(
 	// before committing to an expensive clone. If it matches what we recorded at
 	// the previous successful discovery, nothing relevant has moved and the
 	// previously selected commits remain valid -- so we can skip the clone.
-	observedRefs, err := selector.ListRefs(ctx)
+	//
+	// A failure is handled below, by cloning, so it is not the span's error.
+	lsCtx, lsSpan := telemetry.StartSpanIn(ctx, telemetry.CategoryDiscovery, tracer, "Git ls-remote")
+	observedRefs, err := selector.ListRefs(lsCtx)
+	lsSpan.End()
 	if err != nil {
 		// Treat ls-remote failure as non-fatal: fall through to the clone path,
 		// which preserves today's behavior (and will surface any real
@@ -252,6 +182,7 @@ func (g *gitSubscriber) DiscoverArtifacts(
 			"remote refs unchanged since last discovery; skipping clone",
 			"commits", len(prev.Commits),
 		)
+		setCloneSkipped(ctx, true)
 		return kargoapi.GitDiscoveryResult{
 			RepoURL:          gitSub.RepoURL,
 			Commits:          prev.Commits,
@@ -260,7 +191,16 @@ func (g *gitSubscriber) DiscoverArtifacts(
 		}, nil
 	}
 
-	commits, err := selector.Select(ctx)
+	setCloneSkipped(ctx, false)
+	selectCtx, selectSpan := telemetry.StartSpanIn(
+		ctx,
+		telemetry.CategoryDiscovery,
+		tracer,
+		"Git select commits",
+	)
+	commits, err := selector.Select(selectCtx)
+	telemetry.RecordErrorCtx(selectCtx, selectSpan, err)
+	selectSpan.End()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"error discovering commits from git repo %q: %w",
@@ -298,4 +238,12 @@ func gitRefsEqual(a, b *kargoapi.GitDiscoveryRefs) bool {
 		}
 	}
 	return true
+}
+
+// setCloneSkipped records on the subscription's span whether the clone was
+// skipped. Unless discovery is enabled, ctx's span is the caller's: no-op.
+func setCloneSkipped(ctx context.Context, skipped bool) {
+	if telemetry.CategoryEnabled(telemetry.CategoryDiscovery) {
+		trace.SpanFromContext(ctx).SetAttributes(telemetry.CloneSkippedKey.Bool(skipped))
+	}
 }

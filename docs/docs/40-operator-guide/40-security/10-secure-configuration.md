@@ -67,15 +67,17 @@ coverage of this topic.
 ### Securing the Admin Account
 
 If, for some reason, you must leave the admin account enabled, __you must
-provide a bcrypt-hashed password for the account and a signing key__ that the
-API server will use to sign tokens (JWTs) for the account.
+provide a hashed password for the account and a signing key__ that the API
+server will use to sign tokens (JWTs) for the account.
 
-1. Generate and base64 encoded a bcrypt-hashed password and a signing key:
+1. Generate and base64 encode a hashed password and a signing key. Hashing the
+   password requires the
+   [Kargo CLI](../../50-user-guide/05-cli/10-installation.md).
 
     ```console
     pass=$(openssl rand -base64 48 | tr -d "=+/" | head -c 32)
     echo "Password: $pass"
-    hashed_pass=$(htpasswd -bnBC 10 "" $pass | tr -d ':\n')
+    hashed_pass=$(kargo hash-password --password "$pass")
     echo "Password Hash: $hashed_pass"
     echo "Encoded Password Hash: $(echo -n "$hashed_pass" | base64)"
     echo "Encoded Signing Key: $(openssl rand -base64 48 | tr -d "=+/" | head -c 32 | base64)"
@@ -93,7 +95,7 @@ with the following format:
       namespace: <kargo namespace>
     data:
       ADMIN_ACCOUNT_TOKEN_SIGNING_KEY: <base64 encoded signing key>
-      ADMIN_ACCOUNT_PASSWORD_HASH: <base64 encoded bcrypt-hashed password>
+      ADMIN_ACCOUNT_PASSWORD_HASH: <base64 encoded hashed password>
     ```
 
 1. At installation time, set `api.secret.name` to the name of the `Secret`
@@ -125,30 +127,32 @@ server can be disabled at installation time by setting
 
 __There is no good reason not to secure inbound requests to the API server with
 TLS.__ Failing to do so is a significant security risk, thus TLS is enabled by
-default. The default configuration, however, makes use of a self-signed
-certificate, which will not be trusted by users' browsers.
+default. The default configuration, however, uses a certificate issued by a CA
+that cert-manager creates for the chart, which users' browsers will not trust.
 
 Assuming you've _not_ opted into using `Ingress` (disabled by default), __you
-should provide your own certificate.__ This can be done by setting
-`api.tls.selfSignedCert` to `false` and creating a `Secret` resource named
-`kargo-api-cert` in the same namespace in which Kargo is installed. The `Secret`
-must be formatted in the conventional manner for a certificate described
+should use a certificate that users' browsers trust.__ Either have cert-manager
+issue it from an issuer of your choosing by setting
+`api.tls.certManager.issuerRef`, or create a `Secret` resource containing it in
+the same namespace in which Kargo is installed and set `api.tls.existingSecret`
+to that `Secret`'s name. Such a `Secret` must be formatted in the conventional
+manner for a certificate described
 [here](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets).
-
-:::info
-
-We strongly recommend using [cert-manager](https://cert-manager.io/) to manage
-`Secret` resources containing TLS certificates.
-
-:::
+Refer to
+[API TLS](../20-advanced-installation/30-common-configurations.md#api-tls) for
+details.
 
 If you _have_ opted into using `Ingress` (`api.ingress.enabled` set to `true`),
-it will default to using TLS with a self-signed certificate. To __provide
-your own certificate__, you should set `api.ingress.tls.selfSignedCert` to
-`false` and create a `Secret` resource named `kargo-api-ingress-cert` in the
-same namespace in which Kargo is installed. Once again, such a `Secret` must be
-formatted in the conventional manner for a certificate described
-[here](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets).
+it will also default to using a certificate issued by the chart's own CA. To
+__use a certificate that users' browsers trust__, set
+`api.ingress.tls.certManager.issuerRef` or `api.ingress.tls.existingSecret` in
+the same manner.
+
+Kargo's own components reach the API server on a separate, internal port, whose
+TLS is also enabled by default, with a certificate they trust automatically.
+__Leave it that way.__ Refer to
+[Internal TLS](../20-advanced-installation/30-common-configurations.md#internal-tls)
+for its settings.
 
 :::info
 

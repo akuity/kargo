@@ -33,6 +33,176 @@ tests:
       - hasDocuments:
           count: 0
 
+  - it: trusts the chart's CA when it issued the API server's internal cert
+    template: templates/controller/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: ca.crt
+                path: kargo-api-server-ca.crt
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: certs
+            emptyDir: {}
+
+  - it: trusts the chart's CA when only the API server's public port serves plain HTTP
+    template: templates/controller/deployment.yaml
+    set:
+      api.tls.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          content:
+            secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: ca.crt
+                path: kargo-api-server-ca.crt
+
+  - it: builds no trust store when the API server's internal port serves plain HTTP
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.enabled: false
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: certs
+          any: true
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: cabundle
+          any: true
+
+  - it: builds no trust store when the internal port uses an existing Secret
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.existingSecret: my-internal-cert
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds no trust store when the internal port's cert comes from another issuer
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds no trust store when the controller is pointed elsewhere
+    template: templates/controller/deployment.yaml
+    set:
+      controller.apiServer.address: https://kargo.example.com
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds the trust store from controller.cabundle without root
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.enabled: false
+      controller.cabundle.configMapName: my-cas
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: update-ca-certificates
+      # Only certs, never anything else a source file holds, reach the trust
+      # store
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: BEGIN CERTIFICATE
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - configMap:
+              name: my-cas
+
+  - it: prefers controller.cabundle.secretName to configMapName
+    template: templates/controller/deployment.yaml
+    set:
+      api.internal.tls.enabled: false
+      controller.cabundle.configMapName: my-cas
+      controller.cabundle.secretName: my-cas-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - secret:
+              name: my-cas-secret
+
+  - it: trusts both controller.cabundle and the chart's CA
+    template: templates/controller/deployment.yaml
+    set:
+      controller.cabundle.secretName: my-cas
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - secret:
+              name: my-cas
+          - secret:
+              name: kargo-api-internal-cert
+              items:
+              - key: ca.crt
+                path: kargo-api-server-ca.crt
+
+  - it: builds the trust store with the controller's own security context
+    template: templates/controller/deployment.yaml
+    set:
+      controller.securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+
+  - it: runs the trust store's init container before others
+    template: templates/controller/deployment.yaml
+    set:
+      controller.initContainers:
+      - name: my-init
+        image: busybox
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: my-init
+
   - it: declares no metrics container port by default
     template: templates/controller/deployment.yaml
     asserts:
@@ -50,6 +220,22 @@ tests:
             containerPort: 9090
             name: http-metrics
             protocol: TCP
+
+  - it: mounts a service account token in the pod by default
+    template: templates/controller/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+
+  - it: does not mount a service account token in the pod when controller.automountServiceAccountToken is false
+    template: templates/controller/deployment.yaml
+    set:
+      controller.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
 
 ---
 suite: controller/configmap.yaml
@@ -103,6 +289,49 @@ tests:
       - notExists:
           path: data.API_SERVER_BASE_URL
 
+  - it: reaches the API server's internal port by default
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo-api-internal.NAMESPACE.svc
+
+  - it: reaches the API server's internal port over plain HTTP when it serves no TLS
+    set:
+      api.internal.tls.enabled: false
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: http://kargo-api-internal.NAMESPACE.svc
+
+  - it: is unaffected by the API server's public TLS settings
+    set:
+      api.tls.enabled: true
+      api.tls.existingSecret: my-api-cert
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo-api-internal.NAMESPACE.svc
+
+  - it: reaches the API server at the configured address
+    set:
+      controller.apiServer.address: https://kargo.example.com
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo.example.com
+
+  - it: has no API server address when the API is disabled
+    set:
+      api.enabled: false
+    asserts:
+      - notExists:
+          path: data.API_SERVER_ADDRESS
+
+  - it: names no API server CA file
+    asserts:
+      - notExists:
+          path: data.API_SERVER_CA_CERT_PATH
+
   - it: omits METRICS_BIND_ADDRESS by default
     asserts:
       - notExists:
@@ -116,14 +345,6 @@ tests:
       - equal:
           path: data.METRICS_BIND_ADDRESS
           value: ":9095"
-
-  - it: configures PromotionRequest reconciliation concurrency
-    set:
-      controller.reconcilers.promotionRequests.maxConcurrentReconciles: 7
-    asserts:
-      - equal:
-          path: data.MAX_CONCURRENT_PROMOTION_REQUEST_RECONCILES
-          value: "7"
 
 ---
 suite: controller/cluster-role-bindings.yaml
@@ -297,9 +518,9 @@ values:
 templates:
   - templates/controller/cluster-roles.yaml
 tests:
-  # The Stage controller is the only thing that creates PromotionRequests, so the
-  # controller needs create alongside the read verbs.
-  - it: grants PromotionRequest create access
+  # The Stage controller creates Promotions, so the controller needs create
+  # alongside the read verbs.
+  - it: grants Promotion create access
     documentSelector:
       path: metadata.name
       value: kargo-controller
@@ -311,14 +532,13 @@ tests:
               - kargo.akuity.io
             resources:
               - promotions
-              - promotionrequests
             verbs:
               - create
               - get
               - list
               - watch
 
-  - it: grants read-only Target access
+  - it: grants read-only access to configuration and Projects
     documentSelector:
       path: metadata.name
       value: kargo-controller
@@ -332,13 +552,43 @@ tests:
               - clusterconfigs
               - projects
               - projectconfigs
-              - targets
             verbs:
               - get
               - list
               - watch
 
-  - it: grants PromotionRequest status patch access
+  - it: grants get and list on Targets, which the API server authorizes it against
+    documentSelector:
+      path: metadata.name
+      value: kargo-controller
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - kargo.akuity.io
+            resources:
+              - targets
+            verbs:
+              - get
+              - list
+
+  - it: grants get on PromotionRollouts, to read their FreightCollections through the API server
+    documentSelector:
+      path: metadata.name
+      value: kargo-controller
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - kargo.akuity.io
+            resources:
+              - promotionrollouts
+            verbs:
+              - get
+
+  - it: grants status patch access
     documentSelector:
       path: metadata.name
       value: kargo-controller
@@ -351,9 +601,145 @@ tests:
             resources:
               - freights/status
               - promotions/status
-              - promotionrequests/status
               - stages/status
               - warehouses/finalizers
               - warehouses/status
             verbs:
               - patch
+
+---
+suite: controller/roles.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/controller/roles.yaml
+tests:
+  # The shared Role is bound to every controller's ServiceAccount, so it must
+  # hold nothing that names one controller.
+  - it: grants no token access from the shared Role
+    documentSelector:
+      path: metadata.name
+      value: kargo-controller
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups:
+              - ""
+            resources:
+              - serviceaccounts/token
+          any: true
+
+---
+suite: controller/token-requester-role.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/controller/token-requester-role.yaml
+tests:
+  # The controller acts as its own ServiceAccount toward the API server, with
+  # tokens it requests for it, so it may create that ServiceAccount's tokens
+  # and no other's.
+  - it: lets the controller request tokens for its own ServiceAccount
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.name
+          value: kargo-controller-token-requester
+      - equal:
+          path: rules
+          value:
+            - apiGroups:
+                - ""
+              resources:
+                - serviceaccounts/token
+              resourceNames:
+                - kargo-controller
+              verbs:
+                - create
+
+  # Each controller is its own Helm release in the control plane's namespace,
+  # so the Role is named for the controller and grants its ServiceAccount only.
+  - it: is a Role of the shard's own
+    set:
+      controller.id: east
+    asserts:
+      - equal:
+          path: metadata.name
+          value: kargo-controller-east-token-requester
+      - equal:
+          path: rules[0].resourceNames
+          value:
+            - kargo-controller-east
+
+  - it: is not rendered when the controller is disabled
+    set:
+      controller.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is not rendered when the controller is not installed in the data plane
+    set:
+      dataPlane.controller.install: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+---
+suite: controller/token-requester-role-binding.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/controller/token-requester-role-binding.yaml
+tests:
+  - it: binds the controller's ServiceAccount to its token-requester Role
+    set:
+      controller.id: east
+    asserts:
+      - isKind:
+          of: RoleBinding
+      - equal:
+          path: metadata.name
+          value: kargo-controller-east-token-requester
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: kargo-controller-east-token-requester
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              namespace: NAMESPACE
+              name: kargo-controller-east
+
+  - it: is not rendered when the controller is disabled
+    set:
+      controller.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+---
+suite: controller/service-account.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/controller/service-account.yaml
+tests:
+  - it: enables token automounting on the ServiceAccount by default
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: true
+
+  - it: disables token automounting on the ServiceAccount when controller.automountServiceAccountToken is false
+    set:
+      controller.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: false

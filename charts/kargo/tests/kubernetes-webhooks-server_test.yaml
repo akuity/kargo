@@ -29,24 +29,54 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: omits the CA bundle when a self-signed cert is used (default)
-    documentSelector:
-      path: kind
-      value: MutatingWebhookConfiguration
+  - it: has cert-manager inject the CA of the chart's Certificate by default
+    asserts:
+      - equal:
+          path: metadata.annotations["cert-manager.io/inject-ca-from"]
+          value: NAMESPACE/kargo-webhooks-server
+
+  - it: does not have cert-manager inject a CA when the webhooks server uses an existing Secret
+    set:
+      webhooksServer.tls.existingSecret: my-webhooks-cert
     asserts:
       - notExists:
-          path: webhooks[0].clientConfig.caBundle
+          path: metadata.annotations["cert-manager.io/inject-ca-from"]
 
-  - it: injects the CA bundle when provided and not self-signed
+  - it: keeps global and webhooks server annotations alongside cert-manager's
+    set:
+      global.annotations:
+        global: g
+      webhooksServer.annotations:
+        component: c
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            cert-manager.io/inject-ca-from: NAMESPACE/kargo-webhooks-server
+            global: g
+            component: c
+
+  - it: omits the CA bundle when the chart's Certificate supplies the cert (default)
     documentSelector:
       path: kind
       value: MutatingWebhookConfiguration
     set:
-      webhooksServer.tls.selfSignedCert: false
       webhooksServer.tls.caBundle: test-ca-bundle
     asserts:
-      - isNotEmpty:
+      - notExists:
           path: webhooks[0].clientConfig.caBundle
+
+  - it: injects the CA bundle when the webhooks server uses an existing Secret
+    documentSelector:
+      path: kind
+      value: MutatingWebhookConfiguration
+    set:
+      webhooksServer.tls.existingSecret: my-webhooks-cert
+      webhooksServer.tls.caBundle: test-ca-bundle
+    asserts:
+      - equal:
+          path: webhooks[0].clientConfig.caBundle
+          value: dGVzdC1jYS1idW5kbGU=
 
 ---
 suite: kubernetes-webhooks-server/configmap.yaml
@@ -114,6 +144,30 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: kargo-webhooks-server
 
+  - it: mounts the chart's cert Secret by default
+    template: templates/kubernetes-webhooks-server/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cert
+            secret:
+              defaultMode: 0644
+              secretName: kargo-webhooks-server-cert
+
+  - it: mounts an existing cert Secret when one is named
+    template: templates/kubernetes-webhooks-server/deployment.yaml
+    set:
+      webhooksServer.tls.existingSecret: my-webhooks-cert
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cert
+            secret:
+              defaultMode: 0644
+              secretName: my-webhooks-cert
+
   - it: is not rendered when the webhooks server is disabled
     template: templates/kubernetes-webhooks-server/deployment.yaml
     set:
@@ -143,6 +197,22 @@ tests:
             containerPort: 9090
             name: http-metrics
             protocol: TCP
+
+  - it: mounts a service account token in the pod by default
+    template: templates/kubernetes-webhooks-server/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+
+  - it: does not mount a service account token in the pod when webhooksServer.automountServiceAccountToken is false
+    template: templates/kubernetes-webhooks-server/deployment.yaml
+    set:
+      webhooksServer.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
 
 ---
 suite: kubernetes-webhooks-server/metrics-service.yaml
@@ -216,3 +286,24 @@ tests:
       - equal:
           path: spec.selector.matchLabels["app.kubernetes.io/component"]
           value: kubernetes-webhooks-server
+
+---
+suite: kubernetes-webhooks-server/service-account.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/kubernetes-webhooks-server/service-account.yaml
+tests:
+  - it: enables token automounting on the ServiceAccount by default
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: true
+
+  - it: disables token automounting on the ServiceAccount when webhooksServer.automountServiceAccountToken is false
+    set:
+      webhooksServer.automountServiceAccountToken: false
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: false

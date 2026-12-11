@@ -17,6 +17,7 @@ import React from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { isSafeRedirectPath, redirectToQueryParam } from '@ui/config/auth';
+import { withBasePath } from '@ui/config/base-path';
 import { paths } from '@ui/config/paths';
 import { OIDCConfig } from '@ui/gen/api/v2/models';
 
@@ -26,6 +27,7 @@ import {
   oidcClientAuth,
   shouldAllowIdpHttpRequest as shouldAllowHttpRequest
 } from './oidc-utils';
+import { useLoginButtonProps } from './use-login-button-props';
 
 const codeVerifierKey = 'PKCE_code_verifier';
 const stateKey = 'PKCE_state';
@@ -33,10 +35,13 @@ const platformRedirectKey = 'platform_redirect';
 
 type Props = {
   oidcConfig: OIDCConfig;
+  // the page's main action, rather than an alternative to it
+  primary?: boolean;
 };
 
-export const OIDCLogin = ({ oidcConfig }: Props) => {
+export const OIDCLogin = ({ oidcConfig, primary }: Props) => {
   const location = useLocation();
+  const buttonProps = useLoginButtonProps(primary);
   const redirectURI = window.location.origin + window.location.pathname;
   const { login: onLogin } = useAuthContext();
 
@@ -161,7 +166,8 @@ export const OIDCLogin = ({ oidcConfig }: Props) => {
           : null;
 
         window.location.replace(
-          window.location.origin + (isSafeRedirectPath(redirectTo) ? redirectTo : paths.home)
+          window.location.origin +
+            withBasePath(isSafeRedirectPath(redirectTo) ? redirectTo : paths.home)
         );
       } catch (err) {
         if (err instanceof AuthorizationResponseError) {
@@ -189,8 +195,15 @@ export const OIDCLogin = ({ oidcConfig }: Props) => {
   }, [as, client, location]);
 
   return (
-    <Button onClick={login} block size='large' loading={isFetching} disabled={!issuerUrl}>
-      SSO Login
+    <Button
+      {...buttonProps}
+      onClick={login}
+      block
+      size='large'
+      loading={isFetching}
+      disabled={!issuerUrl}
+    >
+      Sign in with SSO
     </Button>
   );
 };

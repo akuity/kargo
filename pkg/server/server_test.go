@@ -2,10 +2,15 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -13,8 +18,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	k8sevent "github.com/akuity/kargo/pkg/event/kubernetes"
-	fakeevent "github.com/akuity/kargo/pkg/kubernetes/event/fake"
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
+	fakeevent "github.com/akuity/kargo/pkg/event/fake"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
@@ -37,7 +43,7 @@ func TestNewServer(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	testSender := k8sevent.NewEventSender(fakeevent.NewEventRecorder(0))
+	testSender := &fakeevent.Sender{}
 
 	s, ok := NewServer(
 		testServerConfig,
@@ -48,11 +54,15 @@ func TestNewServer(t *testing.T) {
 			rbac.RolesDatabaseConfigFromEnv(),
 		),
 		testSender,
+		nil,
+		nil,
 	).(*server)
 
 	require.True(t, ok)
 	require.NotNil(t, s)
 	require.Same(t, testClient, s.client)
+	require.Nil(t, s.db)
+	require.Nil(t, s.events)
 	require.NotNil(t, testClient, s.rolesDB)
 	require.Same(t, testSender, s.sender)
 	require.Equal(t, testServerConfig, s.cfg)
@@ -69,6 +79,152 @@ func TestNewServer(t *testing.T) {
 	require.NotNil(t, s.patchFreightStatusFn)
 	require.NotNil(t, s.authorizeFn)
 	require.NotNil(t, s.getAnalysisRunFn)
+}
+
+func TestNewServer_rolloutCreator(t *testing.T) {
+	testClient, err := kubernetes.NewClient(
+		t.Context(),
+		&rest.Config{},
+		kubernetes.ClientOptions{
+			NewInternalClient: func(
+				context.Context,
+				*rest.Config,
+				*runtime.Scheme,
+				string,
+			) (client.WithWatch, error) {
+				return fake.NewClientBuilder().Build(), nil
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	errHeldBack := errors.New("held back")
+
+	testCases := []struct {
+		name string
+		cfg  config.ServerConfig
+		db   *database.Queries
+		// wired is whether the promote endpoints create PromotionRollouts.
+		wired bool
+	}{
+		{
+			name: "without a database",
+		},
+		{
+			name:  "with a database",
+			db:    database.New(nil),
+			wired: true,
+		},
+		{
+			name: "a server that checks before it creates rollouts",
+			cfg: config.ServerConfig{
+				PromotionRolloutCheck: func(context.Context, *kargoapi.Stage) error {
+					return errHeldBack
+				},
+			},
+			db:    database.New(nil),
+			wired: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			s, ok := NewServer(
+				testCase.cfg,
+				testClient,
+				nil,
+				nil,
+				testCase.db,
+				nil,
+			).(*server)
+			require.True(t, ok)
+			require.Equal(t, testCase.wired, s.rolloutCreator != nil)
+			if testCase.cfg.PromotionRolloutCheck != nil {
+				// The Creator asks the configured check before it reads or
+				// writes anything, so the check's refusal is what comes back.
+				_, err = s.rolloutCreator.Create(
+					t.Context(),
+					&kargoapi.Stage{},
+					&kargoapi.Freight{},
+					nil,
+					nil,
+				)
+				require.Equal(t, errHeldBack, err)
+			}
+		})
+	}
+}
+
+func TestServeHTTP(t *testing.T) {
+	testCases := []struct {
+		name string
+		// setup prepares the listeners before the server is handed them.
+		setup  func(public, internal net.Listener)
+		assert func(t *testing.T, public, internal string, stop, wait func() error)
+	}{
+		{
+			name:  "serves on both listeners",
+			setup: func(net.Listener, net.Listener) {},
+			assert: func(t *testing.T, public, internal string, stop, _ func() error) {
+				requireStatusOK(t, "http://"+public)
+				requireStatusOK(t, "http://"+internal)
+				require.NoError(t, stop())
+			},
+		},
+		{
+			name: "a listener that fails stops the other",
+			setup: func(_, internal net.Listener) {
+				_ = internal.Close()
+			},
+			assert: func(t *testing.T, public, _ string, _, wait func() error) {
+				require.ErrorIs(t, wait(), net.ErrClosed)
+				_, err := net.Dial("tcp", public)
+				require.Error(t, err)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			public, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			internal, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			testCase.setup(public, internal)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- (&server{}).serveHTTP(
+					ctx,
+					http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						w.WriteHeader(http.StatusOK)
+					}),
+					public,
+					internal,
+				)
+			}()
+			// wait waits for the server to stop on its own; stop stops it.
+			wait := sync.OnceValue(func() error {
+				select {
+				case err := <-done:
+					return err
+				case <-time.After(10 * time.Second):
+					return errors.New("server did not stop")
+				}
+			})
+			stop := func() error {
+				cancel()
+				return wait()
+			}
+			testCase.assert(
+				t,
+				public.Addr().String(),
+				internal.Addr().String(),
+				stop,
+				wait,
+			)
+		})
+	}
 }
 
 func TestWrapWithBasePath(t *testing.T) {
@@ -257,4 +413,33 @@ func TestRenderIndexHTML(t *testing.T) {
 			}
 		})
 	}
+}
+
+// get requests url and returns the response's status code.
+func get(url string) (int, error) {
+	c := &http.Client{Timeout: 5 * time.Second}
+	res, err := c.Get(url)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	return res.StatusCode, nil
+}
+
+func requireStatusOK(t *testing.T, url string) {
+	t.Helper()
+	var status int
+	var err error
+	// The listener may not be accepting yet.
+	require.Eventually(
+		t,
+		func() bool {
+			status, err = get(url)
+			return err == nil
+		},
+		5*time.Second,
+		50*time.Millisecond,
+		fmt.Sprintf("GET %s", url),
+	)
+	require.Equal(t, http.StatusOK, status)
 }

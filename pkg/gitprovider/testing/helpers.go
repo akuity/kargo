@@ -246,7 +246,7 @@ func ensureMainBranch(t *testing.T, cfg RepoConfig) {
 		t.Context(),
 		cfg.RepoURL,
 		cfg.clientOpts(),
-		&git.CloneOptions{Branch: "main", SingleBranch: true},
+		&git.CloneOptions{Refs: []string{"refs/heads/main"}, Checkout: "refs/heads/main"},
 	); err == nil {
 		return // main exists
 	}
@@ -287,7 +287,7 @@ func cloneAndPush(
 		t.Context(),
 		cfg.RepoURL,
 		cfg.clientOpts(),
-		&git.CloneOptions{Branch: "main", SingleBranch: true},
+		&git.CloneOptions{Refs: []string{"refs/heads/main"}, Checkout: "refs/heads/main"},
 	)
 	require.NoError(t, err)
 	require.NoError(t, repo.CreateChildBranch(t.Context(), branchName))
@@ -311,7 +311,7 @@ func cloneMain(t *testing.T, cfg RepoConfig) git.Repo {
 		t.Context(),
 		cfg.RepoURL,
 		cfg.clientOpts(),
-		&git.CloneOptions{Branch: "main", SingleBranch: true},
+		&git.CloneOptions{Refs: []string{"refs/heads/main"}, Checkout: "refs/heads/main"},
 	)
 	require.NoError(t, err)
 	return repo
@@ -426,6 +426,7 @@ func fetchMain(t *testing.T, cfg RepoConfig, repo git.Repo) {
 		os.Environ(),
 		fmt.Sprintf("HOME=%s", repo.HomeDir()),
 		"GIT_ASKPASS=/usr/local/bin/credential-helper",
+		fmt.Sprintf("GIT_USERNAME=%s", cfg.GitUsername),
 		fmt.Sprintf("GIT_PASSWORD=%s", cfg.Token),
 	)
 	out, err := cmd.CombinedOutput()

@@ -5,10 +5,17 @@ import { WarehouseExpanded } from '@ui/extend/types';
 export type GraphContextType = {
   warehouseByName: Record<string, WarehouseExpanded>;
 
+  // the Warehouses to show as discovering, held a moment past a quick
+  // discovery, which their loaders and subscription edges both follow
+  discoveringWarehouses: Set<string>;
+
   // stacking
   stackedNodesParents: string[];
   onStack(parentNode: string): void;
   onUnstack(parentNode: string): void;
+  // the nodes all that comes after which is stacked already, which have
+  // nothing left to stack
+  onlyIntoStacks: Set<string>;
 
   // false during the first render pass so each CustomNode renders a cheap
   // fixed-size placeholder. ReactFlow always mounts every node once -- even
@@ -21,9 +28,9 @@ export type GraphContextType = {
   hoveredWarehouseName: string | null;
   setHoveredWarehouseName(name: string | null): void;
 
-  // node ids of stages matched by the current stage-search query; empty when
-  // no search is active
-  matchedStageIndices: Set<string>;
+  // the stage-search query, trimmed; each Stage marks where it occurs in its
+  // name. Empty when no search is active.
+  stageSearchQuery: string;
 };
 
 export const GraphContext = createContext<GraphContextType | null>(null);
