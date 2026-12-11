@@ -251,7 +251,7 @@ export const MainLayout = () => {
                 <AccountMenu />
               </div>
             </aside>
-            <div className='relative flex-1 overflow-hidden bg-[color:var(--kargo-color-bg-layout,#f7f8fa)]'>
+            <div className='relative flex-1 overflow-hidden bg-[color:var(--kargo-color-bg-layout,#f2f3f6)]'>
               <div className='relative h-full w-full overflow-auto'>
                 <Outlet />
               </div>
