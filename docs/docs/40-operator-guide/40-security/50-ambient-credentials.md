@@ -402,31 +402,94 @@ replacement `Pod` which will be injected with necessary credentials.
 
 :::
 
-:::caution
+Because the Kargo controller acts on behalf of multiple Kargo Projects, each of
+which may require access to _different_ ACR registries, when accessing a
+registry on behalf of a given Project, it will first attempt to act as a
+Project-specific
+[user-assigned managed identity](https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview).
+The name of the managed identity it will attempt to act as will _always_ be
+`kargo-project-<kargo project name>`, and Kargo looks for it in the same
+resource group as the managed identity federated with the controller's
+`ServiceAccount`. No configuration is needed to enable this.
 
-For optimal adherence to the principle of least privilege, the managed identity
-associated with the `kargo-controller` `ServiceAccount` should be limited only
-to the `AcrPull` role on the specific ACR repositories required by your Kargo
-Projects.
+:::info
+
+The name of the managed identity associated with each Kargo Project is
+deliberately not configurable to prevent Project admins from attempting to
+coerce Kargo into acting as arbitrary managed identities.
 
 :::
 
-Tokens Kargo obtains for accessing any specific ACR repository are valid for
-approximately 3 hours and cached for 2.5 hours. A controller restart clears the
-cache.
+To enable this, each Project-specific managed identity must:
+
+* Reside in the same resource group as the controller's managed identity.
+
+* Have a
+  [federated identity credential](https://learn.microsoft.com/en-us/azure/aks/workload-identity-deploy-cluster#create-the-federated-identity-credential)
+  that trusts the Kargo controller's `ServiceAccount`. This is the same issuer
+  and subject (for example,
+  `system:serviceaccount:kargo:kargo-controller`) used for the controller's own
+  managed identity.
+
+* Be granted the `AcrPull` role on the specific ACR registries or repositories
+  with which it interacts.
+
+Azure addresses managed identities by client ID rather than by name, so the
+controller looks each Project-specific identity up by name. For this, the
+controller's managed identity requires the
+`Microsoft.ManagedIdentity/userAssignedIdentities/read` permission on that
+resource group. A custom role granting only this permission is recommended:
+
+```json
+{
+  "Name": "Kargo Project identity reader",
+  "Actions": ["Microsoft.ManagedIdentity/userAssignedIdentities/read"],
+  "AssignableScopes": [
+    "/subscriptions/<subscription id>/resourceGroups/<resource group>"
+  ]
+}
+```
+
+:::warning
+
+Do not use the built-in `Reader` role for this purpose. Its `*/read` wildcard
+also grants `Microsoft.ContainerRegistry/registries/pull/read`, so the
+controller's managed identity would be able to pull from any registry in that
+resource group, and every Project could pull from it by way of the fallback
+described below.
+
+:::
+
+If no Project-specific managed identity exists, or if Kargo cannot obtain a
+token as one (for example, because its federated identity credential or role
+assignments are missing or incorrect), Kargo will fall back on using the
+controller's own managed identity. In the second case, Kargo logs the reason at
+the `INFO` level. Kargo remembers the absence of a Project-specific identity for
+five minutes, so an identity created for a Project is used within about five
+minutes, without restarting the controller.
+
+:::caution
+
+Following the principle of least privilege, the managed identity associated
+with the Kargo controller should be granted no permissions beyond reading
+managed identities in its resource group. Any registry access granted to it
+directly is available to _every_ Project by way of the fallback.
+
+If maintaining a separate managed identity for every Kargo Project is deemed too
+onerous, the `AcrPull` role may instead be granted directly to the controller's
+managed identity. While useful, this approach is not strictly recommended.
+
+:::
+
+Tokens Kargo obtains for accessing any specific ACR registry on behalf of any
+specific Kargo Project are valid for approximately 3 hours and cached for 2.5
+hours. Revoking a role assignment therefore takes effect only once the cached
+token expires. A controller restart clears the cache.
 
 :::note
 
-When authenticating to ECR using EKS Pod Identity or IRSA (Amazon), or when
-authenticating to GAR using Workload Identity Federation (Google), the option
-exists for strict adherence to the principle of least privilege by granting the
-identity associated with the Kargo controller no permissions other than those
-required to assume/impersonate other, Project-specific identities.
-Project-specific identities can then be granted access only to the specific
-registries or repositories.
-
-Assuming/impersonating a Project-specific identity in Azure is considerably more
-complex than doing so in AWS or GCP. As a result, the Kargo controller lacks the
-option described above for Azure Workload Identity / ACR.
+Role assignments in Azure can take several minutes to propagate. Until they
+do, Kargo may fall back on the controller's own managed identity even for a
+correctly configured Project.
 
 :::
