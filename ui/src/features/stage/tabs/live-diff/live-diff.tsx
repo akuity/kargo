@@ -15,9 +15,9 @@ import {
 import { useMemo, useState } from 'react';
 
 import { YamlDiffEditor } from '@ui/features/common/code-editor/yaml-diff-editor';
-import { useGetStageLiveDiff } from '@ui/gen/api/v2/core/core';
 import { LiveDiffApplication, LiveDiffResource, Stage } from '@ui/gen/api/v2/models';
-import { ApiError } from '@ui/lib/api/custom-fetch';
+
+import { useStageLiveDiff } from './use-stage-live-diff';
 
 type StatusFilter = 'differs' | 'all';
 
@@ -48,29 +48,14 @@ export const StageLiveDiff = ({ stage }: { stage: Stage }) => {
   const [filter, setFilter] = useState<StatusFilter>('differs');
   const [sideBySide, setSideBySide] = useState(true);
 
-  const query = useGetStageLiveDiff(project, stageName, {
-    query: {
-      // Comparing clones repositories and reads the cluster, so don't do it
-      // more often than the user asks for.
-      staleTime: Infinity,
-      refetchOnWindowFocus: false,
-      retry: false
-    }
-  });
-
-  const data = query.data?.data;
-  const applications = data?.applications ?? [];
-  const total = data?.summary?.total ?? 0;
-  const drifted = data?.summary?.drifted ?? 0;
-  const missing = data?.summary?.missing ?? 0;
-  const differing = drifted + missing;
+  const { query, data, applications, total, drifted, missing, differing, notEnabled } =
+    useStageLiveDiff(project, stageName);
 
   if (query.isLoading) {
     return <Skeleton active />;
   }
 
   if (query.error) {
-    const notEnabled = query.error instanceof ApiError && query.error.is(501);
     return (
       <Alert
         type={notEnabled ? 'info' : 'error'}

@@ -164,6 +164,14 @@ as fields owned by a manager other than Argo CD.
 The values of `Secret`s are never shown. They are replaced with placeholders
 that only indicate whether the desired and live values match.
 
+The same comparison appears when promoting. Before a promotion is confirmed,
+the <hlt>Promote</hlt> drawer notes whether the target `Stage` still matches
+its current Freight and, if it has drifted, how many resources differ. Since a
+promotion syncs the `Application`s again, changes made in the cluster to fields
+set in Git would be overwritten. Seeing them first leaves the chance to carry
+deliberate changes, such as a hotfix, over to Git. The drawer's
+<hlt>Live Diff</hlt> tab shows the differences in full.
+
 :::note
 
 This feature is disabled by default. An operator can enable it by setting
