@@ -140,7 +140,7 @@ func TestObjectAttributes(t *testing.T) {
 			expected: []attribute.KeyValue{
 				KindKey.String("ConfigMap"),
 				NameKey.String("cfg"),
-				NamespaceKey.String("kargo"),
+				NamespaceAttribute("kargo"),
 			},
 		},
 		{
@@ -150,7 +150,7 @@ func TestObjectAttributes(t *testing.T) {
 			},
 			expected: []attribute.KeyValue{
 				KindKey.String("Secret"),
-				NamespaceKey.String("smoke"),
+				NamespaceAttribute("smoke"),
 			},
 		},
 		{

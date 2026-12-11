@@ -7,7 +7,7 @@ import (
 )
 
 // SanitizeURL returns raw without userinfo, query and fragment, and with the
-// path segment after "secrets" redacted. raw may be a URL, an scp-like Git
+// names in secretPathPattern redacted. raw may be a URL, an scp-like Git
 // address or a bare reference. When raw doesn't parse cleanly, everything up
 // to its last '@' is dropped.
 func SanitizeURL(raw string) string {
@@ -34,9 +34,18 @@ func SanitizeURL(raw string) string {
 	return secretPathPattern.ReplaceAllString(s, "${1}{redacted}")
 }
 
-// secretPathPattern matches the path segment after "secrets", such as a
-// Secret's name in a Kubernetes API path, even in a namespace named "secrets".
-var secretPathPattern = regexp.MustCompile(`(/namespaces/[^/]+/secrets/|/secrets/)[^/]+`)
+// secretPathPattern matches the object name in a Kubernetes API path to a
+// secretLike resource, and the segment after "secrets" in any other path.
+var secretPathPattern = regexp.MustCompile(
+	`((?:/api|/apis/[^/]+)/v[^/]*(?:/watch)?(?:/namespaces/[^/]+)?/[^/]*[Ss]ecret[^/]*/|/secrets/)[^/]+`,
+)
+
+// secretLike returns whether a resource or kind, such as secrets, Secret,
+// externalsecrets or ClusterSecretStore, has its object names redacted: a
+// name can say whose credentials it holds.
+func secretLike(s string) bool {
+	return strings.Contains(s, "secret") || strings.Contains(s, "Secret")
+}
 
 // missedUserinfo returns whether url.Parse read userinfo as host and port, as
 // it does for user:12/ss@host.
@@ -100,10 +109,12 @@ func RedactURLs(s string) string {
 	})
 }
 
-// secretNamePattern matches a quoted Secret name, such as secrets "x".
-var secretNamePattern = regexp.MustCompile(`\b([Ss]ecrets? )"[^"\s]+"`)
+// secretNamePattern matches a quoted name after a secretLike word, as in an
+// API error: secrets "x", Secret "x" or externalsecrets.external-secrets.io "x".
+var secretNamePattern = regexp.MustCompile(`\b([\w.-]*[Ss]ecret[\w.-]* )"[^"\s]+"`)
 
-// redactSecretNames returns s with every quoted Secret name in it redacted.
+// redactSecretNames returns s with every quoted secretLike name in it
+// redacted.
 func redactSecretNames(s string) string {
 	if !strings.Contains(s, "ecret") {
 		return s
