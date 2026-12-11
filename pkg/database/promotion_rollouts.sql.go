@@ -891,91 +891,33 @@ func (q *Queries) PromotionRolloutIDExists(ctx context.Context, arg PromotionRol
 }
 
 const startPromotionRollout = `-- name: StartPromotionRollout :one
-WITH rollout AS (
-    UPDATE promotion_rollouts SET
-        status_phase = 'Running',
-        status_reason = $1::text,
-        status_message = $2::text,
-        status_started_at = $3::timestamptz,
-        status_finished_at = $4::timestamptz,
-        updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-    WHERE promotion_rollouts.project_name = $5
-        AND promotion_rollouts.name = $6
-        AND ($7::uuid IS NULL OR promotion_rollouts.id = $7)
-        AND (
-            $8::timestamptz IS NULL
-            OR promotion_rollouts.updated_at = $8
-        )
-        AND promotion_rollouts.status_phase = 'Pending'
-        AND promotion_rollouts.freight_name = $9::text
-    RETURNING id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by
-), previous AS (
-    SELECT earlier.id
-    FROM rollout
-    JOIN promotion_rollouts AS earlier ON earlier.stage_id = rollout.stage_id
-    WHERE earlier.number < rollout.number
-        AND EXISTS (
-            SELECT 1 FROM promotion_rollout_freight AS recorded
-            WHERE recorded.promotion_rollout_id = earlier.id
-        )
-    ORDER BY earlier.number DESC
-    LIMIT 1
-), freight AS (
-    INSERT INTO promotion_rollout_freight (
-        promotion_rollout_id,
-        origin_kind,
-        origin_name,
-        freight_name,
-        reference
-    )
-    SELECT
-        rollout.id,
-        collected.origin_kind,
-        collected.origin_name,
-        collected.freight_name,
-        collected.reference
-    FROM rollout
-    CROSS JOIN LATERAL (
-        SELECT
-            $10::text AS origin_kind,
-            $11::text AS origin_name,
-            $9::text AS freight_name,
-            $12::json AS reference
-        UNION ALL
-        SELECT
-            carried.origin_kind,
-            carried.origin_name,
-            carried.freight_name,
-            carried.reference
-        FROM promotion_rollout_freight AS carried
-        WHERE carried.promotion_rollout_id = (SELECT previous.id FROM previous)
-            -- Set-returning functions in one select list advance together,
-            -- which zips the arrays.
-            AND (carried.origin_kind, carried.origin_name) IN (
-                SELECT
-                    unnest($13::text[]),
-                    unnest($14::text[])
-            )
-            AND (carried.origin_kind, carried.origin_name)
-                <> ($10::text, $11::text)
-    ) AS collected
-    WHERE NOT EXISTS (
-        SELECT 1 FROM promotion_rollout_freight AS existing
-        WHERE existing.promotion_rollout_id = rollout.id
-    )
+SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM start_promotion_rollout(
+    p_project_name => $1::text,
+    p_name => $2::text,
+    p_id => $3::uuid,
+    p_updated_at => $4::timestamptz,
+    p_status_reason => $5::text,
+    p_status_message => $6::text,
+    p_status_started_at => $7::timestamptz,
+    p_status_finished_at => $8::timestamptz,
+    p_freight_name => $9::text,
+    p_origin_kind => $10::text,
+    p_origin_name => $11::text,
+    p_reference => $12::json,
+    p_requested_origin_kinds => $13::text[],
+    p_requested_origin_names => $14::text[]
 )
-SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id, abort_requested_at, abort_requested_by FROM rollout
 `
 
 type StartPromotionRolloutParams struct {
-	StatusReason         string
-	StatusMessage        string
-	StatusStartedAt      *time.Time
-	StatusFinishedAt     *time.Time
 	ProjectName          string
 	Name                 string
 	ID                   *uuid.UUID
 	UpdatedAt            *time.Time
+	StatusReason         string
+	StatusMessage        string
+	StatusStartedAt      *time.Time
+	StatusFinishedAt     *time.Time
 	FreightName          string
 	OriginKind           string
 	OriginName           string
@@ -984,31 +926,10 @@ type StartPromotionRolloutParams struct {
 	RequestedOriginNames []string
 }
 
-type StartPromotionRolloutRow struct {
-	ID               uuid.UUID
-	ProjectName      string
-	Name             string
-	StageName        string
-	Number           int64
-	FreightName      string
-	MaxConcurrent    int64
-	MaxFailures      int64
-	CreatedBy        string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	StatusPhase      string
-	StatusReason     string
-	StatusMessage    string
-	StatusStartedAt  *time.Time
-	StatusFinishedAt *time.Time
-	StageID          string
-	AbortRequestedAt *time.Time
-	AbortRequestedBy string
-}
-
 // Starts a rollout: moves it from Pending to Running and records its
-// FreightCollection in promotion_rollout_freight. Both happen in one
-// statement, so a rollout never starts without its collection.
+// FreightCollection in promotion_rollout_freight. Both happen in one call
+// to start_promotion_rollout, which is one statement, so a rollout never
+// starts without its collection.
 //
 // The rollout must be Pending and must promote the Freight given. id and
 // updated_at are preconditions as in UpdatePromotionRolloutStatus. If any of
@@ -1027,17 +948,27 @@ type StartPromotionRolloutRow struct {
 // skipped: they were aborted before starting, or started before this table
 // existed, and stopping at one would drop every carried origin.
 //
+// The previous rollout is chosen, and its rows copied, only after this
+// rollout has become Running. No other rollout of the Stage can start from
+// then until this start commits, so every start of the Stage that committed
+// before this one is taken into account, even one that committed while this
+// one waited for the rollout's row. That needs a statement of its own for
+// the copy, which is why the two writes are in a function rather than here;
+// see the migration that created it. It holds at Read Committed, the
+// default: a caller that runs this in a transaction at a stricter isolation
+// level gets the Stage's rollouts as that transaction first saw them.
+//
 // A rollout that already has collection rows keeps them unchanged.
-func (q *Queries) StartPromotionRollout(ctx context.Context, arg StartPromotionRolloutParams) (StartPromotionRolloutRow, error) {
+func (q *Queries) StartPromotionRollout(ctx context.Context, arg StartPromotionRolloutParams) (PromotionRolloutRow, error) {
 	row := q.db.QueryRow(ctx, startPromotionRollout,
-		arg.StatusReason,
-		arg.StatusMessage,
-		arg.StatusStartedAt,
-		arg.StatusFinishedAt,
 		arg.ProjectName,
 		arg.Name,
 		arg.ID,
 		arg.UpdatedAt,
+		arg.StatusReason,
+		arg.StatusMessage,
+		arg.StatusStartedAt,
+		arg.StatusFinishedAt,
 		arg.FreightName,
 		arg.OriginKind,
 		arg.OriginName,
@@ -1045,7 +976,7 @@ func (q *Queries) StartPromotionRollout(ctx context.Context, arg StartPromotionR
 		arg.RequestedOriginKinds,
 		arg.RequestedOriginNames,
 	)
-	var i StartPromotionRolloutRow
+	var i PromotionRolloutRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectName,
