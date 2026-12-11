@@ -42,6 +42,15 @@ type AnalysisRunner interface {
 
 var ErrInvalid = errors.New("analysis Runner invalid")
 
+// ErrTransient is the error an AnalysisRunner wraps to say that it could not
+// reach whatever holds its AnalysisRuns, and so learned nothing about the one
+// it was asked about. A runner whose AnalysisRuns live behind a network call
+// uses it for a timeout or an unavailable server.
+//
+// The Verifier records nothing for such an error and returns it, so that the
+// Stage is reconciled again. Any other runner error ends the verification.
+var ErrTransient = errors.New("transient analysis runner error")
+
 func (ver Verifier) analysisRunnerFor(
 	runRef kargoapi.AnalysisRunReference,
 	action string,

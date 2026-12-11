@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	gocache "github.com/patrickmn/go-cache"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -18,7 +17,6 @@ import (
 	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/credentials"
-	exprfn "github.com/akuity/kargo/pkg/expressions/function"
 	"github.com/akuity/kargo/pkg/kubernetes"
 	"github.com/akuity/kargo/pkg/rollouts"
 )
@@ -188,66 +186,17 @@ func (runner *analysisRunnerRollouts) CreateAnalysisRun(
 	freightCollection kargoapi.FreightCollection,
 	lastPromoName string,
 ) (*AnalysisRun, string, error) {
-	shortStageName := kubernetes.ShortenLabelValue(stage.Name)
 	builder := rollouts.NewAnalysisRunBuilder(runner.client, rollouts.Config{
 		ControllerInstanceID: runner.rolloutsControllerInstanceID,
 	})
-	builderOpts := []rollouts.AnalysisRunOption{
-		rollouts.WithNamePrefix(stage.Name),
-		rollouts.WithNameSuffix(freightCollection.ID),
-		rollouts.WithExtraLabels(map[string]string{
-			kargoapi.LabelKeyStage:             shortStageName,
-			kargoapi.LabelKeyFreightCollection: freightCollection.ID,
-		}),
-		rollouts.WithArgumentEvaluationConfig{
-			Env: map[string]any{
-				"ctx": map[string]any{
-					"project": stage.Namespace,
-					"stage":   stage.Name,
-				},
-			},
-			Options: slices.Concat(
-				exprfn.DataOperations(
-					ctx,
-					runner.client,
-					runner.credentialsDB,
-					gocache.New(gocache.NoExpiration, gocache.NoExpiration),
-					stage.Namespace,
-				),
-				exprfn.FreightOperations(
-					ctx,
-					runner.client,
-					stage.Namespace,
-					stage.Spec.RequestedFreight,
-					freightCollection.References(),
-				),
-				exprfn.UtilityOperations(),
-			),
-			Vars: stage.Spec.Vars,
-		},
-	}
-
-	if stage.Name != shortStageName {
-		builderOpts = append(builderOpts, rollouts.WithExtraAnnotations(map[string]string{
-			kargoapi.AnnotationKeyStage: stage.Name,
-		}))
-	}
-
-	for _, freightRef := range freightCollection.Freight {
-		builderOpts = append(builderOpts, rollouts.WithOwner{
-			APIVersion: kargoapi.GroupVersion.String(),
-			Kind:       "Freight",
-			Reference:  types.NamespacedName{Namespace: stage.Namespace, Name: freightRef.Name},
-		})
-	}
-
-	if lastPromoName != "" {
-		builderOpts = append(builderOpts, rollouts.WithExtraAnnotations{
-			kargoapi.AnnotationKeyPromotion: lastPromoName,
-		})
-	}
-
-	ar, err := builder.Build(ctx, stage.Namespace, stage.Spec.Verification, builderOpts...)
+	ar, err := builder.BuildForStage(
+		ctx,
+		runner.credentialsDB,
+		stage,
+		freightCollection,
+		lastPromoName,
+		nil,
+	)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"error building AnalysisRun for Stage %q and Freight collection %q in namespace %q: %w",

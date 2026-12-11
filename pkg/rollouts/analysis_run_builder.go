@@ -64,9 +64,14 @@ func (b *AnalysisRunBuilder) Build(
 		return nil, errors.New("missing verification configuration")
 	}
 
+	name := opts.Name
+	if name == "" {
+		name = b.generateName(opts.NamePrefix, opts.NameSuffix)
+	}
+
 	metadata := b.buildMetadata(
 		namespace,
-		b.generateName(opts.NamePrefix, opts.NameSuffix),
+		name,
 		cfg.AnalysisRunMetadata,
 		opts.ExtraLabels,
 		opts.ExtraAnnotations,
