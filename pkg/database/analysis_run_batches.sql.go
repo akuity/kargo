@@ -13,35 +13,13 @@ import (
 )
 
 const createAnalysisRunBatch = `-- name: CreateAnalysisRunBatch :one
-
 WITH stage AS (
+    -- clock_timestamp(), not now(): the newest batch must be the one created
+    -- last, even in a transaction that began before an older one existed.
     SELECT id AS stage_id, clock_timestamp() AS created_at FROM stages
     WHERE project_name = $1::text
         AND name = $2::text
         AND ($3::text IS NULL OR id = $3::text)
-), superseded AS (
-    UPDATE analysis_run_batches AS older SET
-        abort_requested_at = COALESCE(older.abort_requested_at, clock_timestamp()),
-        abort_requested_by = CASE
-            WHEN older.abort_requested_at IS NULL THEN $4::text
-            ELSE older.abort_requested_by
-        END,
-        status_phase = CASE
-            WHEN older.status_phase = 'Pending' THEN 'Aborted'
-            ELSE older.status_phase
-        END,
-        status_message = CASE
-            WHEN older.status_phase = 'Pending' THEN $5::text
-            ELSE older.status_message
-        END,
-        status_finished_at = CASE
-            WHEN older.status_phase = 'Pending' THEN clock_timestamp()
-            ELSE older.status_finished_at
-        END,
-        updated_at = GREATEST(clock_timestamp(), older.updated_at + interval '1 microsecond')
-    FROM stage
-    WHERE older.stage_id = stage.stage_id
-        AND older.status_phase IN ('Pending', 'Running')
 ), batch AS (
     INSERT INTO analysis_run_batches (
         project_name,
@@ -59,42 +37,41 @@ WITH stage AS (
     )
     SELECT
         $1::text,
-        $6::text,
+        $4::text,
         stage.stage_id,
         $2::text,
+        $5::text,
+        $6::text,
         $7::text,
-        $8::text,
-        $9::text,
-        $10::bigint,
-        $11::bigint,
-        $4::text,
+        $8::bigint,
+        $9::bigint,
+        $10::text,
         stage.created_at,
         stage.created_at
     FROM stage
-    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
+    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at
 ), snapshot AS (
     INSERT INTO analysis_run_batch_targets (analysis_run_batch_id, target_name, target_id)
     SELECT batch.id, targets.name, requested.id
     FROM batch
-    CROSS JOIN unnest($12::uuid[]) AS requested (id)
+    CROSS JOIN unnest($11::uuid[]) AS requested (id)
     LEFT JOIN targets
         ON targets.id = requested.id AND targets.project_name = batch.project_name
 )
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM batch
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM batch
 `
 
 type CreateAnalysisRunBatchParams struct {
 	ProjectName                  string
 	StageName                    string
 	StageID                      *string
-	CreatedBy                    string
-	SupersededMessage            string
 	Name                         string
 	FreightCollectionID          string
 	PromotionName                string
 	RolloutsControllerInstanceID string
 	MaxConcurrent                int64
 	MaxFailures                  int64
+	CreatedBy                    string
 	TargetIds                    []uuid.UUID
 }
 
@@ -116,58 +93,26 @@ type CreateAnalysisRunBatchRow struct {
 	StatusMessage                string
 	StatusStartedAt              *time.Time
 	StatusFinishedAt             *time.Time
-	AbortRequestedAt             *time.Time
-	AbortRequestedBy             string
 }
 
-// AnalysisRunBatches are addressed by Project name and AnalysisRunBatch
-// name everywhere, in the database as outside it.
-// Inserts the AnalysisRunBatch and the Targets it verifies in one
-// statement, and asks the Stage's older open ones to abort.
+// Inserts an AnalysisRunBatch and one row for each Target id given.
 //
-// The Stage's mirrored row supplies the id the new row references, so that
-// it is deleted with the Stage. A Stage the mirror has not recorded has no
-// row, so nothing is inserted and nothing is returned. When stage_id is
-// given, the row must be that Stage's: a Stage deleted and created again
-// has a new UID, and until the mirror replaces the old Stage's row an
-// AnalysisRunBatch of the new Stage attached to it would be deleted with
-// it. Such a row counts as no row.
-//
-// created_at is read from the clock as the statement runs, not taken from
-// the transaction's start. A Stage's latest AnalysisRunBatch is the one
-// created last, and this statement supersedes the ones it can see, so the
-// one it inserts must sort after them even when its transaction began
-// before they were created.
-//
-// The snapshot CTE records one row per Target id given, taking each Target's
-// name from its own row in the same Project. An id with no such row yields a
-// NULL name, which the column refuses, so a Target that no longer exists, or
-// is another Project's, fails the whole create. (An INSERT in a
-// data-modifying CTE always runs, even though the outer SELECT reads only
-// from batch.)
-//
-// The superseded CTE is why a Stage tracks one verification at a time: the
-// one it created last. An older one the Stage stopped tracking would
-// otherwise keep creating AnalysisRuns nobody reads. As for any abort
-// request, a Pending one ends here as Aborted and a Running one is left for
-// the reconciler to stop, and a request already recorded is kept. The
-// statement reads the table as it was when it began, so it does not see the
-// row it inserts, and two creates for one Stage that overlap do not see each
-// other's: both rows stay open. Only the Stage's own controller creates
-// these, one reconcile at a time, so that takes a second writer.
+// The insert selects from the Stage's mirrored row, so when there is none,
+// or stage_id is given and the row is another Stage's, nothing is inserted
+// and no row is returned. A Target id not found in the Project yields a NULL
+// target_name, which the column refuses, so the whole statement fails.
 func (q *Queries) CreateAnalysisRunBatch(ctx context.Context, arg CreateAnalysisRunBatchParams) (CreateAnalysisRunBatchRow, error) {
 	row := q.db.QueryRow(ctx, createAnalysisRunBatch,
 		arg.ProjectName,
 		arg.StageName,
 		arg.StageID,
-		arg.CreatedBy,
-		arg.SupersededMessage,
 		arg.Name,
 		arg.FreightCollectionID,
 		arg.PromotionName,
 		arg.RolloutsControllerInstanceID,
 		arg.MaxConcurrent,
 		arg.MaxFailures,
+		arg.CreatedBy,
 		arg.TargetIds,
 	)
 	var i CreateAnalysisRunBatchRow
@@ -189,14 +134,12 @@ func (q *Queries) CreateAnalysisRunBatch(ctx context.Context, arg CreateAnalysis
 		&i.StatusMessage,
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
-		&i.AbortRequestedAt,
-		&i.AbortRequestedBy,
 	)
 	return i, err
 }
 
 const getAnalysisRunBatch = `-- name: GetAnalysisRunBatch :one
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM analysis_run_batches
 WHERE project_name = $1 AND name = $2
 `
 
@@ -226,8 +169,6 @@ func (q *Queries) GetAnalysisRunBatch(ctx context.Context, arg GetAnalysisRunBat
 		&i.StatusMessage,
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
-		&i.AbortRequestedAt,
-		&i.AbortRequestedBy,
 	)
 	return i, err
 }
@@ -246,10 +187,8 @@ type ListAnalysisRunBatchTargetsParams struct {
 	Name        string
 }
 
-// The Targets of the named AnalysisRunBatch, with what has become of
-// each, in Target name order. The rows are found through the Project's own
-// AnalysisRunBatch, so a name is not enough to read another Project's.
-// One that does not exist has no rows.
+// Joined through the batch so that a name alone cannot read another
+// Project's rows.
 func (q *Queries) ListAnalysisRunBatchTargets(ctx context.Context, arg ListAnalysisRunBatchTargetsParams) ([]AnalysisRunBatchTargetRow, error) {
 	rows, err := q.db.Query(ctx, listAnalysisRunBatchTargets, arg.ProjectName, arg.Name)
 	if err != nil {
@@ -290,9 +229,8 @@ type ListOpenAnalysisRunBatchesRow struct {
 	Name        string
 }
 
-// The keys of every AnalysisRunBatch not yet in a terminal phase, for the
-// reconciler's boot relist and resync. The predicate matches the partial
-// index analysis_run_batches_open_idx.
+// For the reconciler's resync. The predicate must match
+// analysis_run_batches_open_idx.
 func (q *Queries) ListOpenAnalysisRunBatches(ctx context.Context) ([]ListOpenAnalysisRunBatchesRow, error) {
 	rows, err := q.db.Query(ctx, listOpenAnalysisRunBatches)
 	if err != nil {
@@ -313,82 +251,9 @@ func (q *Queries) ListOpenAnalysisRunBatches(ctx context.Context) ([]ListOpenAna
 	return items, nil
 }
 
-const listProjectAnalysisRunBatches = `-- name: ListProjectAnalysisRunBatches :many
-
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
-WHERE project_name = $1
-    AND (created_at, id) < (
-        COALESCE($2::timestamptz, 'infinity'::timestamptz),
-        COALESCE($3::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
-    )
-ORDER BY created_at DESC, id DESC
-LIMIT $4
-`
-
-type ListProjectAnalysisRunBatchesParams struct {
-	ProjectName     string
-	BeforeCreatedAt *time.Time
-	BeforeID        *uuid.UUID
-	PageSize        int32
-}
-
-// A Project or a Stage may have had any number of AnalysisRunBatches, so
-// none of the lists below is unbounded: each reads a page of at most
-// page_size rows from an index, newest first, and a caller wanting more asks
-// again from where the page ended. Bounds are compared with COALESCE rather
-// than an IS NULL test so that the index serves them whether or not a bound
-// is given. A Stage's are keyed by its row's id, which each list of them
-// finds by the Stage's name first; a Stage the mirror has not recorded has
-// none.
-// A page of a Project's AnalysisRunBatches: those created before the given
-// one, or the newest when none is given.
-func (q *Queries) ListProjectAnalysisRunBatches(ctx context.Context, arg ListProjectAnalysisRunBatchesParams) ([]AnalysisRunBatchRow, error) {
-	rows, err := q.db.Query(ctx, listProjectAnalysisRunBatches,
-		arg.ProjectName,
-		arg.BeforeCreatedAt,
-		arg.BeforeID,
-		arg.PageSize,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AnalysisRunBatchRow
-	for rows.Next() {
-		var i AnalysisRunBatchRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectName,
-			&i.Name,
-			&i.StageID,
-			&i.StageName,
-			&i.FreightCollectionID,
-			&i.PromotionName,
-			&i.RolloutsControllerInstanceID,
-			&i.MaxConcurrent,
-			&i.MaxFailures,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.StatusPhase,
-			&i.StatusMessage,
-			&i.StatusStartedAt,
-			&i.StatusFinishedAt,
-			&i.AbortRequestedAt,
-			&i.AbortRequestedBy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listStageAnalysisRunBatches = `-- name: ListStageAnalysisRunBatches :many
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
+
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM analysis_run_batches
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -410,8 +275,10 @@ type ListStageAnalysisRunBatchesParams struct {
 	PageSize        int32
 }
 
-// A page of a Stage's AnalysisRunBatches, as
-// ListProjectAnalysisRunBatches.
+// The two lists below return one page of a Stage's AnalysisRunBatches,
+// newest first: those before (before_created_at, before_id), or the newest
+// when neither is given. COALESCE, rather than an IS NULL test, lets the
+// index serve both cases.
 func (q *Queries) ListStageAnalysisRunBatches(ctx context.Context, arg ListStageAnalysisRunBatchesParams) ([]AnalysisRunBatchRow, error) {
 	rows, err := q.db.Query(ctx, listStageAnalysisRunBatches,
 		arg.ProjectName,
@@ -445,8 +312,6 @@ func (q *Queries) ListStageAnalysisRunBatches(ctx context.Context, arg ListStage
 			&i.StatusMessage,
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
-			&i.AbortRequestedAt,
-			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -459,7 +324,7 @@ func (q *Queries) ListStageAnalysisRunBatches(ctx context.Context, arg ListStage
 }
 
 const listStageAnalysisRunBatchesOfFreightCollection = `-- name: ListStageAnalysisRunBatchesOfFreightCollection :many
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM analysis_run_batches
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -483,9 +348,6 @@ type ListStageAnalysisRunBatchesOfFreightCollectionParams struct {
 	PageSize            int32
 }
 
-// A page of a Stage's AnalysisRunBatches of one FreightCollection, as
-// ListProjectAnalysisRunBatches. The first row of the first page is the
-// Stage's latest verification of that collection.
 func (q *Queries) ListStageAnalysisRunBatchesOfFreightCollection(ctx context.Context, arg ListStageAnalysisRunBatchesOfFreightCollectionParams) ([]AnalysisRunBatchRow, error) {
 	rows, err := q.db.Query(ctx, listStageAnalysisRunBatchesOfFreightCollection,
 		arg.ProjectName,
@@ -520,8 +382,6 @@ func (q *Queries) ListStageAnalysisRunBatchesOfFreightCollection(ctx context.Con
 			&i.StatusMessage,
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
-			&i.AbortRequestedAt,
-			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -548,7 +408,7 @@ WITH batch AS (
             $8::timestamptz IS NULL
             OR updated_at = $8
         )
-    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
+    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at
 ), progress AS (
     UPDATE analysis_run_batch_targets AS recorded SET
         analysis_run_name = observed.analysis_run_name,
@@ -566,8 +426,7 @@ WITH batch AS (
             END
         )
     FROM batch, (
-        -- Set-returning functions in one select list advance together,
-        -- which zips the arrays.
+        -- Several unnest calls in one select list zip the arrays.
         SELECT
             unnest($9::text[]) AS target_name,
             unnest($10::text[]) AS analysis_run_name,
@@ -577,7 +436,7 @@ WITH batch AS (
     WHERE recorded.analysis_run_batch_id = batch.id
         AND recorded.target_name = observed.target_name
 )
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM batch
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM batch
 `
 
 type UpdateAnalysisRunBatchStatusParams struct {
@@ -613,28 +472,17 @@ type UpdateAnalysisRunBatchStatusRow struct {
 	StatusMessage                string
 	StatusStartedAt              *time.Time
 	StatusFinishedAt             *time.Time
-	AbortRequestedAt             *time.Time
-	AbortRequestedBy             string
 }
 
-// Writes the AnalysisRunBatch's status and, in the same statement, what
-// has become of the Targets given. Both or neither: a Target's row is never
-// written under a status that was not.
+// Writes the batch's status and the given Targets' rows in one statement.
 //
-// updated_at doubles as the row's version, so it must grow with every write
-// to a row even across a clock step or two writes in one microsecond. A
-// non-null id or updated_at is a precondition; a row that fails one is left
-// alone, as are its Targets, and nothing is returned. Every write of a
-// Target's row goes through here, so the version covers the Targets too: a
-// reader who saw the Targets at one version cannot overwrite what was
-// written at a later one.
+// A non-null id or updated_at is a precondition: when it fails, nothing is
+// written and no row is returned. updated_at is the row's version, so every
+// write advances it.
 //
-// The Targets are given as four arrays of equal length: names, and for each
-// the AnalysisRun, phase and message to record. A caller gives only the
-// Targets that changed, possibly none. A name that is not one of the
-// AnalysisRunBatch's Targets matches nothing. The times are set here, not
-// given: started_at when a row first has an AnalysisRun, finished_at when it
-// first has a terminal phase, and neither changes afterwards.
+// The four target_* arrays are parallel, one element per Target to write.
+// started_at is set when a Target first has an AnalysisRun and finished_at
+// when it first has a terminal phase.
 func (q *Queries) UpdateAnalysisRunBatchStatus(ctx context.Context, arg UpdateAnalysisRunBatchStatusParams) (UpdateAnalysisRunBatchStatusRow, error) {
 	row := q.db.QueryRow(ctx, updateAnalysisRunBatchStatus,
 		arg.StatusPhase,
@@ -669,8 +517,6 @@ func (q *Queries) UpdateAnalysisRunBatchStatus(ctx context.Context, arg UpdateAn
 		&i.StatusMessage,
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
-		&i.AbortRequestedAt,
-		&i.AbortRequestedBy,
 	)
 	return i, err
 }

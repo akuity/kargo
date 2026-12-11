@@ -28,15 +28,6 @@ func TestCursorOf(t *testing.T) {
 	)
 }
 
-func TestSupersededMessage(t *testing.T) {
-	t.Parallel()
-	require.Equal(
-		t,
-		`Superseded by AnalysisRunBatch "prod.01B.abc" before it started`,
-		supersededMessage("prod.01B.abc"),
-	)
-}
-
 func TestCheckPreconditions(t *testing.T) {
 	t.Parallel()
 	id := uuid.MustParse("11111111-2222-3333-4444-555555555555")

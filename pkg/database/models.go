@@ -29,8 +29,6 @@ type AnalysisRunBatchRow struct {
 	StatusMessage                string
 	StatusStartedAt              *time.Time
 	StatusFinishedAt             *time.Time
-	AbortRequestedAt             *time.Time
-	AbortRequestedBy             string
 }
 
 type AnalysisRunBatchTargetRow struct {
