@@ -15,6 +15,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
+	"k8s.io/apimachinery/pkg/util/sets"
+	apirequest "k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/client-go/rest"
 
 	"github.com/akuity/kargo/pkg/telemetry/telemetrytest"
@@ -288,6 +290,98 @@ func TestParseKubeRequest(t *testing.T) {
 	}
 }
 
+// TestParseKubeRequest_matchesAPIServer checks verbs and objects against the
+// API server's own reading of each request.
+func TestParseKubeRequest_matchesAPIServer(t *testing.T) {
+	t.Parallel()
+	factory := &apirequest.RequestInfoFactory{
+		APIPrefixes:          sets.NewString("api", "apis"),
+		GrouplessAPIPrefixes: sets.NewString("api"),
+	}
+	const (
+		pods   = "/api/v1/namespaces/smoke/pods"
+		stages = "/apis/kargo.akuity.io/v1alpha1/namespaces/smoke/stages"
+	)
+	testCases := []struct{ method, url string }{
+		{http.MethodGet, pods},
+		{http.MethodHead, pods},
+		{http.MethodGet, pods + "/p1"},
+		{http.MethodHead, pods + "/p1"},
+		{http.MethodGet, pods + "/p1/log"},
+		{http.MethodGet, pods + "/p1/proxy/a/b"},
+		{http.MethodPost, pods},
+		{http.MethodPut, pods + "/p1"},
+		{http.MethodPatch, stages + "/dev/status"},
+		{http.MethodDelete, pods + "/p1"},
+		{http.MethodDelete, pods},
+		{http.MethodGet, "/api/v1/namespaces/smoke"},
+		{http.MethodPut, "/api/v1/namespaces/smoke/finalize"},
+		{http.MethodGet, "/apis/kargo.akuity.io/v1alpha1/projects"},
+		{http.MethodGet, "/apis/kargo.akuity.io/v1alpha1/stages"},
+		// The deprecated /watch/ prefix, with and without a name.
+		{http.MethodGet, "/api/v1/watch/namespaces/smoke/pods"},
+		{http.MethodGet, "/api/v1/watch/namespaces/smoke/pods/p1"},
+		{http.MethodGet, "/apis/kargo.akuity.io/v1alpha1/watch/stages"},
+		// Every spelling of the watch parameter.
+		{http.MethodGet, stages + "?watch=true"},
+		{http.MethodGet, stages + "?watch=1"},
+		{http.MethodGet, stages + "?watch=True"},
+		{http.MethodGet, stages + "?watch=TRUE"},
+		{http.MethodGet, stages + "?watch=yes"},
+		{http.MethodGet, stages + "?watch=t"},
+		{http.MethodGet, stages + "?watch="},
+		{http.MethodGet, stages + "?watch"},
+		{http.MethodGet, stages + "?watch=0"},
+		{http.MethodGet, stages + "?watch=false"},
+		{http.MethodGet, stages + "?watch=False"},
+		{http.MethodGet, stages + "?watch=FALSE"},
+		{http.MethodGet, stages + "?resourceVersion=1&watch=true&allowWatchBookmarks=true"},
+		{http.MethodGet, stages + "?watch=false&watch=true"},
+		{http.MethodGet, stages + "?watch=true&watch=false"},
+		{http.MethodGet, stages + "?wat%63h=true"},
+		{http.MethodGet, stages + "?watch=%74rue"},
+		{http.MethodGet, stages + "?watch=f%61lse"},
+		{http.MethodGet, stages + "?watch=%66alse"},
+		{http.MethodGet, stages + "?watch=true;x=1"},
+		{http.MethodGet, stages + "?watch=%zz&watch=true"},
+		{http.MethodGet, stages + "?watch=%zz"},
+		{http.MethodGet, stages + "?&&watch=true"},
+		{http.MethodGet, stages + "?watchy=true"},
+		{http.MethodGet, stages + "?timeoutSeconds=x&watch=true"},
+		// A named get ignores the watch parameter.
+		{http.MethodGet, stages + "/dev?watch=true"},
+		// Only a get or head is a list or watch.
+		{http.MethodDelete, stages + "?watch=true"},
+		{http.MethodPost, stages + "?watch=true"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.method+" "+testCase.url, func(t *testing.T) {
+			t.Parallel()
+			r := httptest.NewRequest(testCase.method, testCase.url, nil)
+			want, err := factory.NewRequestInfo(r)
+			require.NoError(t, err)
+			require.True(t, want.IsResourceRequest)
+			// The API server reports a Namespace as in itself.
+			if want.Resource == "namespaces" {
+				want.Namespace = ""
+			}
+			got := parseKubeRequest(r, "")
+			require.Equal(
+				t,
+				kubeRequest{
+					verb:        want.Verb,
+					group:       want.APIGroup,
+					namespace:   want.Namespace,
+					resource:    want.Resource,
+					name:        want.Name,
+					subresource: want.Subresource,
+				},
+				got,
+			)
+		})
+	}
+}
+
 func TestParseKubeRequest_prefix(t *testing.T) {
 	t.Parallel()
 	r := httptest.NewRequest(
@@ -408,7 +502,7 @@ func TestKubeRequest_attributes(t *testing.T) {
 			url:  "/api/v1/namespaces/kargo/configmaps/cfg",
 			expected: []any{
 				NameKey.String("cfg"),
-				NamespaceKey.String("kargo"),
+				NamespaceAttribute("kargo"),
 			},
 			absent: []any{ProjectKey.String("kargo")},
 		},
@@ -417,7 +511,7 @@ func TestKubeRequest_attributes(t *testing.T) {
 			url:  "/api/v1/namespaces/smoke/secrets/repo-creds",
 			expected: []any{
 				ResourceKey.String("secrets"),
-				NamespaceKey.String("smoke"),
+				NamespaceAttribute("smoke"),
 			},
 			absent: []any{NameKey.String("repo-creds")},
 		},
