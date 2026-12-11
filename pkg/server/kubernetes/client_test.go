@@ -3,6 +3,8 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/akuity/kargo/pkg/server/user"
+	"github.com/akuity/kargo/pkg/telemetry/telemetrytest"
 )
 
 func TestSetOptionsDefaults(t *testing.T) {
@@ -523,6 +526,39 @@ func TestGetAuthorizedClient(t *testing.T) {
 				libClient.ObjectKey{}, // Object key doesn't matter for these tests
 			)
 			testCase.assert(t, client, err)
+		})
+	}
+}
+
+func TestGetRestConfig_tracing(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	require.NoError(t, os.WriteFile(path, []byte(`apiVersion: v1
+kind: Config
+clusters:
+- name: c
+  cluster:
+    server: https://kube.example.com
+contexts:
+- name: c
+  context:
+    cluster: c
+current-context: c
+`), 0o600))
+	telemetrytest.RecordSpans(t)
+	for _, testCase := range []struct {
+		categories string
+		wrapped    bool
+	}{
+		{categories: "default", wrapped: false},
+		{categories: "k8s", wrapped: true},
+	} {
+		t.Run(testCase.categories, func(t *testing.T) {
+			telemetrytest.SetCategories(t, testCase.categories)
+			cfg, err := GetRestConfig(context.Background(), path)
+			require.NoError(t, err)
+			require.Equal(t, "https://kube.example.com", cfg.Host)
+			require.Equal(t, testCase.wrapped, cfg.WrapTransport != nil)
 		})
 	}
 }

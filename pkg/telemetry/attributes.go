@@ -42,6 +42,57 @@ const (
 	// (OTel semconv).
 	VCSCommitKey = semconv.VCSRefHeadRevisionKey
 
+	// KindKey is the attribute under which the kind of a Kubernetes object a
+	// span concerns is recorded.
+	KindKey = attribute.Key("kargo.object.kind")
+	// NameKey is the attribute under which the name of the Kubernetes object
+	// a span concerns is recorded.
+	NameKey = attribute.Key("kargo.object.name")
+	// ResourceKey is the attribute under which a Kubernetes API request's
+	// resource (e.g. "freights") is recorded.
+	ResourceKey = attribute.Key("kargo.k8s.resource")
+	// SubresourceKey is the attribute under which a Kubernetes API request's
+	// subresource (e.g. "status") is recorded.
+	SubresourceKey = attribute.Key("kargo.k8s.subresource")
+	// VerbKey is the attribute under which a Kubernetes API request's verb
+	// (e.g. "patch") is recorded.
+	VerbKey = attribute.Key("kargo.k8s.verb")
+
+	// PatchNoopKey is the attribute under which whether a status patch was
+	// skipped as a no-op is recorded.
+	PatchNoopKey = attribute.Key("kargo.patch.noop")
+	// PatchFieldsKey is the attribute under which the top-level status fields
+	// a status patch changes are recorded.
+	PatchFieldsKey = attribute.Key("kargo.patch.fields")
+	// PatchBytesKey is the attribute under which a status patch's size is
+	// recorded.
+	PatchBytesKey = attribute.Key("kargo.patch.bytes")
+
+	// AdmissionOperationKey is the attribute under which an admission
+	// request's operation (CREATE, UPDATE, DELETE) is recorded.
+	AdmissionOperationKey = attribute.Key("kargo.admission.operation")
+	// AdmissionAllowedKey is the attribute under which whether an admission
+	// request was allowed is recorded.
+	AdmissionAllowedKey = attribute.Key("kargo.admission.allowed")
+	// AdmissionReasonKey is the attribute under which a denial's reason is
+	// recorded.
+	AdmissionReasonKey = attribute.Key("kargo.admission.reason")
+	// AdmissionMessageKey is the attribute under which a denial's message,
+	// unless it lists an invalid object's causes, is recorded.
+	AdmissionMessageKey = attribute.Key("kargo.admission.message")
+	// AdmissionCausesKey is the attribute under which an invalid object's
+	// causes ("<field>: <type>") are recorded.
+	AdmissionCausesKey = attribute.Key("kargo.admission.causes")
+	// AdmissionCodeKey is the attribute under which a denial's HTTP code is
+	// recorded.
+	AdmissionCodeKey = attribute.Key("kargo.admission.code")
+	// AdmissionPatchedKey is the attribute under which whether a mutating
+	// webhook returned a patch is recorded.
+	AdmissionPatchedKey = attribute.Key("kargo.admission.patched")
+	// AdmissionDryRunKey is the attribute under which whether an admission
+	// request was a dry run is recorded.
+	AdmissionDryRunKey = attribute.Key("kargo.admission.dry_run")
+
 	// StepAliasKey is the attribute under which a promotion step's alias is
 	// recorded.
 	StepAliasKey = attribute.Key("kargo.promotion.step.alias")
@@ -52,3 +103,9 @@ const (
 	// finished in is recorded.
 	StepStatusKey = attribute.Key("kargo.promotion.step.status")
 )
+
+// NamespaceAttribute returns the attribute recording the namespace of a
+// Kubernetes object that is not a Kargo object (OTel semconv).
+func NamespaceAttribute(namespace string) attribute.KeyValue {
+	return semconv.K8SNamespaceName(namespace)
+}
