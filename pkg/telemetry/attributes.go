@@ -48,9 +48,6 @@ const (
 	// NameKey is the attribute under which the name of the Kubernetes object
 	// a span concerns is recorded.
 	NameKey = attribute.Key("kargo.object.name")
-	// NamespaceKey is the attribute under which the namespace of a Kubernetes
-	// object that is not a Kargo object is recorded (OTel semconv).
-	NamespaceKey = semconv.K8SNamespaceNameKey
 	// ResourceKey is the attribute under which a Kubernetes API request's
 	// resource (e.g. "freights") is recorded.
 	ResourceKey = attribute.Key("kargo.k8s.resource")
@@ -106,3 +103,9 @@ const (
 	// finished in is recorded.
 	StepStatusKey = attribute.Key("kargo.promotion.step.status")
 )
+
+// NamespaceAttribute returns the attribute recording the namespace of a
+// Kubernetes object that is not a Kargo object (OTel semconv).
+func NamespaceAttribute(namespace string) attribute.KeyValue {
+	return semconv.K8SNamespaceName(namespace)
+}

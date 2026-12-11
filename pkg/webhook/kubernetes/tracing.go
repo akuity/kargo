@@ -228,7 +228,7 @@ func admissionTracingHandler(
 				kargoAttrs = telemetry.KargoAttributes(obj)
 				attrs = append(attrs, kargoAttrs...)
 			} else if kind != "" && req.Namespace != "" {
-				attrs = append(attrs, telemetry.NamespaceKey.String(req.Namespace))
+				attrs = append(attrs, telemetry.NamespaceAttribute(req.Namespace))
 			}
 			opts = append(opts, trace.WithAttributes(attrs...))
 		}

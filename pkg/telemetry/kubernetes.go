@@ -109,20 +109,19 @@ func parseKubeRequest(r *http.Request, prefix string) kubeRequest {
 	req.resource, remain, _ = strings.Cut(remain, "/")
 	req.name, remain, _ = strings.Cut(remain, "/")
 	req.subresource, _, _ = strings.Cut(remain, "/")
-	for query := r.URL.RawQuery; !watch && query != ""; {
-		var param string
-		param, query, _ = strings.Cut(query, "&")
-		watch = param == "watch=true" || param == "watch=1"
+	if watch {
+		req.verb = kubeWatch
+		return req
 	}
 	switch r.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodHead:
 		switch {
-		case watch:
-			req.verb = kubeWatch
-		case req.name == "":
-			req.verb = "list"
-		default:
+		case req.name != "":
 			req.verb = "get"
+		case watchQuery(r.URL.RawQuery):
+			req.verb = kubeWatch
+		default:
+			req.verb = "list"
 		}
 	case http.MethodPost:
 		req.verb = "create"
@@ -139,6 +138,30 @@ func parseKubeRequest(r *http.Request, prefix string) kubeRequest {
 		req.verb = lowerMethod(r.Method)
 	}
 	return req
+}
+
+// watchQuery returns whether query asks for a watch as the API server reads
+// it: its first well-formed watch parameter, after unescaping, is neither "0"
+// nor "false" in any case. It allocates nothing for an unescaped query.
+func watchQuery(query string) bool {
+	for query != "" {
+		var param string
+		param, query, _ = strings.Cut(query, "&")
+		// url.ParseQuery drops a parameter with a ';' or a bad escape.
+		if strings.Contains(param, ";") {
+			continue
+		}
+		key, value, _ := strings.Cut(param, "=")
+		if k, err := url.QueryUnescape(key); err != nil || k != kubeWatch {
+			continue
+		}
+		value, err := url.QueryUnescape(value)
+		if err != nil {
+			continue
+		}
+		return value != "0" && !strings.EqualFold(value, "false")
+	}
+	return false
 }
 
 // lowerMethod returns method in lower case: a non-resource request's verb.
@@ -169,13 +192,12 @@ func (req kubeRequest) attributes() []attribute.KeyValue {
 	if req.subresource != "" {
 		attrs = append(attrs, SubresourceKey.String(req.subresource))
 	}
-	// A Secret's name is left out: it can say whose credentials it holds.
-	if req.name != "" && req.resource != "secrets" {
+	if req.name != "" && !secretLike(req.resource) {
 		attrs = append(attrs, NameKey.String(req.name))
 	}
 	if req.group != "kargo.akuity.io" {
 		if req.namespace != "" {
-			attrs = append(attrs, NamespaceKey.String(req.namespace))
+			attrs = append(attrs, NamespaceAttribute(req.namespace))
 		}
 		return attrs
 	}

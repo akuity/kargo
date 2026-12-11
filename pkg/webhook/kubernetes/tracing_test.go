@@ -606,7 +606,7 @@ func TestAdmissionTracingHandler_unknownKind(t *testing.T) {
 			for _, attr := range span.Attributes() {
 				require.NotEqual(t, telemetry.KindKey, attr.Key)
 				require.NotEqual(t, telemetry.NameKey, attr.Key)
-				require.NotEqual(t, telemetry.NamespaceKey, attr.Key)
+				require.NotEqual(t, telemetry.NamespaceAttribute("").Key, attr.Key)
 			}
 		})
 	}

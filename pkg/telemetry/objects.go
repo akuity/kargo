@@ -5,23 +5,36 @@ import (
 	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
 
-// ObjectAttributes returns the attributes that identify obj: its kind and
-// name, followed by KargoAttributes(obj).
+// ObjectAttributes returns the attributes that identify obj: its kind and,
+// unless secretLike, its name, followed by KargoAttributes(obj).
 func ObjectAttributes(obj metav1.Object) []attribute.KeyValue {
 	if obj == nil || reflect.ValueOf(obj).IsNil() {
 		return nil
 	}
-	attrs := []attribute.KeyValue{KindKey.String(reflect.TypeOf(obj).Elem().Name())}
-	// A Secret's name is left out: it can say whose credentials it holds.
-	if _, secret := obj.(*corev1.Secret); !secret && obj.GetName() != "" {
+	var kind string
+	switch o := obj.(type) {
+	// These name their kind only in TypeMeta, which may be unset.
+	case *unstructured.Unstructured:
+		kind = o.GetKind()
+	case *metav1.PartialObjectMetadata:
+		kind = o.Kind
+	default:
+		kind = reflect.TypeOf(obj).Elem().Name()
+	}
+	var attrs []attribute.KeyValue
+	if kind != "" {
+		attrs = append(attrs, KindKey.String(kind))
+	}
+	// An object of unknown kind may be a Secret.
+	if kind != "" && !secretLike(kind) && obj.GetName() != "" {
 		attrs = append(attrs, NameKey.String(obj.GetName()))
 	}
 	return append(attrs, KargoAttributes(obj)...)
@@ -41,7 +54,7 @@ func KargoAttributes(obj metav1.Object) []attribute.KeyValue {
 		if obj.GetNamespace() == "" {
 			return nil
 		}
-		return []attribute.KeyValue{NamespaceKey.String(obj.GetNamespace())}
+		return []attribute.KeyValue{NamespaceAttribute(obj.GetNamespace())}
 	}
 	gvr, _ := meta.UnsafeGuessKindToResource(schema.GroupVersionKind{Kind: t.Name()})
 	attrs := kargoObjectAttributes(nil, gvr.Resource, obj.GetNamespace(), obj.GetName())
