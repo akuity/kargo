@@ -6,59 +6,34 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
 
-// GenerateAnalysisRunBatchName generates a name for an AnalysisRunBatch
-// by combining the Stage name, a ULID, and a short hash of the ID of the
-// FreightCollection it verifies, in the same format used for the names of
-// Promotions and of the AnalysisRuns that verify a Stage as a whole. Callers
-// that need an AnalysisRunBatch name should always use this function.
+// GenerateAnalysisRunBatchName generates a name for an AnalysisRunBatch in
+// the format used for Promotions: the Stage name, a ULID, and a short hash of
+// the ID of the FreightCollection it verifies.
 func GenerateAnalysisRunBatchName(stageName, freightCollectionID string) string {
 	return generatePromotionStyleName(stageName, freightCollectionID)
 }
 
-// GenerateAnalysisRunBatchRunName generates the name of the
-// AnalysisRun an AnalysisRunBatch creates to verify its Freight on one of
-// its Targets.
-//
-// The name has the format of:
+// GenerateAnalysisRunBatchRunName generates the name of the AnalysisRun an
+// AnalysisRunBatch creates for one of its Targets:
 //
 //	<stage-name>.<target-name>.<analysis-run-batch-id>
 //
-// It is built exactly as GenerateRolloutChildPromotionName builds the name of
-// a PromotionRollout's child Promotion, and for the same reason: an
-// AnalysisRunBatch creates at most one AnalysisRun per Target, so its id
-// and the Target's name identify the AnalysisRun completely, and creating it
-// a second time fails with AlreadyExists instead of verifying the Target
-// twice. A name too long for a Kubernetes resource is shortened the same
-// way: cut short and closed with a short hash of the whole, so two long
-// names that share a beginning still differ.
-//
-// A shortened name is not reserved, though. A Target could be named for
-// another's shortened name, hash and all, and the two would share an
-// AnalysisRun name. So whatever creates these AnalysisRuns must also record
-// on each the Target it is for, and check that before taking an AnalysisRun
-// it finds under this name as its own.
-//
-// WARNING: Do not change how these names are generated. An AnalysisRunBatch
-// recognizes an AnalysisRun it has already created by this name.
+// The name is fixed by its inputs, so creating a Target's AnalysisRun a
+// second time fails with AlreadyExists instead of verifying the Target twice.
+// A name that is too long is shortened as GenerateRolloutChildPromotionName
+// describes.
 func GenerateAnalysisRunBatchRunName(
 	stageName string,
 	targetName string,
 	analysisRunBatchID string,
 ) string {
-	return GenerateRolloutChildPromotionName(stageName, targetName, analysisRunBatchID)
+	return generateTargetChildName(stageName, targetName, analysisRunBatchID)
 }
 
-// AnalysisRunBatchLimits resolves the limits an AnalysisRunBatch of
-// the Stage's Freight runs under: how many of its AnalysisRuns may be in
-// flight at once, and how many may fail before it stops creating more. Zero
-// concurrent means no limit.
-//
-// targetCount is how many Targets the Stage governs. The limits are the
-// Stage's own update strategy, the one its PromotionRollouts are paced by,
-// and any percentage in it is resolved against that count. A caller records
-// the numbers when it creates the AnalysisRunBatch, like the Targets they
-// were resolved against, so its threshold and terminal state are computed
-// against a fixed set.
+// AnalysisRunBatchLimits returns how many of a Stage's AnalysisRuns may be in
+// flight at once (zero is no limit) and how many may fail before no more are
+// created. Both come from the Stage's update strategy, with any percentage
+// resolved against targetCount.
 //
 // The Stage MUST be target-aware. Callers should gate on IsTargetAware.
 func AnalysisRunBatchLimits(
