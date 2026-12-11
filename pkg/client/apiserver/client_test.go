@@ -470,7 +470,7 @@ func TestNewAPIClient(t *testing.T) {
 	target, resp, err := api.CoreAPI.GetTarget(t.Context(), "demo", "us-east").Execute()
 	require.NoError(t, err)
 	_ = resp.Body.Close()
-	metadata := target.GetMetadata()
+	metadata := target.ObjectMeta
 	require.Equal(t, "us-east", metadata.GetName())
 	require.Equal(t, "Bearer minted-1", last.auth)
 

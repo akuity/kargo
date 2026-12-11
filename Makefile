@@ -269,6 +269,7 @@ codegen-openapi: install-jq install-openapi-generator-cli
 	rm -rf /tmp/swagger-build
 	hack/codegen/fix-swagger-spec.sh swagger.json
 	./hack/codegen/generate-go-client.sh
+	./hack/codegen/generate-internal-go-client.sh
 	pnpm --dir=ui install --dev
 	pnpm --dir=ui run generate:api
 
