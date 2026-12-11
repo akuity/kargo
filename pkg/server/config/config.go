@@ -38,6 +38,11 @@ type ServerConfig struct {
 	ArgoCDConfig                ArgoCDConfig
 	PermissiveCORSPolicyEnabled bool
 	RolloutsIntegrationEnabled  bool
+	// LiveDiffEnabled indicates whether the API server compares the desired
+	// state of the Argo CD Applications a Stage promotes to with the live state
+	// of their resources. Doing so requires read access to arbitrary resources
+	// in the cluster, so it is off unless enabled.
+	LiveDiffEnabled bool
 	// PromotionRolloutCheck, when set, is asked before a PromotionRollout is
 	// created whether the Stage may be promoted to at this time. An error
 	// from it refuses the rollout, and is what the caller is answered with:
@@ -124,6 +129,7 @@ func ServerConfigFromEnv() ServerConfig {
 		types.MustParseBool(os.GetEnv("PERMISSIVE_CORS_POLICY_ENABLED", "false"))
 	cfg.RolloutsIntegrationEnabled =
 		types.MustParseBool(os.GetEnv("ROLLOUTS_INTEGRATION_ENABLED", "true"))
+	cfg.LiveDiffEnabled = types.MustParseBool(os.GetEnv("LIVE_DIFF_ENABLED", "false"))
 	if cfg.RolloutsIntegrationEnabled {
 		cfg.AnalysisRunLogURLTemplate = os.GetEnv("ANALYSIS_RUN_LOG_URL_TEMPLATE", "")
 		cfg.AnalysisRunLogToken = os.GetEnv("ANALYSIS_RUN_LOG_TOKEN", "")

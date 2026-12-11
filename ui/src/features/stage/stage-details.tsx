@@ -4,6 +4,7 @@ import {
   faCircleCheck,
   faCircleExclamation,
   faCircleUp,
+  faCodeCompare,
   faGear,
   faHistory,
   faPlay
@@ -41,6 +42,7 @@ import { RequestedFreight } from './requested-freight';
 import { StageActions } from './stage-actions';
 import { FreightHistory } from './tabs/freight-history/freight-history';
 import { useGetFreightMap } from './tabs/freight-history/use-get-freight-map';
+import { StageLiveDiff } from './tabs/live-diff/live-diff';
 import { StageSettings } from './tabs/settings/stage-settings';
 import { StageTargets } from './tabs/targets/targets';
 import { useCurrentRound } from './use-current-round';
@@ -52,6 +54,7 @@ enum TabsTypes {
   TARGETS = 'Targets',
   PROMOTION = 'Promotion',
   VERIFICATIONS = 'Verification',
+  LIVE_DIFF = 'Live Diff',
   LIVE_MANIFEST = 'Live Manifest',
   FREIGHT_HISTORY = 'Freight History',
   SETTINGS = 'Settings'
@@ -239,6 +242,12 @@ export const StageDetails = ({ stage }: { stage: Stage }) => {
                       images={Array.from(images.keys())}
                     />
                   )
+                },
+                {
+                  key: TabsTypes.LIVE_DIFF,
+                  label: 'Live Diff',
+                  icon: <FontAwesomeIcon icon={faCodeCompare} />,
+                  children: <StageLiveDiff stage={stage} />
                 },
                 {
                   key: TabsTypes.LIVE_MANIFEST,

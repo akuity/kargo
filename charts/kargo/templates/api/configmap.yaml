@@ -100,6 +100,7 @@ data:
   ARGOCD_URLS: {{ join "," $pairs }}
   {{- end }}
   ROLLOUTS_INTEGRATION_ENABLED: {{ quote .Values.api.rollouts.integrationEnabled }}
+  LIVE_DIFF_ENABLED: {{ quote .Values.api.liveDiff.enabled }}
   {{- if and .Values.api.rollouts.integrationEnabled .Values.api.rollouts.logs.enabled }}
   ANALYSIS_RUN_LOG_URL_TEMPLATE: {{ quote .Values.api.rollouts.logs.urlTemplate }}
   {{- end }}

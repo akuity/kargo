@@ -30,6 +30,7 @@ import (
 	"github.com/akuity/kargo/pkg/database/targetstore"
 	"github.com/akuity/kargo/pkg/event"
 	httputil "github.com/akuity/kargo/pkg/http"
+	"github.com/akuity/kargo/pkg/livediff"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/reconciler/nats"
 	"github.com/akuity/kargo/pkg/server/config"
@@ -57,6 +58,9 @@ type server struct {
 	// It is nil when the server runs without NATS, such as in local mode,
 	// in which case nothing is published.
 	events *nats.Publisher
+	// liveDiffer compares the desired state of Argo CD Applications with the
+	// live state of their resources. It is nil unless the feature is enabled.
+	liveDiffer livediff.Differ
 
 	// The following behaviors are overridable for testing purposes:
 
@@ -209,6 +213,13 @@ func NewServer(
 	s.getAnalysisTemplateFn = rollouts.GetAnalysisTemplate
 	s.getClusterAnalysisTemplateFn = rollouts.GetClusterAnalysisTemplate
 	s.getAnalysisRunFn = rollouts.GetAnalysisRun
+	if cfg.LiveDiffEnabled {
+		s.liveDiffer = livediff.NewDiffer(
+			kubeClient.InternalClient(),
+			kubeClient.InternalClient(),
+			livediff.NewGitCheckout(nil),
+		)
+	}
 
 	return s
 }

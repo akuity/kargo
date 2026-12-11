@@ -124,3 +124,58 @@ part of the `Stage`'s definition. For example, a `Stage` may be considered
 unhealthy if the latest `Promotion` to that `Stage` failed.
 
 :::
+
+## Comparing Promoted and Live State
+
+A successful `Promotion` means the desired state was committed and the
+`Application` synced to it. It does not mean the cluster still matches it: a
+manual `kubectl edit`, a hotfix applied directly to the cluster, or a resource
+that failed to sync can all leave the live state different from what was
+promoted.
+
+When the <hlt>Live Diff</hlt> tab of a `Stage` is opened, Kargo compares,
+for every `Application` that the `Stage`'s last `Promotion` updated using an
+`argocd-update` step:
+
+- The desired state: the manifests found in the `Application`'s Git source at
+  the revision that was promoted. The source must contain plain (rendered)
+  manifests, as it does for `Stage`s that render manifests to a branch, like
+  those in the [Quickstart](../../20-quickstart/index.md).
+
+- The live state: the same resources, as they exist in the cluster.
+
+The tab summarizes how many resources differ and shows, for each one, a
+side-by-side diff. Each resource is reported as one of:
+
+- `Synced`: every field set by the desired state has the same value in the
+  cluster.
+- `Drifted`: at least one such field differs, or fields were added in the
+  cluster.
+- `Missing`: the resource does not exist in the cluster.
+
+Only the fields that the desired state sets are compared, so fields that the
+cluster fills in (such as `status` or defaulted fields) are not reported as
+drift. Fields that were added in the cluster directly (for example with
+`kubectl edit` or `kubectl set env`) are reported too: Kargo recognizes them
+from the resource's
+[managed fields](https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management),
+as fields owned by a manager other than Argo CD.
+
+The values of `Secret`s are never shown. They are replaced with placeholders
+that only indicate whether the desired and live values match.
+
+:::note
+
+This feature is disabled by default. An operator can enable it by setting
+`api.liveDiff.enabled` to `true` when installing Kargo's Helm chart. Doing so
+grants Kargo's API server read access to Argo CD `Application`s and to all
+resources in the cluster. Kargo only reads resources on behalf of users who can
+view the `Stage`, and only for `Application`s that
+[authorize](#authorizing-updates) that `Stage`.
+
+Currently, only `Application`s whose destination is the cluster that Argo CD
+runs in (`in-cluster`) are supported, Helm chart sources and unrendered
+Kustomizations are not supported, and Git repositories are read without
+credentials.
+
+:::

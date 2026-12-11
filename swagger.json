@@ -2668,6 +2668,49 @@
         ]
       }
     },
+    "/v1beta1/projects/{project}/stages/{stage}/live-diff": {
+      "get": {
+        "description": "Compare the desired state of the resources managed by the\nArgo CD Applications that the Stage's last Promotion updated,\nas found in Git at the promoted revision, with the live state\nof those resources, to reveal drift such as manual edits.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Compare a Stage's promoted state with the live cluster state",
+        "operationId": "GetStageLiveDiff",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "Stage name",
+            "name": "stage",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/GetStageLiveDiffResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1beta1/projects/{project}/stages/{stage}/promotion-rollouts": {
       "post": {
         "description": "Create a PromotionRollout, which promotes the Freight named\nin the body to each of the Targets the Stage governs, or to\nthe ones the body names among them. PromotionRollouts are\nmanaged through this API rather than as Kubernetes\nresources. The Stage must select Targets: its selectors are\nresolved against the project's Targets as the rollout is\ncreated, narrowed to the Targets named if any are, and its\nupdate strategy, or the one the body gives in its place, is\nresolved against how many that leaves; both are recorded\nwith the rollout for good. A Target the Stage does not\ngovern is refused. So is a rollout to no Targets: while the\nStage governs none, the response is a 409, and the same\nrequest succeeds once its selectors match a Target.\nEverything else about the rollout is assigned by the server.\nThis is a promotion: it requires the promote verb on the\nStage. A server without a database responds 501.",
@@ -5703,6 +5746,34 @@
         }
       }
     },
+    "GetStageLiveDiffResponse": {
+      "type": "object",
+      "properties": {
+        "applications": {
+          "description": "Applications holds one comparison per Argo CD Application the last\nPromotion updated.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveDiffApplication"
+          }
+        },
+        "freight": {
+          "description": "Freight is the name of the Freight whose desired state was compared. It\nis empty if the Stage has not been promoted to.",
+          "type": "string"
+        },
+        "promotion": {
+          "description": "Promotion is the name of the Promotion that promoted the Freight.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "Summary counts the compared resources by status.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/LiveDiffSummary"
+            }
+          ]
+        }
+      }
+    },
     "GrantRequest": {
       "type": "object",
       "properties": {
@@ -5769,6 +5840,113 @@
           "items": {
             "$ref": "#/definitions/Project"
           }
+        },
+        "total": {
+          "type": "integer"
+        }
+      }
+    },
+    "LiveDiffApplication": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "Error, if not empty, explains why the comparison could not be made, or\ncould only be partly made.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveDiffResource"
+          }
+        },
+        "sources": {
+          "description": "Sources describes the sources the desired state was read from.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveDiffSource"
+          }
+        }
+      }
+    },
+    "LiveDiffResource": {
+      "type": "object",
+      "properties": {
+        "desired": {
+          "description": "Desired is the desired state of the resource, as YAML.",
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "live": {
+          "description": "Live is the live state of the resource, as YAML, reduced to the fields\nthat are present in the desired state (plus any list elements the\ndesired state does not account for). It is empty if the resource is\nmissing.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/definitions/LiveDiffResourceStatus"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "LiveDiffResourceStatus": {
+      "type": "string",
+      "enum": [
+        "Synced",
+        "Drifted",
+        "Missing"
+      ],
+      "x-enum-varnames": [
+        "ResourceStatusSynced",
+        "ResourceStatusDrifted",
+        "ResourceStatusMissing"
+      ]
+    },
+    "LiveDiffSource": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "repoURL": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      }
+    },
+    "LiveDiffSummary": {
+      "type": "object",
+      "properties": {
+        "drifted": {
+          "type": "integer"
+        },
+        "errors": {
+          "description": "Errors counts Applications that could not be (fully) compared.",
+          "type": "integer"
+        },
+        "missing": {
+          "type": "integer"
+        },
+        "synced": {
+          "type": "integer"
         },
         "total": {
           "type": "integer"

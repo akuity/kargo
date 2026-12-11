@@ -158,3 +158,25 @@ rules:
   - watch
 {{- end }}
 {{- end }}
+{{- if and .Values.dataPlane.install .Values.rbac.installClusterRoles .Values.api.enabled .Values.api.liveDiff.enabled }}
+---
+# Lets the API server compare the desired state of Argo CD Applications with
+# the live state of the resources they manage. Live resources may be of any
+# kind, so read access to all of them is required. Secret values are redacted
+# before anything is returned to a client.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kargo-api-live-diff
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+    {{- include "kargo.api.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" . "annotations" .Values.api.annotations) | nindent 2 }}
+rules:
+- apiGroups:
+  - "*"
+  resources:
+  - "*"
+  verbs:
+  - get
+{{- end }}

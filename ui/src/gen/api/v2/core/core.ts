@@ -31,6 +31,7 @@ import type {
   FreightCollection,
   GetFreightLinksResponse,
   GetStageLinksResponse,
+  GetStageLiveDiffResponse,
   GetTargetStatusSummaryParams,
   ListImages200,
   ListProjectsParams,
@@ -4064,6 +4065,150 @@ export function useGetStageLinks<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getGetStageLinksQueryOptions(project, stage, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type getStageLiveDiffResponse200 = {
+  data: GetStageLiveDiffResponse;
+  status: 200;
+};
+
+export type getStageLiveDiffResponseSuccess = getStageLiveDiffResponse200 & {
+  headers: Headers;
+};
+export type getStageLiveDiffResponse = getStageLiveDiffResponseSuccess;
+
+export const getGetStageLiveDiffUrl = (project: string, stage: string) => {
+  return `/v1beta1/projects/${project}/stages/${stage}/live-diff`;
+};
+
+/**
+ * Compare the desired state of the resources managed by the
+ * Argo CD Applications that the Stage's last Promotion updated,
+ * as found in Git at the promoted revision, with the live state
+ * of those resources, to reveal drift such as manual edits.
+ * @summary Compare a Stage's promoted state with the live cluster state
+ */
+export const getStageLiveDiff = async (
+  project: string,
+  stage: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<getStageLiveDiffResponse> => {
+  return customFetch<getStageLiveDiffResponse>(getGetStageLiveDiffUrl(project, stage), {
+    ...options,
+    method: 'GET'
+  });
+};
+
+export const getGetStageLiveDiffQueryKey = (project: string, stage: string) => {
+  return [`/v1beta1/projects/${project}/stages/${stage}/live-diff`] as const;
+};
+
+export const getGetStageLiveDiffQueryOptions = <
+  TData = Awaited<ReturnType<typeof getStageLiveDiff>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  stage: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStageLiveDiff>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetStageLiveDiffQueryKey(project, stage);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getStageLiveDiff>>> = () =>
+    getStageLiveDiff(project, stage, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: project !== null && project !== undefined && stage !== null && stage !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof getStageLiveDiff>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GetStageLiveDiffQueryResult = NonNullable<Awaited<ReturnType<typeof getStageLiveDiff>>>;
+export type GetStageLiveDiffQueryError = ErrorType<unknown>;
+
+export function useGetStageLiveDiff<
+  TData = Awaited<ReturnType<typeof getStageLiveDiff>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  stage: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStageLiveDiff>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStageLiveDiff>>,
+          TError,
+          Awaited<ReturnType<typeof getStageLiveDiff>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetStageLiveDiff<
+  TData = Awaited<ReturnType<typeof getStageLiveDiff>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  stage: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStageLiveDiff>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStageLiveDiff>>,
+          TError,
+          Awaited<ReturnType<typeof getStageLiveDiff>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetStageLiveDiff<
+  TData = Awaited<ReturnType<typeof getStageLiveDiff>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  stage: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStageLiveDiff>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary Compare a Stage's promoted state with the live cluster state
+ */
+
+export function useGetStageLiveDiff<
+  TData = Awaited<ReturnType<typeof getStageLiveDiff>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  stage: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStageLiveDiff>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetStageLiveDiffQueryOptions(project, stage, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
