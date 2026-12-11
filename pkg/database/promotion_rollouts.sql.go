@@ -167,8 +167,11 @@ func (q *Queries) GetPromotionRollout(ctx context.Context, arg GetPromotionRollo
 
 const getPromotionRolloutByNumber = `-- name: GetPromotionRolloutByNumber :one
 SELECT id, project_name, name, stage_name, number, freight_name, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_reason, status_message, status_started_at, status_finished_at, stage_id FROM promotion_rollouts
-WHERE project_name = $1
-    AND stage_name = $2
+WHERE stage_id = (
+    SELECT id FROM stages
+    WHERE stages.project_name = $1
+        AND stages.name = $2
+)
     AND number = $3
 `
 
@@ -178,7 +181,9 @@ type GetPromotionRolloutByNumberParams struct {
 	Number      int64
 }
 
-// A Stage's rollout by its number, served by the Stage/number unique key.
+// A Stage's rollout by its number, served by the Stage/number unique key,
+// which is keyed by the Stage row's id and so found by the Stage's name
+// first. A Stage the mirror has not recorded has none.
 func (q *Queries) GetPromotionRolloutByNumber(ctx context.Context, arg GetPromotionRolloutByNumberParams) (PromotionRolloutRow, error) {
 	row := q.db.QueryRow(ctx, getPromotionRolloutByNumber, arg.ProjectName, arg.StageName, arg.Number)
 	var i PromotionRolloutRow

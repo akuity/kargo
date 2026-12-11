@@ -54,11 +54,16 @@ SELECT * FROM rollout;
 SELECT * FROM promotion_rollouts
 WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name);
 
--- A Stage's rollout by its number, served by the Stage/number unique key.
+-- A Stage's rollout by its number, served by the Stage/number unique key,
+-- which is keyed by the Stage row's id and so found by the Stage's name
+-- first. A Stage the mirror has not recorded has none.
 -- name: GetPromotionRolloutByNumber :one
 SELECT * FROM promotion_rollouts
-WHERE project_name = sqlc.arg(project_name)
-    AND stage_name = sqlc.arg(stage_name)
+WHERE stage_id = (
+    SELECT id FROM stages
+    WHERE stages.project_name = sqlc.arg(project_name)
+        AND stages.name = sqlc.arg(stage_name)
+)
     AND number = sqlc.arg(number);
 
 -- The named rollouts of a Project, for a reader that already knows which

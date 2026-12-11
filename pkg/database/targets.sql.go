@@ -20,8 +20,7 @@ WITH latest AS (
         (
             SELECT promotion_rollouts.id, promotion_rollouts.status_phase
             FROM promotion_rollouts
-            WHERE promotion_rollouts.project_name = stages.project_name
-                AND promotion_rollouts.stage_name = stages.name
+            WHERE promotion_rollouts.stage_id = stages.id
                 AND promotion_rollouts.status_phase IN ('Pending', 'Running')
             ORDER BY promotion_rollouts.status_phase = 'Running' DESC, promotion_rollouts.number
             LIMIT 1
@@ -30,8 +29,7 @@ WITH latest AS (
         (
             SELECT promotion_rollouts.id, promotion_rollouts.status_phase
             FROM promotion_rollouts
-            WHERE promotion_rollouts.project_name = stages.project_name
-                AND promotion_rollouts.stage_name = stages.name
+            WHERE promotion_rollouts.stage_id = stages.id
                 AND promotion_rollouts.status_phase NOT IN ('Pending', 'Running')
             ORDER BY promotion_rollouts.number DESC
             LIMIT 1
@@ -98,10 +96,12 @@ type CountTargetsRow struct {
 // ended without fanning out ended every one of its Targets that way.
 //
 // Only target-aware Stages, those the mirror records with selectors, are
-// read: a Stage converted back to classic says nothing about Targets. Each
-// latest rollout's Promotions are read once, through the index on their
-// rollout, so the work grows with those rollouts' fan-out rather than with
-// the Project's history. Targets are joined within the Project too, so no
+// read: a Stage converted back to classic says nothing about Targets. A
+// Stage's rollouts are found by its row's id, which the open-rollout and
+// Stage/number indexes are keyed by, so each Stage reads a few rows however
+// many rollouts the database holds. Each latest rollout's Promotions are
+// read once, through the index on their rollout, so the work grows with
+// those rollouts' fan-out rather than with the Project's history. Targets are joined within the Project too, so no
 // other Project's rows are read, though Target names repeat across Projects.
 func (q *Queries) CountTargets(ctx context.Context, projectName string) (CountTargetsRow, error) {
 	row := q.db.QueryRow(ctx, countTargets, projectName)
