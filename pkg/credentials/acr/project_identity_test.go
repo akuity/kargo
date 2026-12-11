@@ -24,15 +24,20 @@ type fakeIdentityGetter struct {
 	clientID string
 	err      error
 	calls    int
+	// lastResourceGroup and lastName record the most recent lookup.
+	lastResourceGroup string
+	lastName          string
 }
 
 func (f *fakeIdentityGetter) Get(
-	context.Context,
-	string,
-	string,
-	*armmsi.UserAssignedIdentitiesClientGetOptions,
+	_ context.Context,
+	resourceGroupName string,
+	resourceName string,
+	_ *armmsi.UserAssignedIdentitiesClientGetOptions,
 ) (armmsi.UserAssignedIdentitiesClientGetResponse, error) {
 	f.calls++
+	f.lastResourceGroup = resourceGroupName
+	f.lastName = resourceName
 	if f.err != nil {
 		return armmsi.UserAssignedIdentitiesClientGetResponse{}, f.err
 	}
@@ -207,4 +212,19 @@ func TestProjectIdentityResolveClientIDRemembersAbsence(t *testing.T) {
 		require.ErrorIs(t, err, errNoProjectIdentity)
 		require.Equal(t, 2, getter.calls)
 	})
+}
+
+func TestProjectIdentityResolveClientIDLooksUpProjectIdentity(t *testing.T) {
+	t.Parallel()
+	// The identity is derived from the Project being acted on and nothing
+	// else. This is what confines each Project to its own identity, so the
+	// exact name and resource group asked for are asserted here.
+	getter := &fakeIdentityGetter{clientID: "11111111-2222-3333-4444-555555555555"}
+	p := newTestResolvingProvider(getter)
+	for _, project := range []string{"alpha", "beta"} {
+		_, err := p.resolveClientID(context.Background(), project)
+		require.NoError(t, err)
+		require.Equal(t, "test-rg", getter.lastResourceGroup)
+		require.Equal(t, "kargo-project-"+project, getter.lastName)
+	}
 }
