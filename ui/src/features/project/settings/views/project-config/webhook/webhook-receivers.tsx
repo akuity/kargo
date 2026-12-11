@@ -99,12 +99,29 @@ const gitlab: WebhookReceiverT = {
   icon: faGitlab,
   secrets: [
     {
+      dataKey: 'signing-token',
+      description: (
+        <>
+          The signing token GitLab generated for the webhook (it starts with `whsec_`). Kargo uses
+          it to verify each request's signature. Requires GitLab 19.1 or later. For more
+          information, please refer to the{' '}
+          <a
+            href='https://docs.gitlab.com/user/project/integrations/webhooks/#signing-tokens'
+            target='_blank'
+          >
+            GitLab documentation
+          </a>
+        </>
+      )
+    },
+    {
       dataKey: 'secret-token',
       description: (
         <>
-          The secret is expected to contain a `secret-token` key containing the shared secret
-          specified when registering the webhook in GitLab. For more information about this token,
-          please refer to the{' '}
+          The secret token specified when registering the webhook in GitLab. Kargo compares it with
+          each request's `X-Gitlab-Token` header. Provide a signing token, a secret token, or both;
+          when both are provided, requests must pass both checks. For more information, please refer
+          to the{' '}
           <a href='https://docs.gitlab.com/user/project/integrations/webhooks/' target='_blank'>
             GitLab documentation
           </a>
