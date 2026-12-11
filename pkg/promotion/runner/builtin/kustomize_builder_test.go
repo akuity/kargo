@@ -328,6 +328,53 @@ patches:
 			},
 		},
 		{
+			name: "Helm chart in a shared base with namespace set by an overlay patch",
+			setupFiles: func(t *testing.T, dir string) {
+				repoURL := serveDemoChart(t)
+				base := filepath.Join(dir, "base")
+				overlay := filepath.Join(dir, "overlays", "prod")
+				require.NoError(t, os.MkdirAll(base, 0o755))
+				require.NoError(t, os.MkdirAll(overlay, 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(base, "kustomization.yaml"), []byte(`
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generators:
+- chart.yaml
+`), 0o600))
+				writeDemoChartGenerator(t, base, repoURL)
+				require.NoError(t, os.WriteFile(filepath.Join(overlay, "kustomization.yaml"), []byte(`
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: prod
+resources:
+- ../../base
+patches:
+- target:
+    labelSelector: app.kubernetes.io/instance=demo
+  patch: |-
+    - op: add
+      path: /metadata/namespace
+      value: prod
+`), 0o600))
+			},
+			config: stepconfig.KustomizeBuildConfig{
+				Path:    "overlays/prod",
+				OutPath: "output.yaml",
+			},
+			assertions: func(t *testing.T, dir string, result promotion.StepResult, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, promotion.StepResult{Status: kargoapi.PromotionStepStatusSucceeded}, result)
+
+				b, err := os.ReadFile(filepath.Join(dir, "output.yaml"))
+				require.NoError(t, err)
+
+				// The overlay's namespace field doesn't reach the base's chart
+				// resources, but its patch does.
+				assert.Equal(t, 4, strings.Count(string(b), "namespace: prod"))
+				assert.Equal(t, 4, strings.Count(string(b), "namespace:"))
+			},
+		},
+		{
 			name: "successful build with output directory",
 			setupFiles: func(t *testing.T, dir string) {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte(`

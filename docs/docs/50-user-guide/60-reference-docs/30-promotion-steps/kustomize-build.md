@@ -133,13 +133,22 @@ steps:
 ### Setting the Namespace of Helm Chart Resources
 
 Kustomize's `namespace` field is not applied to resources rendered from Helm
-charts (`helmCharts` or a `HelmChartInflationGenerator`). A chart resource has a
-namespace only if the chart's templates set `metadata.namespace`, usually to
-`{{ .Release.Namespace }}`, which is the `namespace` of the `helmCharts` entry.
+charts (`helmCharts` or a `HelmChartInflationGenerator`). A chart resource gets
+its namespace only from its template's `metadata.namespace`:
 
-For a chart whose templates do not set a namespace, add the namespace with a
-patch. Kustomize applies patches to chart resources even though it does not
-apply its `namespace` field to them. Target only the chart's namespaced
+- A template that sets no namespace renders without one.
+- A template that uses `{{ .Release.Namespace }}` gets the `namespace` of the
+  `helmCharts` entry. If the entry sets none, Kustomize uses the `namespace` of
+  the kustomization that lists the entry or, failing that, of the nearest
+  overlay that sets one. A `HelmChartInflationGenerator` in a file listed under
+  `generators` gets only its own `namespace` field, and `default` without one.
+- A template that takes the namespace from a chart value, such as
+  `{{ .Values.namespace }}`, gets that value.
+
+To put a chart's resources in a namespace whatever its templates do, add the
+namespace with a patch. Kustomize applies patches to chart resources even
+though it does not apply its `namespace` field to them, and an `add` operation
+replaces a namespace that a template set. Target only the chart's namespaced
 resources, for example by the release's instance label:
 
 ```yaml
@@ -156,3 +165,7 @@ patches:
       path: /metadata/namespace
       value: demo
 ```
+
+When several overlays share a base that inflates the chart, put the patch in
+each overlay, with that overlay's namespace. A `namespace` set on the
+`helmCharts` entry in the base would give every overlay the same namespace.
