@@ -99,6 +99,9 @@ type WorkloadIdentityProvider struct {
 	// absent, in which case the controller's own identity is the only one used.
 	resourceGroup string
 	identities    userAssignedIdentityGetter
+	// absent remembers Projects recently found to have no identity of their
+	// own, so they are not looked up on every token request.
+	absent absentIdentities
 
 	getAccessTokenFn func(context.Context, tokenRequest) (string, error)
 	exchangeFn       func(
@@ -345,9 +348,15 @@ func (p *WorkloadIdentityProvider) getAccessToken(
 			logger.Debug("obtained token as Project-specific identity")
 			return accessToken, nil
 		}
-		logger.Debug(
+		// The Project has an identity of its own, but it could not be used. This
+		// is a misconfiguration (for instance, a federated identity credential
+		// or role assignment that is missing or wrong) rather than an expected
+		// state, so it is logged where an operator will see it. Otherwise it
+		// would be indistinguishable from the Project having no identity.
+		logger.Info(
 			"error obtaining token as Project-specific identity; "+
 				"falling back to the controller's own identity",
+			"identity", projectIdentityName(req.project),
 			"error", err.Error(),
 		)
 	}

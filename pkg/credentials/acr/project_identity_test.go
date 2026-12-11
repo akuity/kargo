@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/msi/armmsi"
@@ -127,5 +128,83 @@ func TestProjectIdentityResolveClientID(t *testing.T) {
 		p := newTestResolvingProvider(getter)
 		_, err := p.resolveClientID(context.Background(), "demo")
 		require.NotErrorIs(t, err, errNoProjectIdentity)
+	})
+}
+
+func TestProjectIdentityResolveClientIDRemembersAbsence(t *testing.T) {
+	const testClientID = "11111111-2222-3333-4444-555555555555"
+	notFound := &azcore.ResponseError{StatusCode: http.StatusNotFound}
+
+	t.Run("absence is remembered within the TTL", func(t *testing.T) {
+		t.Parallel()
+		getter := &fakeIdentityGetter{err: notFound}
+		p := newTestResolvingProvider(getter)
+		for range 3 {
+			_, err := p.resolveClientID(context.Background(), "demo")
+			require.ErrorIs(t, err, errNoProjectIdentity)
+		}
+		require.Equal(t, 1, getter.calls)
+	})
+
+	t.Run("absence is forgotten after the TTL", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		getter := &fakeIdentityGetter{err: notFound}
+		p := newTestResolvingProvider(getter)
+		p.absent.ttl = time.Minute
+		p.absent.now = func() time.Time { return now }
+
+		_, err := p.resolveClientID(context.Background(), "demo")
+		require.ErrorIs(t, err, errNoProjectIdentity)
+
+		// The identity is created after its absence was recorded
+		getter.err = nil
+		getter.clientID = testClientID
+
+		_, err = p.resolveClientID(context.Background(), "demo")
+		require.ErrorIs(t, err, errNoProjectIdentity)
+		require.Equal(t, 1, getter.calls)
+
+		now = now.Add(time.Minute)
+		clientID, err := p.resolveClientID(context.Background(), "demo")
+		require.NoError(t, err)
+		require.Equal(t, testClientID, clientID)
+		require.Equal(t, 2, getter.calls)
+	})
+
+	t.Run("an identity without a client ID is remembered as absent", func(t *testing.T) {
+		t.Parallel()
+		getter := &fakeIdentityGetter{}
+		p := newTestResolvingProvider(getter)
+		for range 2 {
+			_, err := p.resolveClientID(context.Background(), "demo")
+			require.ErrorIs(t, err, errNoProjectIdentity)
+		}
+		require.Equal(t, 1, getter.calls)
+	})
+
+	t.Run("other errors are not remembered", func(t *testing.T) {
+		t.Parallel()
+		getter := &fakeIdentityGetter{
+			err: &azcore.ResponseError{StatusCode: http.StatusForbidden},
+		}
+		p := newTestResolvingProvider(getter)
+		for range 2 {
+			_, err := p.resolveClientID(context.Background(), "demo")
+			require.Error(t, err)
+			require.NotErrorIs(t, err, errNoProjectIdentity)
+		}
+		require.Equal(t, 2, getter.calls)
+	})
+
+	t.Run("absence is tracked per Project", func(t *testing.T) {
+		t.Parallel()
+		getter := &fakeIdentityGetter{err: notFound}
+		p := newTestResolvingProvider(getter)
+		_, err := p.resolveClientID(context.Background(), "alpha")
+		require.ErrorIs(t, err, errNoProjectIdentity)
+		_, err = p.resolveClientID(context.Background(), "beta")
+		require.ErrorIs(t, err, errNoProjectIdentity)
+		require.Equal(t, 2, getter.calls)
 	})
 }
