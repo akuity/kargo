@@ -810,9 +810,14 @@ spec:
                             For cluster-scoped webhook receivers, the referenced Secret must be in the
                             designated "system resources" namespace.
 
-                            The secret is expected to contain a `secret-token` key containing the
-                            shared secret specified when registering the webhook in GitLab. For more
-                            information about this token, please refer to the GitLab documentation:
+                            The Secret is expected to contain a `signing-token` key, a `secret-token`
+                            key, or both. `signing-token` holds the signing token GitLab generated
+                            for the webhook and is used to verify each request's signature.
+                            `secret-token` holds the secret token specified when registering the
+                            webhook in GitLab and is compared with each request's X-Gitlab-Token
+                            header. When both keys are present, requests must pass both checks. For
+                            more information about these tokens, please refer to the GitLab
+                            documentation:
                               https://docs.gitlab.com/user/project/integrations/webhooks/
                           properties:
                             name:

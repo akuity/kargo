@@ -7496,7 +7496,7 @@
       "type": "object",
       "properties": {
         "secretRef": {
-          "description": "SecretRef contains a reference to a Secret. For Project-scoped webhook\nreceivers, the referenced Secret must be in the same namespace as the\nProjectConfig.\n\nFor cluster-scoped webhook receivers, the referenced Secret must be in the\ndesignated \"system resources\" namespace.\n\nThe secret is expected to contain a `secret-token` key containing the\nshared secret specified when registering the webhook in GitLab. For more\ninformation about this token, please refer to the GitLab documentation:\n  https://docs.gitlab.com/user/project/integrations/webhooks/\n\n+kubebuilder:validation:Required",
+          "description": "SecretRef contains a reference to a Secret. For Project-scoped webhook\nreceivers, the referenced Secret must be in the same namespace as the\nProjectConfig.\n\nFor cluster-scoped webhook receivers, the referenced Secret must be in the\ndesignated \"system resources\" namespace.\n\nThe Secret is expected to contain a `signing-token` key, a `secret-token`\nkey, or both. `signing-token` holds the signing token GitLab generated\nfor the webhook and is used to verify each request's signature.\n`secret-token` holds the secret token specified when registering the\nwebhook in GitLab and is compared with each request's X-Gitlab-Token\nheader. When both keys are present, requests must pass both checks. For\nmore information about these tokens, please refer to the GitLab\ndocumentation:\n  https://docs.gitlab.com/user/project/integrations/webhooks/\n\n+kubebuilder:validation:Required",
           "allOf": [
             {
               "$ref": "#/definitions/V1LocalObjectReference"
