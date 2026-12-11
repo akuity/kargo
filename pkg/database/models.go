@@ -29,8 +29,6 @@ type AnalysisRunBatchRow struct {
 	StatusMessage                string     `json:"statusMessage"`
 	StatusStartedAt              *time.Time `json:"statusStartedAt"`
 	StatusFinishedAt             *time.Time `json:"statusFinishedAt"`
-	AbortRequestedAt             *time.Time `json:"abortRequestedAt"`
-	AbortRequestedBy             string     `json:"abortRequestedBy"`
 }
 
 type AnalysisRunBatchTargetRow struct {

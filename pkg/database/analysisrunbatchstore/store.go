@@ -20,18 +20,14 @@ import (
 )
 
 // nameConstraint is the unique constraint on an AnalysisRunBatch's name
-// within its Project. Its violation is how the database reports a duplicate.
+// within its Project.
 const nameConstraint = "analysis_run_batches_project_name_name_key"
 
-// targetNameColumn is the column that holds the name of a Target an
-// AnalysisRunBatch verifies. A NULL refused there is how the database
-// reports a Target that could not be found when the AnalysisRunBatch was
-// created; see the CreateAnalysisRunBatch query.
+// targetNameColumn is NULL, and refused, when CreateAnalysisRunBatch is given
+// a Target that is not in the Project.
 const targetNameColumn = "target_name"
 
-// Key identifies an AnalysisRunBatch: the Project it belongs to and its
-// name. It is what everything outside the database addresses one by, and the
-// request type of a controller that drives them.
+// Key identifies an AnalysisRunBatch by its Project and name.
 type Key struct {
 	Project string
 	Name    string
@@ -39,28 +35,23 @@ type Key struct {
 
 func (k Key) String() string { return k.Project + "/" + k.Name }
 
-// TargetStatus is what has become of one Target of an AnalysisRunBatch, as
+// TargetStatus is the state of one Target of an AnalysisRunBatch, as
 // UpdateStatus records it.
 type TargetStatus struct {
-	// Name is the name of the Target.
 	Name string
-	// AnalysisRun is the name of the AnalysisRun verifying the Freight on
-	// the Target, empty if none has been created.
+	// AnalysisRun is the name of the Target's AnalysisRun, empty if none
+	// has been created.
 	AnalysisRun string
-	// Phase is that AnalysisRun's phase, or how the Target's verification
-	// ended without one.
-	Phase string
-	// Message explains the Phase when there is something to explain.
-	Message string
+	Phase       string
+	Message     string
 }
 
 // DefaultPageSize is how many AnalysisRunBatches List returns when its
 // options give no limit.
 const DefaultPageSize = 50
 
-// Cursor marks a place in a list of AnalysisRunBatches by the one at it:
-// the one a page continues before. They are ordered by creation time, with
-// the id breaking ties. CursorOf takes it from a row.
+// Cursor is a position in a list of AnalysisRunBatches, which are ordered by
+// creation time and then id.
 type Cursor struct {
 	CreatedAt time.Time
 	ID        uuid.UUID
@@ -71,25 +62,21 @@ func CursorOf(batch database.AnalysisRunBatchRow) Cursor {
 	return Cursor{CreatedAt: batch.CreatedAt, ID: batch.ID}
 }
 
-// ListOptions narrows and bounds a List. A Project or a Stage may have had
-// any number of AnalysisRunBatches, so a List is always one page, newest
-// first.
+// ListOptions selects one page of a Stage's AnalysisRunBatches.
 type ListOptions struct {
-	// Stage, if given, narrows the list to the Stage's AnalysisRunBatches.
+	// Stage is required.
 	Stage string
-	// FreightCollection, if given, narrows the list to the Stage's
-	// verifications of the FreightCollection with that ID. It requires
-	// Stage.
+	// FreightCollection, if set, keeps only the verifications of the
+	// FreightCollection with that ID.
 	FreightCollection string
-	// Before, if given, lists the AnalysisRunBatches older than the one at
-	// the Cursor.
+	// Before, if set, starts the page after the AnalysisRunBatch at the
+	// Cursor.
 	Before *Cursor
 	// Limit is the page size; DefaultPageSize if not positive.
 	Limit int32
 }
 
-// Store reads and writes AnalysisRunBatches. They are addressed by Project
-// name and AnalysisRunBatch name.
+// Store reads and writes AnalysisRunBatches.
 type Store interface {
 	Create(
 		context.Context,
@@ -111,59 +98,37 @@ type Store interface {
 
 type store struct {
 	queries *database.Queries
-	// events is where the store publishes an event after each committed
-	// write; see Events. It is nil when the store publishes nothing.
+	// events may be nil, in which case nothing is published.
 	events *nats.Publisher
 }
 
-// New returns a Store that runs its statements through queries. No call opens
-// a transaction of its own, so a caller may bind queries to one, through
-// Queries.WithTx, to make several calls atomic; but an event is published
-// as soon as a call's statement returns, so a caller that binds the store
-// to a transaction it then rolls back announces a write that never
-// happened. The events may be nil, in which case the store publishes
-// nothing.
+// New returns a Store. Events are published as soon as a statement returns,
+// so a store bound to a transaction that is rolled back has announced writes
+// that never happened.
 func New(queries *database.Queries, events *nats.Publisher) Store {
 	return &store{queries: queries, events: events}
 }
 
-// Create stores a new AnalysisRunBatch in the named Project and returns
-// it as stored. Only the argument's name, Stage, FreightCollection,
-// Promotion, Rollouts controller instance ID, update strategy and creator
-// are read; the database assigns the rest. The Project, Stage and
-// FreightCollection are not checked: the caller confirms the Stage holds the
-// collection.
+// Create stores a new AnalysisRunBatch in the Project, with one row for each
+// of the given Targets, and returns it as stored. Of the argument, only the
+// name, Stage, FreightCollection, Promotion, Rollouts controller instance ID,
+// limits and creator are read. A non-empty StageID must be the UID of the
+// Stage's mirrored row.
 //
-// A non-empty StageID on the argument is a precondition: the UID of the
-// Stage the caller read. The Stage's mirrored row must be that Stage's. A
-// Stage deleted and created again has a new UID, and until the mirror
-// catches up the row under its name is the old Stage's, which is deleted
-// with everything attached to it. The AnalysisRunBatch verifies the Targets with the given
-// ids, recorded with it under their names; no ids record that it verifies
-// none.
-//
-// Creating one asks the Stage's older AnalysisRunBatches that have not
-// finished to abort, in the same statement and in the creator's name: a
-// Stage tracks the one it created last. One that had not started ends at
-// once, as Aborted.
-//
-// database.ErrAlreadyExists says an AnalysisRunBatch of that name exists,
-// database.ErrNotMirrored that the Stage has no mirrored row yet, or none
-// that is the Stage with the given StageID, and database.ErrConflict that a
-// Target no longer exists in the Project.
-// Nothing is written in any of those cases.
+// It returns database.ErrAlreadyExists for a name already taken,
+// database.ErrNotMirrored when the Stage has no matching mirrored row, and
+// database.ErrConflict when a Target is not in the Project.
 func (s *store) Create(
 	ctx context.Context,
 	project string,
 	batch database.AnalysisRunBatchRow,
 	targetIDs []uuid.UUID,
 ) (database.AnalysisRunBatchRow, error) {
+	// A Target given twice would be inserted twice, and fail.
 	ids := slices.Clone(targetIDs)
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	ids = slices.Compact(ids)
 	if ids == nil {
-		// A NULL array would insert nothing either, but is not what the
-		// column's cast expects.
 		ids = []uuid.UUID{}
 	}
 	args := database.CreateAnalysisRunBatchParams{
@@ -176,7 +141,6 @@ func (s *store) Create(
 		MaxConcurrent:                batch.MaxConcurrent,
 		MaxFailures:                  batch.MaxFailures,
 		CreatedBy:                    batch.CreatedBy,
-		SupersededMessage:            supersededMessage(batch.Name),
 		TargetIds:                    ids,
 	}
 	if batch.StageID != "" {
@@ -184,6 +148,10 @@ func (s *store) Create(
 	}
 	created, err := s.queries.CreateAnalysisRunBatch(ctx, args)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// The statement inserts from the Stage's mirrored row and returns
+		// what it inserted. No row back therefore means no mirrored row
+		// matched: the Stage is not mirrored yet, or the row is under
+		// another UID. Every other failure is an error, not an empty result.
 		// nolint:staticcheck
 		err = fmt.Errorf("Stage %q: %w", batch.StageName, database.ErrNotMirrored)
 	}
@@ -193,12 +161,6 @@ func (s *store) Create(
 	row := database.AnalysisRunBatchRow(created)
 	s.publishCreated(ctx, row)
 	return row, nil
-}
-
-// supersededMessage is the message recorded on an AnalysisRunBatch that
-// ended, before it started, because its Stage created the named one.
-func supersededMessage(name string) string {
-	return fmt.Sprintf("Superseded by AnalysisRunBatch %q before it started", name)
 }
 
 // Get returns the named AnalysisRunBatch, or database.ErrNotFound.
@@ -220,10 +182,8 @@ func (s *store) Get(
 	return row, nil
 }
 
-// List returns one page of the named Project's AnalysisRunBatches, newest
-// first, as the options narrow and bound it. A page shorter than the limit is
-// the last. Options that do not go together are an error. A Project with no
-// AnalysisRunBatches, or none at all, yields an empty page.
+// List returns one page of a Stage's AnalysisRunBatches, newest first. A page
+// shorter than the limit is the last. A Stage with no mirrored row has none.
 func (s *store) List(
 	ctx context.Context,
 	project string,
@@ -236,12 +196,14 @@ func (s *store) List(
 	return rows, nil
 }
 
-// listPage runs the query the options call for.
 func (s *store) listPage(
 	ctx context.Context,
 	project string,
 	opts ListOptions,
 ) ([]database.AnalysisRunBatchRow, error) {
+	if opts.Stage == "" {
+		return nil, errors.New("listing AnalysisRunBatches takes a Stage")
+	}
 	limit := opts.Limit
 	if limit <= 0 {
 		limit = DefaultPageSize
@@ -252,10 +214,7 @@ func (s *store) listPage(
 		beforeCreatedAt = &opts.Before.CreatedAt
 		beforeID = &opts.Before.ID
 	}
-	switch {
-	case opts.FreightCollection != "" && opts.Stage == "":
-		return nil, errors.New("listing the verifications of a FreightCollection takes a Stage")
-	case opts.FreightCollection != "":
+	if opts.FreightCollection != "" {
 		return s.queries.ListStageAnalysisRunBatchesOfFreightCollection(
 			ctx,
 			database.ListStageAnalysisRunBatchesOfFreightCollectionParams{
@@ -267,32 +226,21 @@ func (s *store) listPage(
 				PageSize:            limit,
 			},
 		)
-	case opts.Stage != "":
-		return s.queries.ListStageAnalysisRunBatches(
-			ctx,
-			database.ListStageAnalysisRunBatchesParams{
-				ProjectName:     project,
-				StageName:       opts.Stage,
-				BeforeCreatedAt: beforeCreatedAt,
-				BeforeID:        beforeID,
-				PageSize:        limit,
-			},
-		)
-	default:
-		return s.queries.ListProjectAnalysisRunBatches(
-			ctx,
-			database.ListProjectAnalysisRunBatchesParams{
-				ProjectName:     project,
-				BeforeCreatedAt: beforeCreatedAt,
-				BeforeID:        beforeID,
-				PageSize:        limit,
-			},
-		)
 	}
+	return s.queries.ListStageAnalysisRunBatches(
+		ctx,
+		database.ListStageAnalysisRunBatchesParams{
+			ProjectName:     project,
+			StageName:       opts.Stage,
+			BeforeCreatedAt: beforeCreatedAt,
+			BeforeID:        beforeID,
+			PageSize:        limit,
+		},
+	)
 }
 
-// ListOpen returns the key of every AnalysisRunBatch, in any Project,
-// that has not reached a terminal phase.
+// ListOpen returns the key of every AnalysisRunBatch, in any Project, that
+// has not reached a terminal phase.
 func (s *store) ListOpen(ctx context.Context) ([]Key, error) {
 	rows, err := s.queries.ListOpenAnalysisRunBatches(ctx)
 	if err != nil {
@@ -305,11 +253,8 @@ func (s *store) ListOpen(ctx context.Context) ([]Key, error) {
 	return keys, nil
 }
 
-// ListTargets returns the Targets the named AnalysisRunBatch verifies,
-// with what has become of each, in Target name order: the Stage's Targets
-// when it was created, however many of them still exist. An
-// AnalysisRunBatch that does not exist has none, and no error says so;
-// a caller that needs to tell reads it with Get first.
+// ListTargets returns the Targets of the named AnalysisRunBatch in name
+// order. One that does not exist has none, and that is not an error.
 func (s *store) ListTargets(
 	ctx context.Context,
 	project string,
@@ -325,36 +270,23 @@ func (s *store) ListTargets(
 	return rows, nil
 }
 
-// UpdateStatus replaces the status of the AnalysisRunBatch named by the
-// argument -- its phase, message and timestamps -- and, in the same
-// statement, records what has become of the given Targets. It returns the
-// row as stored. A caller gives only the Targets that changed; none is fine.
-// A Target the AnalysisRunBatch does not verify is ignored, and one given
-// twice is recorded once, as either.
+// UpdateStatus writes the status of the AnalysisRunBatch the argument names
+// and, in the same statement, the given Targets. It returns the row as
+// stored. Targets it does not verify are ignored.
 //
-// A non-zero ID or UpdatedAt on the argument is a precondition:
-// database.ErrConflict says the row no longer matches it, and then neither
-// the status nor any Target is written. Every write to what has become of a
-// Target goes through here and advances the row's UpdatedAt, so a caller
-// that read the row and its Targets, in that order, and writes with the
-// UpdatedAt it read cannot overwrite a Target written since. Deleting a
-// Target is not such a write: it clears the reference its row here holds to
-// it and leaves the UpdatedAt alone, and the row, which is written by the
-// Target's name, is otherwise as the caller read it. Without either, the
-// update is unconditional.
+// A non-zero ID or UpdatedAt on the argument is a precondition. If the row
+// no longer matches, nothing is written and database.ErrConflict is
+// returned. Without either, the update is unconditional.
 func (s *store) UpdateStatus(
 	ctx context.Context,
 	project string,
 	batch database.AnalysisRunBatchRow,
 	targets []TargetStatus,
 ) (database.AnalysisRunBatchRow, error) {
-	// The event about the update carries the row as it was, which the
-	// argument does not say: it carries the status to write, not the status
-	// written over. So the row is read first, only when there is somewhere
-	// to publish to. With a version precondition, an update that then
-	// succeeds proves the row read is the one it replaced, since any write
-	// in between would have advanced the version and failed the update.
-	// Without one, a write in between is announced as this update's.
+	// The Updated event carries the row as it was, so that is read first.
+	// With an UpdatedAt precondition, a successful update proves it is the
+	// row the update replaced. Without one, another write may have come
+	// between.
 	var old *database.AnalysisRunBatchRow
 	if s.events != nil {
 		current, err := s.Get(ctx, project, batch.Name)
@@ -380,9 +312,6 @@ func (s *store) UpdateStatus(
 	return row, nil
 }
 
-// statusArgs are the arguments that write the argument's status to the
-// AnalysisRunBatch it names, and the Targets' with it, under the
-// preconditions the argument carries.
 func statusArgs(
 	project string,
 	batch database.AnalysisRunBatchRow,
@@ -395,8 +324,7 @@ func statusArgs(
 		StatusMessage:    batch.StatusMessage,
 		StatusStartedAt:  batch.StatusStartedAt,
 		StatusFinishedAt: batch.StatusFinishedAt,
-		// The query zips these, so they are lists, not NULLs, even when
-		// there are no Targets to record.
+		// Empty arrays, not NULLs, when there are no Targets to write.
 		TargetNames:            make([]string, len(targets)),
 		TargetAnalysisRunNames: make([]string, len(targets)),
 		TargetPhases:           make([]string, len(targets)),
@@ -417,9 +345,8 @@ func statusArgs(
 	return args
 }
 
-// updateMissed explains an update that matched no row: either the
-// AnalysisRunBatch does not exist, or it no longer satisfies the update's
-// preconditions.
+// updateMissed explains an update that matched no row: the AnalysisRunBatch
+// does not exist, or it failed a precondition.
 func (s *store) updateMissed(
 	ctx context.Context,
 	project string,
@@ -442,9 +369,8 @@ func (s *store) updateMissed(
 	return fmt.Errorf("%w: the AnalysisRunBatch has been modified", database.ErrConflict)
 }
 
-// checkPreconditions compares the identity and version a caller asserts, if
-// any, against the row about to be written. UpdatedAt is the version: the
-// schema advances it with every write to the row.
+// checkPreconditions compares the ID and UpdatedAt a caller asserts, if any,
+// against the current row.
 func checkPreconditions(batch, current database.AnalysisRunBatchRow) error {
 	if batch.ID != uuid.Nil && batch.ID != current.ID {
 		return fmt.Errorf(
@@ -457,9 +383,8 @@ func checkPreconditions(batch, current database.AnalysisRunBatchRow) error {
 	return nil
 }
 
-// publishCreated announces the AnalysisRunBatch's creation on Events. A
-// failure to publish is logged, not returned: the write has committed, and a
-// subscriber's resync picks up what its events missed.
+// publishCreated publishes a Created event. A failure is logged, not
+// returned: the write has committed, and subscribers resync.
 func (s *store) publishCreated(ctx context.Context, created database.AnalysisRunBatchRow) {
 	key := Key{Project: created.ProjectName, Name: created.Name}
 	if err := Events.PublishCreated(ctx, s.events, key, created); err != nil {
@@ -470,9 +395,8 @@ func (s *store) publishCreated(ctx context.Context, created database.AnalysisRun
 	}
 }
 
-// publishUpdated announces the AnalysisRunBatch's change from old to
-// updated on Events. A failure to publish is logged, not returned, as for
-// publishCreated.
+// publishUpdated publishes an Updated event. A failure is logged, not
+// returned, as for publishCreated.
 func (s *store) publishUpdated(ctx context.Context, old, updated database.AnalysisRunBatchRow) {
 	key := Key{Project: updated.ProjectName, Name: updated.Name}
 	if err := Events.PublishUpdated(ctx, s.events, key, old, updated); err != nil {
@@ -483,10 +407,8 @@ func (s *store) publishUpdated(ctx context.Context, old, updated database.Analys
 	}
 }
 
-// batchError names the AnalysisRunBatch an error concerns and
-// translates what the database reports into the sentinel errors of
-// pkg/database, so that callers can tell a duplicate, a vanished Target or a
-// bad value apart from a failure.
+// batchError names the AnalysisRunBatch an error concerns and maps database
+// errors onto the sentinel errors of pkg/database.
 func batchError(err error, project, name string) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {

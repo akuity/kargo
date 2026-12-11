@@ -18,7 +18,7 @@ import (
 )
 
 // forProject returns the events published about the Project's
-// AnalysisRunBatches, in the order they were published.
+// AnalysisRunBatches, in order.
 func forProject(t *testing.T, sender *fake.Sender, project string) []published {
 	t.Helper()
 	var events []published
@@ -30,16 +30,12 @@ func forProject(t *testing.T, sender *fake.Sender, project string) []published {
 	return events
 }
 
-// inUTC returns the row with its times in UTC. A row read from Postgres has
-// its times in time.Local, but one decoded from an event's JSON has them in
-// UTC, so rows are compared in UTC to compare their instants, not their
-// locations.
+// inUTC returns the row with its times in UTC: Postgres returns them in
+// time.Local and an event's JSON decodes them in UTC.
 func inUTC(row database.AnalysisRunBatchRow) database.AnalysisRunBatchRow {
 	row.CreatedAt = row.CreatedAt.UTC()
 	row.UpdatedAt = row.UpdatedAt.UTC()
-	for _, at := range []**time.Time{
-		&row.StatusStartedAt, &row.StatusFinishedAt, &row.AbortRequestedAt,
-	} {
+	for _, at := range []**time.Time{&row.StatusStartedAt, &row.StatusFinishedAt} {
 		if *at != nil {
 			utc := (*at).UTC()
 			*at = &utc
@@ -73,8 +69,6 @@ func TestStoreIntegration(t *testing.T) {
 	targets := targetstore.New(queries)
 	ctx := context.Background()
 
-	// seedTargets creates Targets in the Project and returns their ids by
-	// name.
 	seedTargets := func(t *testing.T, project string, names ...string) map[string]uuid.UUID {
 		t.Helper()
 		ids := map[string]uuid.UUID{}
@@ -88,9 +82,7 @@ func TestStoreIntegration(t *testing.T) {
 		}
 		return ids
 	}
-	// seedStage records a Stage as the mirror would, under the given UID. An
-	// AnalysisRunBatch references its Stage's mirrored row, so one must
-	// exist before an AnalysisRunBatch for the Stage can be created.
+	// seedStage records a Stage as the mirror would, under the given UID.
 	seedStage := func(t *testing.T, project, name, uid string) {
 		t.Helper()
 		require.NoError(t, queries.DeleteReplacedStage(ctx, database.DeleteReplacedStageParams{
@@ -105,10 +97,9 @@ func TestStoreIntegration(t *testing.T) {
 			CreatedAt:   time.Now(),
 		}))
 	}
-	// Every case below but those about the mirror itself creates
-	// AnalysisRunBatches for these Stages in a Project of its own.
+	// Each case works in a Project of its own.
 	for _, project := range []string{
-		"create", "empty", "unique-a", "unique-b", "vanished", "superseded",
+		"create", "empty", "unique-a", "unique-b", "vanished",
 		"outlives", "list", "open", "update", "targets", "bad",
 	} {
 		for _, stage := range []string{"prod", "staging"} {
@@ -127,8 +118,6 @@ func TestStoreIntegration(t *testing.T) {
 			CreatedBy:                    "tester",
 		}
 	}
-	// setPhase writes the phase to the named AnalysisRunBatch,
-	// unconditionally.
 	setPhase := func(t *testing.T, project, name, phase string) database.AnalysisRunBatchRow {
 		t.Helper()
 		row, err := store.UpdateStatus(
@@ -173,10 +162,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.Empty(t, batch.StatusMessage)
 				require.Nil(t, batch.StatusStartedAt)
 				require.Nil(t, batch.StatusFinishedAt)
-				require.Nil(t, batch.AbortRequestedAt)
-				require.Empty(t, batch.AbortRequestedBy)
 
-				// The creation is announced with the row as stored.
 				published := forProject(t, events, "create")
 				require.Len(t, published, 1)
 				require.Equal(
@@ -192,8 +178,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, batch, fetched)
 
-				// One row per Target, however often its id was given, in
-				// name order, with nothing yet to say about any of them.
+				// One row per Target, however often its id was given.
 				recorded, err := store.ListTargets(ctx, "create", "prod.01A.abc")
 				require.NoError(t, err)
 				require.Equal(
@@ -235,8 +220,7 @@ func TestStoreIntegration(t *testing.T) {
 				)
 				require.NoError(t, err)
 				// The Stage was deleted and created again, and the mirror
-				// still holds the old Stage's row. A verification of the new
-				// Stage attached to it would be deleted with it.
+				// still holds the old Stage's row.
 				recreated := newBatch("prod", "prod.01B.abc")
 				recreated.StageID = "stale-new-uid"
 				_, err = store.Create(ctx, "stale", recreated, []uuid.UUID{ids["us-east"]})
@@ -244,11 +228,6 @@ func TestStoreIntegration(t *testing.T) {
 				require.ErrorContains(t, err, `Stage "prod"`)
 				_, err = store.Get(ctx, "stale", "prod.01B.abc")
 				require.ErrorIs(t, err, database.ErrNotFound)
-				// Nor was the old Stage's open one asked to abort.
-				older, err := store.Get(ctx, "stale", "prod.01A.abc")
-				require.NoError(t, err)
-				require.Equal(t, "Pending", older.StatusPhase)
-				require.Nil(t, older.AbortRequestedAt)
 				require.Len(t, forProject(t, events, "stale"), 1)
 				// The UID of the Stage the row mirrors is accepted.
 				matching := newBatch("prod", "prod.01C.abc")
@@ -265,8 +244,8 @@ func TestStoreIntegration(t *testing.T) {
 				tx, err := pool.Begin(ctx)
 				require.NoError(t, err)
 				defer func() { _ = tx.Rollback(ctx) }()
-				// The transaction's own clock stops here, before the first
-				// AnalysisRunBatch exists.
+				// The transaction's clock stops here, before the first one
+				// exists.
 				_, err = tx.Exec(ctx, "SELECT CURRENT_TIMESTAMP")
 				require.NoError(t, err)
 				first, err := store.Create(ctx, "ordered", newBatch("prod", "prod.01A.abc"), nil)
@@ -278,11 +257,6 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, tx.Commit(ctx))
 				require.True(t, second.CreatedAt.After(first.CreatedAt))
 				require.True(t, second.CreatedAt.Equal(second.UpdatedAt))
-				// The second superseded the first, so it must also be the one
-				// a Stage finds as its latest.
-				superseded, err := store.Get(ctx, "ordered", "prod.01A.abc")
-				require.NoError(t, err)
-				require.Equal(t, "Aborted", superseded.StatusPhase)
 				latest, err := store.List(ctx, "ordered", ListOptions{
 					Stage:             "prod",
 					FreightCollection: "collection-1",
@@ -340,71 +314,11 @@ func TestStoreIntegration(t *testing.T) {
 					_, err = store.Get(ctx, "vanished", "prod.01B.abc")
 					require.ErrorIs(t, err, database.ErrNotFound)
 				}
-				// A create that fails supersedes nothing either.
+				// The earlier one is untouched.
 				fetched, err := store.Get(ctx, "vanished", "prod.01A.abc")
 				require.NoError(t, err)
 				require.Equal(t, first, fetched)
 				require.Len(t, forProject(t, events, "vanished"), 1)
-			},
-		},
-		{
-			name: "creating one asks the Stage's older open ones to abort",
-			run: func(t *testing.T) {
-				create := func(stage, name, by string) database.AnalysisRunBatchRow {
-					row := newBatch(stage, name)
-					row.CreatedBy = by
-					created, err := store.Create(ctx, "superseded", row, nil)
-					require.NoError(t, err)
-					return created
-				}
-				get := func(name string) database.AnalysisRunBatchRow {
-					row, err := store.Get(ctx, "superseded", name)
-					require.NoError(t, err)
-					return row
-				}
-				// One of each: finished, Running, and another Stage's.
-				create("prod", "prod.01A.abc", "first")
-				finished := setPhase(t, "superseded", "prod.01A.abc", "Successful")
-				create("prod", "prod.01B.abc", "second")
-				// 01B asked nothing of 01A, which had finished.
-				require.Equal(t, finished, get("prod.01A.abc"))
-				running := setPhase(t, "superseded", "prod.01B.abc", "Running")
-				other := create("staging", "staging.01A.abc", "other")
-
-				// A Running one only records the request, in the creator's
-				// name, for the reconciler to act on.
-				pending := create("prod", "prod.01C.abc", "third")
-				asked := get("prod.01B.abc")
-				require.Equal(t, "Running", asked.StatusPhase)
-				require.NotNil(t, asked.AbortRequestedAt)
-				require.Equal(t, "third", asked.AbortRequestedBy)
-				require.Nil(t, asked.StatusFinishedAt)
-				require.True(t, asked.UpdatedAt.After(running.UpdatedAt))
-				require.Equal(t, finished, get("prod.01A.abc"))
-				require.Equal(t, other, get("staging.01A.abc"))
-
-				// A Pending one has created nothing, so it ends at once. The
-				// request already recorded on the Running one is kept.
-				latest := create("prod", "prod.01D.abc", "fourth")
-				ended := get("prod.01C.abc")
-				require.Equal(t, "Aborted", ended.StatusPhase)
-				require.Equal(
-					t,
-					`Superseded by AnalysisRunBatch "prod.01D.abc" before it started`,
-					ended.StatusMessage,
-				)
-				require.NotNil(t, ended.StatusFinishedAt)
-				require.NotNil(t, ended.AbortRequestedAt)
-				require.Equal(t, "fourth", ended.AbortRequestedBy)
-				require.True(t, ended.UpdatedAt.After(pending.UpdatedAt))
-				again := get("prod.01B.abc")
-				require.True(t, again.AbortRequestedAt.Equal(*asked.AbortRequestedAt))
-				require.Equal(t, "third", again.AbortRequestedBy)
-
-				// The new one is as any other.
-				require.Equal(t, "Pending", latest.StatusPhase)
-				require.Nil(t, latest.AbortRequestedAt)
-				require.Equal(t, latest, get("prod.01D.abc"))
 			},
 		},
 		{
@@ -426,8 +340,7 @@ func TestStoreIntegration(t *testing.T) {
 					return count
 				}
 				require.Equal(t, 1, countTargets())
-				// The new Stage's row replaces the old one, which takes the
-				// old Stage's AnalysisRunBatches with it.
+				// The new Stage's row replaces the old one.
 				seedStage(t, "recreated", "prod", "new-uid")
 				_, err = store.Get(ctx, "recreated", "prod.01A.abc")
 				require.ErrorIs(t, err, database.ErrNotFound)
@@ -437,8 +350,7 @@ func TestStoreIntegration(t *testing.T) {
 				)
 				require.NoError(t, err)
 				require.Equal(t, "new-uid", created.StageID)
-				// Deleting the Stage's row, as the mirror does when the Stage
-				// is deleted, deletes them the same way.
+				// As does deleting the Stage's row.
 				require.NoError(t, queries.DeleteStageByName(ctx, database.DeleteStageByNameParams{
 					ProjectName: "recreated",
 					Name:        "prod",
@@ -479,7 +391,7 @@ func TestStoreIntegration(t *testing.T) {
 			},
 		},
 		{
-			name: "lists are paged, newest first, and narrowed to a Stage or its FreightCollection",
+			name: "a Stage's are listed newest first, a page at a time",
 			run: func(t *testing.T) {
 				create := func(stage, name, collection string) {
 					row := newBatch(stage, name)
@@ -492,24 +404,6 @@ func TestStoreIntegration(t *testing.T) {
 				create("prod", "prod.01B.abc", "collection-2")
 				create("prod", "prod.01C.abc", "collection-1")
 
-				// A Project's, newest first.
-				all, err := store.List(ctx, "list", ListOptions{})
-				require.NoError(t, err)
-				require.Equal(
-					t,
-					[]string{"prod.01C.abc", "prod.01B.abc", "staging.01A.abc", "prod.01A.abc"},
-					batchNames(all),
-				)
-				// A page at a time, continued from where the last one ended.
-				page, err := store.List(ctx, "list", ListOptions{Limit: 2})
-				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01C.abc", "prod.01B.abc"}, batchNames(page))
-				at := CursorOf(page[1])
-				rest, err := store.List(ctx, "list", ListOptions{Before: &at, Limit: 2})
-				require.NoError(t, err)
-				require.Equal(t, []string{"staging.01A.abc", "prod.01A.abc"}, batchNames(rest))
-
-				// A Stage's.
 				prod, err := store.List(ctx, "list", ListOptions{Stage: "prod"})
 				require.NoError(t, err)
 				require.Equal(
@@ -517,13 +411,18 @@ func TestStoreIntegration(t *testing.T) {
 					[]string{"prod.01C.abc", "prod.01B.abc", "prod.01A.abc"},
 					batchNames(prod),
 				)
-				before := CursorOf(prod[0])
-				older, err := store.List(ctx, "list", ListOptions{Stage: "prod", Before: &before})
+				// A page at a time, continued from where the last one ended.
+				page, err := store.List(ctx, "list", ListOptions{Stage: "prod", Limit: 2})
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01B.abc", "prod.01A.abc"}, batchNames(older))
+				require.Equal(t, []string{"prod.01C.abc", "prod.01B.abc"}, batchNames(page))
+				before := CursorOf(page[1])
+				older, err := store.List(
+					ctx, "list", ListOptions{Stage: "prod", Before: &before, Limit: 2},
+				)
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01A.abc"}, batchNames(older))
 
-				// A Stage's verifications of one FreightCollection. The
-				// first is the latest, which is all a Stage asks for.
+				// One FreightCollection's.
 				ofCollection, err := store.List(
 					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-1"},
 				)
@@ -548,16 +447,14 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, err)
 				require.Empty(t, none)
 
-				// Options that do not go together.
+				// A Stage is required.
+				_, err = store.List(ctx, "list", ListOptions{})
+				require.ErrorContains(t, err, "takes a Stage")
 				_, err = store.List(ctx, "list", ListOptions{FreightCollection: "collection-1"})
 				require.ErrorContains(t, err, "takes a Stage")
 
-				// A Stage the mirror has not recorded, and a Project with
-				// nothing in it.
+				// A Stage the mirror has not recorded.
 				none, err = store.List(ctx, "list", ListOptions{Stage: "unmirrored"})
-				require.NoError(t, err)
-				require.Empty(t, none)
-				none, err = store.List(ctx, "nothing-here", ListOptions{})
 				require.NoError(t, err)
 				require.Empty(t, none)
 			},
@@ -569,7 +466,6 @@ func TestStoreIntegration(t *testing.T) {
 					_, err := store.Create(ctx, "open", newBatch("prod", name), nil)
 					require.NoError(t, err)
 				}
-				// Each create ended the Pending one before it.
 				setPhase(t, "open", "prod.01A.abc", "Running")
 				setPhase(t, "open", "prod.01B.abc", "Inconclusive")
 				_, err := store.Create(ctx, "open", newBatch("staging", "staging.01A.abc"), nil)
@@ -614,7 +510,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, updated, fetched)
 
-				// The update is announced with the row before and after it.
+				// The event carries the row before and after.
 				published := forProject(t, events, "update")
 				require.Len(t, published, 2)
 				require.Equal(t, nats.Created, published[0].event.Kind)
@@ -628,8 +524,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.Equal(t, inUTC(created), inUTC(*published[1].event.Old))
 				require.Equal(t, inUTC(updated), inUTC(*published[1].event.New))
 
-				// The version the first update was based on is now stale, and
-				// a refused update announces nothing.
+				// A stale version is refused, and nothing is announced.
 				_, err = store.UpdateStatus(ctx, "update", row, nil)
 				require.ErrorIs(t, err, database.ErrConflict)
 				require.ErrorContains(t, err, "modified")
@@ -642,8 +537,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.ErrorIs(t, err, database.ErrConflict)
 				require.ErrorContains(t, err, "recreated")
 
-				// Without preconditions the update is unconditional, and
-				// announced from the row as it was just before.
+				// Without preconditions the update is unconditional.
 				_, err = store.UpdateStatus(
 					ctx,
 					"update",
@@ -685,8 +579,7 @@ func TestStoreIntegration(t *testing.T) {
 					[]uuid.UUID{ids["eu-west"], ids["us-east"], ids["us-west"]},
 				)
 				require.NoError(t, err)
-				// Another AnalysisRunBatch of the same Targets, which
-				// nothing below may touch.
+				// Another one of the same Targets, which must stay untouched.
 				_, err = store.Create(
 					ctx,
 					"targets",
@@ -702,9 +595,8 @@ func TestStoreIntegration(t *testing.T) {
 				}
 				untouched := list("staging.01A.abc")
 
-				// The first pass starts two AnalysisRuns and fails to build a
-				// third. Only those given are written; a name that is not
-				// one of its Targets matches nothing.
+				// Only the Targets given are written. ap-south is not one of
+				// its Targets and matches nothing.
 				row := created
 				row.StatusPhase = "Running"
 				running, err := store.UpdateStatus(ctx, "targets", row, []TargetStatus{
@@ -717,8 +609,8 @@ func TestStoreIntegration(t *testing.T) {
 				euWest, usEast, usWest := first[0], first[1], first[2]
 				require.Equal(t, "prod.eu-west.1", euWest.AnalysisRunName)
 				require.Equal(t, "Pending", euWest.Phase)
-				// A row is started when it first has an AnalysisRun, and
-				// finished when it first has a terminal phase.
+				// Started with its first AnalysisRun, finished with its
+				// first terminal phase.
 				require.NotNil(t, euWest.StartedAt)
 				require.Nil(t, euWest.FinishedAt)
 				require.Empty(t, usEast.AnalysisRunName)
@@ -737,8 +629,7 @@ func TestStoreIntegration(t *testing.T) {
 				)
 				require.Equal(t, untouched, list("staging.01A.abc"))
 
-				// A write based on a version since replaced writes neither
-				// the status nor any Target.
+				// A stale version writes neither the status nor any Target.
 				stale := created
 				stale.StatusPhase = "Failed"
 				_, err = store.UpdateStatus(ctx, "targets", stale, []TargetStatus{
@@ -750,8 +641,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, running, fetched)
 
-				// A later pass sees one finish. The times recorded before
-				// are kept.
+				// Times already recorded are kept.
 				finished, err := store.UpdateStatus(ctx, "targets", running, []TargetStatus{
 					{Name: "eu-west", AnalysisRun: "prod.eu-west.1", Phase: "Successful"},
 					{Name: "us-east", Phase: "Error", Message: "no such template"},
@@ -766,8 +656,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.Equal(t, usEast, second[1])
 				require.Equal(t, usWest, second[2])
 
-				// A Target's phase is one of an AnalysisRun's, and a bad one
-				// fails the whole write.
+				// A bad Target phase fails the whole write.
 				_, err = store.UpdateStatus(ctx, "targets", finished, []TargetStatus{
 					{Name: "us-west", Phase: "Bogus"},
 				})
@@ -796,8 +685,7 @@ func TestStoreIntegration(t *testing.T) {
 				databasetest.RequirePGError(t, insert("b", "collection-1", "Succeeded", 0, 0), "23514")
 				databasetest.RequirePGError(t, insert("c", "collection-1", "Pending", -1, 0), "23514")
 				databasetest.RequirePGError(t, insert("d", "collection-1", "Pending", 0, -1), "23514")
-				// The Stage reference holds the names to those of the Stage
-				// whose id the row carries.
+				// The names must be those of the Stage the id belongs to.
 				_, err := pool.Exec(ctx,
 					`INSERT INTO analysis_run_batches
 					 (project_name, name, stage_id, stage_name, freight_collection_id)
