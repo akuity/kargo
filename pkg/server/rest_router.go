@@ -6,11 +6,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
+	"github.com/akuity/kargo/pkg/server/analysisrunbatches"
 	"github.com/akuity/kargo/pkg/server/middleware"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/targets"
 	"github.com/akuity/kargo/pkg/server/targetstatuses"
-	"github.com/akuity/kargo/pkg/server/verificationrollouts"
 )
 
 // nolint: lll
@@ -285,11 +285,11 @@ func (s *server) setupRESTRouter(
 				s.client,
 			).Register(project)
 
-			// VerificationRollouts
-			// VerificationRollouts live in the database too; see above.
-			verificationrollouts.New(
-				s.verificationRolloutStore(),
-				s.verificationRolloutTargets(),
+			// AnalysisRunBatches
+			// AnalysisRunBatches live in the database too; see above.
+			analysisrunbatches.New(
+				s.analysisRunBatchStore(),
+				s.analysisRunBatchTargets(),
 				s.authorize,
 				s.client,
 			).Register(project)

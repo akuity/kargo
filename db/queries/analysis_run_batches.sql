@@ -1,19 +1,19 @@
--- VerificationRollouts are addressed by Project name and VerificationRollout
+-- AnalysisRunBatches are addressed by Project name and AnalysisRunBatch
 -- name everywhere, in the database as outside it.
 
--- Inserts the VerificationRollout and the Targets it verifies in one
+-- Inserts the AnalysisRunBatch and the Targets it verifies in one
 -- statement, and asks the Stage's older open ones to abort.
 --
 -- The Stage's mirrored row supplies the id the new row references, so that
 -- it is deleted with the Stage. A Stage the mirror has not recorded has no
 -- row, so nothing is inserted and nothing is returned. When stage_id is
 -- given, the row must be that Stage's: a Stage deleted and created again
--- has a new UID, and until the mirror replaces the old Stage's row a
--- VerificationRollout of the new Stage attached to it would be deleted with
+-- has a new UID, and until the mirror replaces the old Stage's row an
+-- AnalysisRunBatch of the new Stage attached to it would be deleted with
 -- it. Such a row counts as no row.
 --
 -- created_at is read from the clock as the statement runs, not taken from
--- the transaction's start. A Stage's latest VerificationRollout is the one
+-- the transaction's start. A Stage's latest AnalysisRunBatch is the one
 -- created last, and this statement supersedes the ones it can see, so the
 -- one it inserts must sort after them even when its transaction began
 -- before they were created.
@@ -23,7 +23,7 @@
 -- NULL name, which the column refuses, so a Target that no longer exists, or
 -- is another Project's, fails the whole create. (An INSERT in a
 -- data-modifying CTE always runs, even though the outer SELECT reads only
--- from rollout.)
+-- from batch.)
 --
 -- The superseded CTE is why a Stage tracks one verification at a time: the
 -- one it created last. An older one the Stage stopped tracking would
@@ -34,14 +34,14 @@
 -- row it inserts, and two creates for one Stage that overlap do not see each
 -- other's: both rows stay open. Only the Stage's own controller creates
 -- these, one reconcile at a time, so that takes a second writer.
--- name: CreateVerificationRollout :one
+-- name: CreateAnalysisRunBatch :one
 WITH stage AS (
     SELECT id AS stage_id, clock_timestamp() AS created_at FROM stages
     WHERE project_name = sqlc.arg(project_name)::text
         AND name = sqlc.arg(stage_name)::text
         AND (sqlc.narg(stage_id)::text IS NULL OR id = sqlc.narg(stage_id)::text)
 ), superseded AS (
-    UPDATE verification_rollouts AS older SET
+    UPDATE analysis_run_batches AS older SET
         abort_requested_at = COALESCE(older.abort_requested_at, clock_timestamp()),
         abort_requested_by = CASE
             WHEN older.abort_requested_at IS NULL THEN sqlc.arg(created_by)::text
@@ -63,8 +63,8 @@ WITH stage AS (
     FROM stage
     WHERE older.stage_id = stage.stage_id
         AND older.status_phase IN ('Pending', 'Running')
-), rollout AS (
-    INSERT INTO verification_rollouts (
+), batch AS (
+    INSERT INTO analysis_run_batches (
         project_name,
         name,
         stage_id,
@@ -94,20 +94,20 @@ WITH stage AS (
     FROM stage
     RETURNING *
 ), snapshot AS (
-    INSERT INTO verification_rollout_targets (verification_rollout_id, target_name, target_id)
-    SELECT rollout.id, targets.name, requested.id
-    FROM rollout
+    INSERT INTO analysis_run_batch_targets (analysis_run_batch_id, target_name, target_id)
+    SELECT batch.id, targets.name, requested.id
+    FROM batch
     CROSS JOIN unnest(sqlc.arg(target_ids)::uuid[]) AS requested (id)
     LEFT JOIN targets
-        ON targets.id = requested.id AND targets.project_name = rollout.project_name
+        ON targets.id = requested.id AND targets.project_name = batch.project_name
 )
-SELECT * FROM rollout;
+SELECT * FROM batch;
 
--- name: GetVerificationRollout :one
-SELECT * FROM verification_rollouts
+-- name: GetAnalysisRunBatch :one
+SELECT * FROM analysis_run_batches
 WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name);
 
--- A Project or a Stage may have had any number of VerificationRollouts, so
+-- A Project or a Stage may have had any number of AnalysisRunBatches, so
 -- none of the lists below is unbounded: each reads a page of at most
 -- page_size rows from an index, newest first, and a caller wanting more asks
 -- again from where the page ended. Bounds are compared with COALESCE rather
@@ -116,10 +116,10 @@ WHERE project_name = sqlc.arg(project_name) AND name = sqlc.arg(name);
 -- finds by the Stage's name first; a Stage the mirror has not recorded has
 -- none.
 
--- A page of a Project's VerificationRollouts: those created before the given
+-- A page of a Project's AnalysisRunBatches: those created before the given
 -- one, or the newest when none is given.
--- name: ListProjectVerificationRollouts :many
-SELECT * FROM verification_rollouts
+-- name: ListProjectAnalysisRunBatches :many
+SELECT * FROM analysis_run_batches
 WHERE project_name = sqlc.arg(project_name)
     AND (created_at, id) < (
         COALESCE(sqlc.narg(before_created_at)::timestamptz, 'infinity'::timestamptz),
@@ -128,10 +128,10 @@ WHERE project_name = sqlc.arg(project_name)
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size);
 
--- A page of a Stage's VerificationRollouts, as
--- ListProjectVerificationRollouts.
--- name: ListStageVerificationRollouts :many
-SELECT * FROM verification_rollouts
+-- A page of a Stage's AnalysisRunBatches, as
+-- ListProjectAnalysisRunBatches.
+-- name: ListStageAnalysisRunBatches :many
+SELECT * FROM analysis_run_batches
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = sqlc.arg(project_name)
@@ -144,11 +144,11 @@ WHERE stage_id = (
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size);
 
--- A page of a Stage's VerificationRollouts of one FreightCollection, as
--- ListProjectVerificationRollouts. The first row of the first page is the
+-- A page of a Stage's AnalysisRunBatches of one FreightCollection, as
+-- ListProjectAnalysisRunBatches. The first row of the first page is the
 -- Stage's latest verification of that collection.
--- name: ListStageVerificationRolloutsOfFreightCollection :many
-SELECT * FROM verification_rollouts
+-- name: ListStageAnalysisRunBatchesOfFreightCollection :many
+SELECT * FROM analysis_run_batches
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = sqlc.arg(project_name)
@@ -162,27 +162,27 @@ WHERE stage_id = (
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size);
 
--- The keys of every VerificationRollout not yet in a terminal phase, for the
+-- The keys of every AnalysisRunBatch not yet in a terminal phase, for the
 -- reconciler's boot relist and resync. The predicate matches the partial
--- index verification_rollouts_open_idx.
--- name: ListOpenVerificationRollouts :many
-SELECT project_name, name FROM verification_rollouts
+-- index analysis_run_batches_open_idx.
+-- name: ListOpenAnalysisRunBatches :many
+SELECT project_name, name FROM analysis_run_batches
 WHERE status_phase IN ('Pending', 'Running')
 ORDER BY project_name, name;
 
--- The Targets of the named VerificationRollout, with what has become of
+-- The Targets of the named AnalysisRunBatch, with what has become of
 -- each, in Target name order. The rows are found through the Project's own
--- VerificationRollout, so a name is not enough to read another Project's.
+-- AnalysisRunBatch, so a name is not enough to read another Project's.
 -- One that does not exist has no rows.
--- name: ListVerificationRolloutTargets :many
+-- name: ListAnalysisRunBatchTargets :many
 SELECT recorded.*
-FROM verification_rollout_targets AS recorded
-JOIN verification_rollouts AS rollout ON rollout.id = recorded.verification_rollout_id
-WHERE rollout.project_name = sqlc.arg(project_name)
-    AND rollout.name = sqlc.arg(name)
+FROM analysis_run_batch_targets AS recorded
+JOIN analysis_run_batches AS batch ON batch.id = recorded.analysis_run_batch_id
+WHERE batch.project_name = sqlc.arg(project_name)
+    AND batch.name = sqlc.arg(name)
 ORDER BY recorded.target_name;
 
--- Writes the VerificationRollout's status and, in the same statement, what
+-- Writes the AnalysisRunBatch's status and, in the same statement, what
 -- has become of the Targets given. Both or neither: a Target's row is never
 -- written under a status that was not.
 --
@@ -197,12 +197,12 @@ ORDER BY recorded.target_name;
 -- The Targets are given as four arrays of equal length: names, and for each
 -- the AnalysisRun, phase and message to record. A caller gives only the
 -- Targets that changed, possibly none. A name that is not one of the
--- VerificationRollout's Targets matches nothing. The times are set here, not
+-- AnalysisRunBatch's Targets matches nothing. The times are set here, not
 -- given: started_at when a row first has an AnalysisRun, finished_at when it
 -- first has a terminal phase, and neither changes afterwards.
--- name: UpdateVerificationRolloutStatus :one
-WITH rollout AS (
-    UPDATE verification_rollouts SET
+-- name: UpdateAnalysisRunBatchStatus :one
+WITH batch AS (
+    UPDATE analysis_run_batches SET
         status_phase = sqlc.arg(status_phase)::text,
         status_message = sqlc.arg(status_message)::text,
         status_started_at = sqlc.narg(status_started_at)::timestamptz,
@@ -217,7 +217,7 @@ WITH rollout AS (
         )
     RETURNING *
 ), progress AS (
-    UPDATE verification_rollout_targets AS recorded SET
+    UPDATE analysis_run_batch_targets AS recorded SET
         analysis_run_name = observed.analysis_run_name,
         phase = observed.phase,
         message = observed.message,
@@ -232,7 +232,7 @@ WITH rollout AS (
                     THEN clock_timestamp()
             END
         )
-    FROM rollout, (
+    FROM batch, (
         -- Set-returning functions in one select list advance together,
         -- which zips the arrays.
         SELECT
@@ -241,7 +241,7 @@ WITH rollout AS (
             unnest(sqlc.arg(target_phases)::text[]) AS phase,
             unnest(sqlc.arg(target_messages)::text[]) AS message
     ) AS observed
-    WHERE recorded.verification_rollout_id = rollout.id
+    WHERE recorded.analysis_run_batch_id = batch.id
         AND recorded.target_name = observed.target_name
 )
-SELECT * FROM rollout;
+SELECT * FROM batch;

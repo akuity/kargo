@@ -1,4 +1,4 @@
-package verificationrolloutstore
+package analysisrunbatchstore
 
 import (
 	"errors"
@@ -24,7 +24,7 @@ func TestCursorOf(t *testing.T) {
 	require.Equal(
 		t,
 		Cursor{CreatedAt: created, ID: id},
-		CursorOf(database.VerificationRolloutRow{ID: id, CreatedAt: created}),
+		CursorOf(database.AnalysisRunBatchRow{ID: id, CreatedAt: created}),
 	)
 }
 
@@ -32,7 +32,7 @@ func TestSupersededMessage(t *testing.T) {
 	t.Parallel()
 	require.Equal(
 		t,
-		`Superseded by VerificationRollout "prod.01B.abc" before it started`,
+		`Superseded by AnalysisRunBatch "prod.01B.abc" before it started`,
 		supersededMessage("prod.01B.abc"),
 	)
 }
@@ -41,37 +41,37 @@ func TestCheckPreconditions(t *testing.T) {
 	t.Parallel()
 	id := uuid.MustParse("11111111-2222-3333-4444-555555555555")
 	updated := time.UnixMicro(1623053350123456)
-	current := database.VerificationRolloutRow{ID: id, UpdatedAt: updated}
+	current := database.AnalysisRunBatchRow{ID: id, UpdatedAt: updated}
 	testCases := []struct {
-		name    string
-		rollout database.VerificationRolloutRow
-		assert  func(*testing.T, error)
+		name   string
+		batch  database.AnalysisRunBatchRow
+		assert func(*testing.T, error)
 	}{
 		{
-			name:    "no preconditions",
-			rollout: database.VerificationRolloutRow{},
+			name:  "no preconditions",
+			batch: database.AnalysisRunBatchRow{},
 			assert: func(t *testing.T, err error) {
 				require.NoError(t, err)
 			},
 		},
 		{
-			name:    "matching preconditions",
-			rollout: database.VerificationRolloutRow{ID: id, UpdatedAt: updated},
+			name:  "matching preconditions",
+			batch: database.AnalysisRunBatchRow{ID: id, UpdatedAt: updated},
 			assert: func(t *testing.T, err error) {
 				require.NoError(t, err)
 			},
 		},
 		{
-			name:    "different id",
-			rollout: database.VerificationRolloutRow{ID: uuid.New()},
+			name:  "different id",
+			batch: database.AnalysisRunBatchRow{ID: uuid.New()},
 			assert: func(t *testing.T, err error) {
 				require.ErrorIs(t, err, database.ErrConflict)
 				require.ErrorContains(t, err, "deleted and recreated")
 			},
 		},
 		{
-			name:    "different version",
-			rollout: database.VerificationRolloutRow{UpdatedAt: updated.Add(time.Microsecond)},
+			name:  "different version",
+			batch: database.AnalysisRunBatchRow{UpdatedAt: updated.Add(time.Microsecond)},
 			assert: func(t *testing.T, err error) {
 				require.ErrorIs(t, err, database.ErrConflict)
 				require.ErrorContains(t, err, "has been modified")
@@ -81,7 +81,7 @@ func TestCheckPreconditions(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			testCase.assert(t, checkPreconditions(testCase.rollout, current))
+			testCase.assert(t, checkPreconditions(testCase.batch, current))
 		})
 	}
 }
@@ -93,22 +93,22 @@ func TestStatusArgs(t *testing.T) {
 	started := updated.Add(-time.Minute)
 	testCases := []struct {
 		name    string
-		rollout database.VerificationRolloutRow
+		batch   database.AnalysisRunBatchRow
 		targets []TargetStatus
-		assert  func(*testing.T, database.UpdateVerificationRolloutStatusParams)
+		assert  func(*testing.T, database.UpdateAnalysisRunBatchStatusParams)
 	}{
 		{
-			name: "the status is written to the named VerificationRollout",
-			rollout: database.VerificationRolloutRow{
+			name: "the status is written to the named AnalysisRunBatch",
+			batch: database.AnalysisRunBatchRow{
 				Name:            "prod.01A.abc",
 				StatusPhase:     "Running",
 				StatusMessage:   "message",
 				StatusStartedAt: &started,
 			},
-			assert: func(t *testing.T, args database.UpdateVerificationRolloutStatusParams) {
+			assert: func(t *testing.T, args database.UpdateAnalysisRunBatchStatusParams) {
 				require.Equal(
 					t,
-					database.UpdateVerificationRolloutStatusParams{
+					database.UpdateAnalysisRunBatchStatusParams{
 						ProjectName:            "demo",
 						Name:                   "prod.01A.abc",
 						StatusPhase:            "Running",
@@ -125,24 +125,24 @@ func TestStatusArgs(t *testing.T) {
 		},
 		{
 			name: "an id and a version are preconditions",
-			rollout: database.VerificationRolloutRow{
+			batch: database.AnalysisRunBatchRow{
 				ID:        id,
 				Name:      "prod.01A.abc",
 				UpdatedAt: updated,
 			},
-			assert: func(t *testing.T, args database.UpdateVerificationRolloutStatusParams) {
+			assert: func(t *testing.T, args database.UpdateAnalysisRunBatchStatusParams) {
 				require.Equal(t, &id, args.ID)
 				require.Equal(t, &updated, args.UpdatedAt)
 			},
 		},
 		{
-			name:    "the Targets are given as lists of equal length, in order",
-			rollout: database.VerificationRolloutRow{Name: "prod.01A.abc"},
+			name:  "the Targets are given as lists of equal length, in order",
+			batch: database.AnalysisRunBatchRow{Name: "prod.01A.abc"},
 			targets: []TargetStatus{
 				{Name: "us-east", AnalysisRun: "prod.us-east.1", Phase: "Running"},
 				{Name: "us-west", Phase: "Error", Message: "no such template"},
 			},
-			assert: func(t *testing.T, args database.UpdateVerificationRolloutStatusParams) {
+			assert: func(t *testing.T, args database.UpdateAnalysisRunBatchStatusParams) {
 				require.Equal(t, []string{"us-east", "us-west"}, args.TargetNames)
 				require.Equal(t, []string{"prod.us-east.1", ""}, args.TargetAnalysisRunNames)
 				require.Equal(t, []string{"Running", "Error"}, args.TargetPhases)
@@ -153,12 +153,12 @@ func TestStatusArgs(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			testCase.assert(t, statusArgs("demo", testCase.rollout, testCase.targets))
+			testCase.assert(t, statusArgs("demo", testCase.batch, testCase.targets))
 		})
 	}
 }
 
-func TestRolloutError(t *testing.T) {
+func TestBatchError(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
 		name   string
@@ -235,8 +235,8 @@ func TestRolloutError(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			err := rolloutError(testCase.err, "demo", "prod.01A.abc")
-			require.ErrorContains(t, err, `VerificationRollout "prod.01A.abc" in Project "demo"`)
+			err := batchError(testCase.err, "demo", "prod.01A.abc")
+			require.ErrorContains(t, err, `AnalysisRunBatch "prod.01A.abc" in Project "demo"`)
 			testCase.assert(t, err)
 		})
 	}

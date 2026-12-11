@@ -161,6 +161,204 @@
         ]
       }
     },
+    "/v1beta1/projects/{project}/analysis-run-batches": {
+      "get": {
+        "description": "List a project's AnalysisRunBatches, one page at a time,\neach as it is stored. A Project or a Stage may have had any\nnumber of them, so a list is never more than one page, newest\nfirst: the Project's, or a Stage's, or a Stage's\nverifications of one FreightCollection, the first of which\nis the latest. A page as long as the limit may have another\nafter it; pass the name of its last AnalysisRunBatch as\ncontinue to read on.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "List AnalysisRunBatches",
+        "operationId": "ListAnalysisRunBatches",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "Only AnalysisRunBatches of this Stage",
+            "name": "stage",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Only those of the FreightCollection with this ID; requires stage",
+            "name": "freightCollection",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Name of the last AnalysisRunBatch of the previous page",
+            "name": "continue",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "The page size, at most 500; 50 if omitted",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of AnalysisRunBatches",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AnalysisRunBatch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Create an AnalysisRunBatch, which verifies the Freight a\nStage holds on each of the Targets the Stage governs, with\none AnalysisRun for each. AnalysisRunBatches are managed\nthrough this API rather than as Kubernetes resources, and\nare created by the controller of the Stage they verify.\nThe Stage must select Targets, define a verification, and\nverify per Target; the FreightCollection must be the one the\nStage holds. The Stage's selectors are resolved against the\nproject's Targets as the AnalysisRunBatch is created, and\nits update strategy against how many that is; both are\nrecorded for good. While the Stage governs no Targets the\nresponse is a 409. Creating one asks the Stage's older\nAnalysisRunBatches that have not finished to abort. A\nserver that runs nothing to carry AnalysisRunBatches out\nresponds 501.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Create an AnalysisRunBatch",
+        "operationId": "CreateAnalysisRunBatch",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "Create request",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateAnalysisRunBatchRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The AnalysisRunBatch as stored",
+            "schema": {
+              "$ref": "#/definitions/AnalysisRunBatch"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}": {
+      "get": {
+        "description": "Retrieve an AnalysisRunBatch by name: the verification of\nthe Freight a Stage holds, rolled out across the Stage's\nTargets as one AnalysisRun for each. It is served as it is\nstored. Its status summarizes those AnalysisRuns; where each\nTarget stands is listed separately.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Retrieve an AnalysisRunBatch",
+        "operationId": "GetAnalysisRunBatch",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "AnalysisRunBatch name",
+            "name": "analysis-run-batch",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AnalysisRunBatch",
+            "schema": {
+              "$ref": "#/definitions/AnalysisRunBatch"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets": {
+      "get": {
+        "description": "List the Targets an AnalysisRunBatch verifies, by name:\neach with the AnalysisRun verifying it, if one has been\ncreated, and that run's phase. The Targets are the ones the\nStage governed when the AnalysisRunBatch was created, and\none that has since been deleted is still listed.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "List an AnalysisRunBatch's Targets",
+        "operationId": "ListAnalysisRunBatchTargets",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "AnalysisRunBatch name",
+            "name": "analysis-run-batch",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The AnalysisRunBatch's Targets",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AnalysisRunBatchTarget"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1beta1/projects/{project}/analysis-runs/{analysis-run}": {
       "get": {
         "description": "Retrieve an AnalysisRun resource from a project's namespace.",
@@ -3448,204 +3646,6 @@
         ]
       }
     },
-    "/v1beta1/projects/{project}/verification-rollouts": {
-      "get": {
-        "description": "List a project's VerificationRollouts, one page at a time,\neach as it is stored. A Project or a Stage may have had any\nnumber of them, so a list is never more than one page, newest\nfirst: the Project's, or a Stage's, or a Stage's\nverifications of one FreightCollection, the first of which\nis the latest. A page as long as the limit may have another\nafter it; pass the name of its last VerificationRollout as\ncontinue to read on.",
-        "produces": [
-          "application/json"
-        ],
-        "tags": [
-          "Core",
-          "Project-Level"
-        ],
-        "summary": "List VerificationRollouts",
-        "operationId": "ListVerificationRollouts",
-        "parameters": [
-          {
-            "type": "string",
-            "description": "Project name",
-            "name": "project",
-            "in": "path",
-            "required": true
-          },
-          {
-            "type": "string",
-            "description": "Only VerificationRollouts of this Stage",
-            "name": "stage",
-            "in": "query"
-          },
-          {
-            "type": "string",
-            "description": "Only those of the FreightCollection with this ID; requires stage",
-            "name": "freightCollection",
-            "in": "query"
-          },
-          {
-            "type": "string",
-            "description": "Name of the last VerificationRollout of the previous page",
-            "name": "continue",
-            "in": "query"
-          },
-          {
-            "type": "integer",
-            "description": "The page size, at most 500; 50 if omitted",
-            "name": "limit",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of VerificationRollouts",
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/definitions/VerificationRollout"
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      },
-      "post": {
-        "description": "Create a VerificationRollout, which verifies the Freight a\nStage holds on each of the Targets the Stage governs, with\none AnalysisRun for each. VerificationRollouts are managed\nthrough this API rather than as Kubernetes resources, and\nare created by the controller of the Stage they verify.\nThe Stage must select Targets, define a verification, and\nverify per Target; the FreightCollection must be the one the\nStage holds. The Stage's selectors are resolved against the\nproject's Targets as the VerificationRollout is created, and\nits update strategy against how many that is; both are\nrecorded for good. While the Stage governs no Targets the\nresponse is a 409. Creating one asks the Stage's older\nVerificationRollouts that have not finished to abort. A\nserver that runs nothing to carry VerificationRollouts out\nresponds 501.",
-        "consumes": [
-          "application/json"
-        ],
-        "produces": [
-          "application/json"
-        ],
-        "tags": [
-          "Core",
-          "Project-Level"
-        ],
-        "summary": "Create a VerificationRollout",
-        "operationId": "CreateVerificationRollout",
-        "parameters": [
-          {
-            "type": "string",
-            "description": "Project name",
-            "name": "project",
-            "in": "path",
-            "required": true
-          },
-          {
-            "description": "Create request",
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "schema": {
-              "$ref": "#/definitions/CreateVerificationRolloutRequest"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "The VerificationRollout as stored",
-            "schema": {
-              "$ref": "#/definitions/VerificationRollout"
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}": {
-      "get": {
-        "description": "Retrieve a VerificationRollout by name: the verification of\nthe Freight a Stage holds, rolled out across the Stage's\nTargets as one AnalysisRun for each. It is served as it is\nstored. Its status summarizes those AnalysisRuns; where each\nTarget stands is listed separately.",
-        "produces": [
-          "application/json"
-        ],
-        "tags": [
-          "Core",
-          "Project-Level"
-        ],
-        "summary": "Retrieve a VerificationRollout",
-        "operationId": "GetVerificationRollout",
-        "parameters": [
-          {
-            "type": "string",
-            "description": "Project name",
-            "name": "project",
-            "in": "path",
-            "required": true
-          },
-          {
-            "type": "string",
-            "description": "VerificationRollout name",
-            "name": "verification-rollout",
-            "in": "path",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "VerificationRollout",
-            "schema": {
-              "$ref": "#/definitions/VerificationRollout"
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets": {
-      "get": {
-        "description": "List the Targets a VerificationRollout verifies, by name:\neach with the AnalysisRun verifying it, if one has been\ncreated, and that run's phase. The Targets are the ones the\nStage governed when the VerificationRollout was created, and\none that has since been deleted is still listed.",
-        "produces": [
-          "application/json"
-        ],
-        "tags": [
-          "Core",
-          "Project-Level"
-        ],
-        "summary": "List a VerificationRollout's Targets",
-        "operationId": "ListVerificationRolloutTargets",
-        "parameters": [
-          {
-            "type": "string",
-            "description": "Project name",
-            "name": "project",
-            "in": "path",
-            "required": true
-          },
-          {
-            "type": "string",
-            "description": "VerificationRollout name",
-            "name": "verification-rollout",
-            "in": "path",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The VerificationRollout's Targets",
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/definitions/VerificationRolloutTarget"
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
     "/v1beta1/projects/{project}/warehouses": {
       "get": {
         "description": "List Warehouse resources from a project's namespace. Returns a\nWarehouseList resource.",
@@ -5657,6 +5657,27 @@
         }
       }
     },
+    "CreateAnalysisRunBatchRequest": {
+      "type": "object",
+      "properties": {
+        "freightCollection": {
+          "description": "FreightCollection is the ID of the FreightCollection to verify. It\nmust be the one the Stage holds.",
+          "type": "string"
+        },
+        "promotion": {
+          "description": "Promotion optionally names the Promotion or PromotionRollout that last\nput the Freight in the Stage. It is recorded as a note.",
+          "type": "string"
+        },
+        "rolloutsControllerInstanceID": {
+          "description": "RolloutsControllerInstanceID is the instance ID of the Argo Rollouts\ncontroller that is to execute the AnalysisRuns, if it has one.",
+          "type": "string"
+        },
+        "stage": {
+          "description": "Stage is the name of the Stage whose Freight is to be verified.",
+          "type": "string"
+        }
+      }
+    },
     "CreateConfigMapRequest": {
       "type": "object",
       "properties": {
@@ -5798,27 +5819,6 @@
           "additionalProperties": {}
         },
         "error": {
-          "type": "string"
-        }
-      }
-    },
-    "CreateVerificationRolloutRequest": {
-      "type": "object",
-      "properties": {
-        "freightCollection": {
-          "description": "FreightCollection is the ID of the FreightCollection to verify. It\nmust be the one the Stage holds.",
-          "type": "string"
-        },
-        "promotion": {
-          "description": "Promotion optionally names the Promotion or PromotionRollout that last\nput the Freight in the Stage. It is recorded as a note.",
-          "type": "string"
-        },
-        "rolloutsControllerInstanceID": {
-          "description": "RolloutsControllerInstanceID is the instance ID of the Argo Rollouts\ncontroller that is to execute the AnalysisRuns, if it has one.",
-          "type": "string"
-        },
-        "stage": {
-          "description": "Stage is the name of the Stage whose Freight is to be verified.",
           "type": "string"
         }
       }
@@ -10353,7 +10353,7 @@
         }
       }
     },
-    "VerificationRollout": {
+    "AnalysisRunBatch": {
       "type": "object",
       "properties": {
         "abortRequestedAt": {
@@ -10415,9 +10415,12 @@
         }
       }
     },
-    "VerificationRolloutTarget": {
+    "AnalysisRunBatchTarget": {
       "type": "object",
       "properties": {
+        "analysisRunBatchID": {
+          "type": "string"
+        },
         "analysisRunName": {
           "type": "string"
         },
@@ -10437,9 +10440,6 @@
           "type": "string"
         },
         "targetName": {
-          "type": "string"
-        },
-        "verificationRolloutID": {
           "type": "string"
         }
       }

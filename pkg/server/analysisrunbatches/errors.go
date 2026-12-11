@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"errors"
@@ -18,7 +18,7 @@ var (
 	)
 
 	errCreateDisabled = libhttp.ErrorStr(
-		"creating VerificationRollouts is not supported by this server",
+		"creating AnalysisRunBatches is not supported by this server",
 		http.StatusNotImplemented,
 	)
 )
@@ -27,7 +27,7 @@ var (
 // Kubernetes-backed handler would have produced for the same situation, so
 // that clients see the same status codes whichever store backs the resource.
 func storeError(err error, name string) error {
-	gr := kargoapi.GroupVersion.WithResource("verificationrollouts").GroupResource()
+	gr := kargoapi.GroupVersion.WithResource("analysisrunbatches").GroupResource()
 	switch {
 	case errors.Is(err, database.ErrNotFound):
 		return apierrors.NewNotFound(gr, name)

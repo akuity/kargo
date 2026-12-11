@@ -14,11 +14,11 @@ import (
 	"encoding/json"
 )
 
-// checks if the VerificationRollout type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &VerificationRollout{}
+// checks if the AnalysisRunBatch type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &AnalysisRunBatch{}
 
-// VerificationRollout struct for VerificationRollout
-type VerificationRollout struct {
+// AnalysisRunBatch struct for AnalysisRunBatch
+type AnalysisRunBatch struct {
 	AbortRequestedAt *string `json:"abortRequestedAt,omitempty"`
 	AbortRequestedBy *string `json:"abortRequestedBy,omitempty"`
 	CreatedAt *string `json:"createdAt,omitempty"`
@@ -40,25 +40,25 @@ type VerificationRollout struct {
 	UpdatedAt *string `json:"updatedAt,omitempty"`
 }
 
-// NewVerificationRollout instantiates a new VerificationRollout object
+// NewAnalysisRunBatch instantiates a new AnalysisRunBatch object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewVerificationRollout() *VerificationRollout {
-	this := VerificationRollout{}
+func NewAnalysisRunBatch() *AnalysisRunBatch {
+	this := AnalysisRunBatch{}
 	return &this
 }
 
-// NewVerificationRolloutWithDefaults instantiates a new VerificationRollout object
+// NewAnalysisRunBatchWithDefaults instantiates a new AnalysisRunBatch object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewVerificationRolloutWithDefaults() *VerificationRollout {
-	this := VerificationRollout{}
+func NewAnalysisRunBatchWithDefaults() *AnalysisRunBatch {
+	this := AnalysisRunBatch{}
 	return &this
 }
 
 // GetAbortRequestedAt returns the AbortRequestedAt field value if set, zero value otherwise.
-func (o *VerificationRollout) GetAbortRequestedAt() string {
+func (o *AnalysisRunBatch) GetAbortRequestedAt() string {
 	if o == nil || IsNil(o.AbortRequestedAt) {
 		var ret string
 		return ret
@@ -68,7 +68,7 @@ func (o *VerificationRollout) GetAbortRequestedAt() string {
 
 // GetAbortRequestedAtOk returns a tuple with the AbortRequestedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetAbortRequestedAtOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetAbortRequestedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.AbortRequestedAt) {
 		return nil, false
 	}
@@ -76,7 +76,7 @@ func (o *VerificationRollout) GetAbortRequestedAtOk() (*string, bool) {
 }
 
 // HasAbortRequestedAt returns a boolean if a field has been set.
-func (o *VerificationRollout) HasAbortRequestedAt() bool {
+func (o *AnalysisRunBatch) HasAbortRequestedAt() bool {
 	if o != nil && !IsNil(o.AbortRequestedAt) {
 		return true
 	}
@@ -85,12 +85,12 @@ func (o *VerificationRollout) HasAbortRequestedAt() bool {
 }
 
 // SetAbortRequestedAt gets a reference to the given string and assigns it to the AbortRequestedAt field.
-func (o *VerificationRollout) SetAbortRequestedAt(v string) {
+func (o *AnalysisRunBatch) SetAbortRequestedAt(v string) {
 	o.AbortRequestedAt = &v
 }
 
 // GetAbortRequestedBy returns the AbortRequestedBy field value if set, zero value otherwise.
-func (o *VerificationRollout) GetAbortRequestedBy() string {
+func (o *AnalysisRunBatch) GetAbortRequestedBy() string {
 	if o == nil || IsNil(o.AbortRequestedBy) {
 		var ret string
 		return ret
@@ -100,7 +100,7 @@ func (o *VerificationRollout) GetAbortRequestedBy() string {
 
 // GetAbortRequestedByOk returns a tuple with the AbortRequestedBy field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetAbortRequestedByOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetAbortRequestedByOk() (*string, bool) {
 	if o == nil || IsNil(o.AbortRequestedBy) {
 		return nil, false
 	}
@@ -108,7 +108,7 @@ func (o *VerificationRollout) GetAbortRequestedByOk() (*string, bool) {
 }
 
 // HasAbortRequestedBy returns a boolean if a field has been set.
-func (o *VerificationRollout) HasAbortRequestedBy() bool {
+func (o *AnalysisRunBatch) HasAbortRequestedBy() bool {
 	if o != nil && !IsNil(o.AbortRequestedBy) {
 		return true
 	}
@@ -117,12 +117,12 @@ func (o *VerificationRollout) HasAbortRequestedBy() bool {
 }
 
 // SetAbortRequestedBy gets a reference to the given string and assigns it to the AbortRequestedBy field.
-func (o *VerificationRollout) SetAbortRequestedBy(v string) {
+func (o *AnalysisRunBatch) SetAbortRequestedBy(v string) {
 	o.AbortRequestedBy = &v
 }
 
 // GetCreatedAt returns the CreatedAt field value if set, zero value otherwise.
-func (o *VerificationRollout) GetCreatedAt() string {
+func (o *AnalysisRunBatch) GetCreatedAt() string {
 	if o == nil || IsNil(o.CreatedAt) {
 		var ret string
 		return ret
@@ -132,7 +132,7 @@ func (o *VerificationRollout) GetCreatedAt() string {
 
 // GetCreatedAtOk returns a tuple with the CreatedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetCreatedAtOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetCreatedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.CreatedAt) {
 		return nil, false
 	}
@@ -140,7 +140,7 @@ func (o *VerificationRollout) GetCreatedAtOk() (*string, bool) {
 }
 
 // HasCreatedAt returns a boolean if a field has been set.
-func (o *VerificationRollout) HasCreatedAt() bool {
+func (o *AnalysisRunBatch) HasCreatedAt() bool {
 	if o != nil && !IsNil(o.CreatedAt) {
 		return true
 	}
@@ -149,12 +149,12 @@ func (o *VerificationRollout) HasCreatedAt() bool {
 }
 
 // SetCreatedAt gets a reference to the given string and assigns it to the CreatedAt field.
-func (o *VerificationRollout) SetCreatedAt(v string) {
+func (o *AnalysisRunBatch) SetCreatedAt(v string) {
 	o.CreatedAt = &v
 }
 
 // GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
-func (o *VerificationRollout) GetCreatedBy() string {
+func (o *AnalysisRunBatch) GetCreatedBy() string {
 	if o == nil || IsNil(o.CreatedBy) {
 		var ret string
 		return ret
@@ -164,7 +164,7 @@ func (o *VerificationRollout) GetCreatedBy() string {
 
 // GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetCreatedByOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetCreatedByOk() (*string, bool) {
 	if o == nil || IsNil(o.CreatedBy) {
 		return nil, false
 	}
@@ -172,7 +172,7 @@ func (o *VerificationRollout) GetCreatedByOk() (*string, bool) {
 }
 
 // HasCreatedBy returns a boolean if a field has been set.
-func (o *VerificationRollout) HasCreatedBy() bool {
+func (o *AnalysisRunBatch) HasCreatedBy() bool {
 	if o != nil && !IsNil(o.CreatedBy) {
 		return true
 	}
@@ -181,12 +181,12 @@ func (o *VerificationRollout) HasCreatedBy() bool {
 }
 
 // SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
-func (o *VerificationRollout) SetCreatedBy(v string) {
+func (o *AnalysisRunBatch) SetCreatedBy(v string) {
 	o.CreatedBy = &v
 }
 
 // GetFreightCollectionID returns the FreightCollectionID field value if set, zero value otherwise.
-func (o *VerificationRollout) GetFreightCollectionID() string {
+func (o *AnalysisRunBatch) GetFreightCollectionID() string {
 	if o == nil || IsNil(o.FreightCollectionID) {
 		var ret string
 		return ret
@@ -196,7 +196,7 @@ func (o *VerificationRollout) GetFreightCollectionID() string {
 
 // GetFreightCollectionIDOk returns a tuple with the FreightCollectionID field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetFreightCollectionIDOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetFreightCollectionIDOk() (*string, bool) {
 	if o == nil || IsNil(o.FreightCollectionID) {
 		return nil, false
 	}
@@ -204,7 +204,7 @@ func (o *VerificationRollout) GetFreightCollectionIDOk() (*string, bool) {
 }
 
 // HasFreightCollectionID returns a boolean if a field has been set.
-func (o *VerificationRollout) HasFreightCollectionID() bool {
+func (o *AnalysisRunBatch) HasFreightCollectionID() bool {
 	if o != nil && !IsNil(o.FreightCollectionID) {
 		return true
 	}
@@ -213,12 +213,12 @@ func (o *VerificationRollout) HasFreightCollectionID() bool {
 }
 
 // SetFreightCollectionID gets a reference to the given string and assigns it to the FreightCollectionID field.
-func (o *VerificationRollout) SetFreightCollectionID(v string) {
+func (o *AnalysisRunBatch) SetFreightCollectionID(v string) {
 	o.FreightCollectionID = &v
 }
 
 // GetId returns the Id field value if set, zero value otherwise.
-func (o *VerificationRollout) GetId() string {
+func (o *AnalysisRunBatch) GetId() string {
 	if o == nil || IsNil(o.Id) {
 		var ret string
 		return ret
@@ -228,7 +228,7 @@ func (o *VerificationRollout) GetId() string {
 
 // GetIdOk returns a tuple with the Id field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetIdOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetIdOk() (*string, bool) {
 	if o == nil || IsNil(o.Id) {
 		return nil, false
 	}
@@ -236,7 +236,7 @@ func (o *VerificationRollout) GetIdOk() (*string, bool) {
 }
 
 // HasId returns a boolean if a field has been set.
-func (o *VerificationRollout) HasId() bool {
+func (o *AnalysisRunBatch) HasId() bool {
 	if o != nil && !IsNil(o.Id) {
 		return true
 	}
@@ -245,12 +245,12 @@ func (o *VerificationRollout) HasId() bool {
 }
 
 // SetId gets a reference to the given string and assigns it to the Id field.
-func (o *VerificationRollout) SetId(v string) {
+func (o *AnalysisRunBatch) SetId(v string) {
 	o.Id = &v
 }
 
 // GetMaxConcurrent returns the MaxConcurrent field value if set, zero value otherwise.
-func (o *VerificationRollout) GetMaxConcurrent() int32 {
+func (o *AnalysisRunBatch) GetMaxConcurrent() int32 {
 	if o == nil || IsNil(o.MaxConcurrent) {
 		var ret int32
 		return ret
@@ -260,7 +260,7 @@ func (o *VerificationRollout) GetMaxConcurrent() int32 {
 
 // GetMaxConcurrentOk returns a tuple with the MaxConcurrent field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetMaxConcurrentOk() (*int32, bool) {
+func (o *AnalysisRunBatch) GetMaxConcurrentOk() (*int32, bool) {
 	if o == nil || IsNil(o.MaxConcurrent) {
 		return nil, false
 	}
@@ -268,7 +268,7 @@ func (o *VerificationRollout) GetMaxConcurrentOk() (*int32, bool) {
 }
 
 // HasMaxConcurrent returns a boolean if a field has been set.
-func (o *VerificationRollout) HasMaxConcurrent() bool {
+func (o *AnalysisRunBatch) HasMaxConcurrent() bool {
 	if o != nil && !IsNil(o.MaxConcurrent) {
 		return true
 	}
@@ -277,12 +277,12 @@ func (o *VerificationRollout) HasMaxConcurrent() bool {
 }
 
 // SetMaxConcurrent gets a reference to the given int32 and assigns it to the MaxConcurrent field.
-func (o *VerificationRollout) SetMaxConcurrent(v int32) {
+func (o *AnalysisRunBatch) SetMaxConcurrent(v int32) {
 	o.MaxConcurrent = &v
 }
 
 // GetMaxFailures returns the MaxFailures field value if set, zero value otherwise.
-func (o *VerificationRollout) GetMaxFailures() int32 {
+func (o *AnalysisRunBatch) GetMaxFailures() int32 {
 	if o == nil || IsNil(o.MaxFailures) {
 		var ret int32
 		return ret
@@ -292,7 +292,7 @@ func (o *VerificationRollout) GetMaxFailures() int32 {
 
 // GetMaxFailuresOk returns a tuple with the MaxFailures field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetMaxFailuresOk() (*int32, bool) {
+func (o *AnalysisRunBatch) GetMaxFailuresOk() (*int32, bool) {
 	if o == nil || IsNil(o.MaxFailures) {
 		return nil, false
 	}
@@ -300,7 +300,7 @@ func (o *VerificationRollout) GetMaxFailuresOk() (*int32, bool) {
 }
 
 // HasMaxFailures returns a boolean if a field has been set.
-func (o *VerificationRollout) HasMaxFailures() bool {
+func (o *AnalysisRunBatch) HasMaxFailures() bool {
 	if o != nil && !IsNil(o.MaxFailures) {
 		return true
 	}
@@ -309,12 +309,12 @@ func (o *VerificationRollout) HasMaxFailures() bool {
 }
 
 // SetMaxFailures gets a reference to the given int32 and assigns it to the MaxFailures field.
-func (o *VerificationRollout) SetMaxFailures(v int32) {
+func (o *AnalysisRunBatch) SetMaxFailures(v int32) {
 	o.MaxFailures = &v
 }
 
 // GetName returns the Name field value if set, zero value otherwise.
-func (o *VerificationRollout) GetName() string {
+func (o *AnalysisRunBatch) GetName() string {
 	if o == nil || IsNil(o.Name) {
 		var ret string
 		return ret
@@ -324,7 +324,7 @@ func (o *VerificationRollout) GetName() string {
 
 // GetNameOk returns a tuple with the Name field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetNameOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetNameOk() (*string, bool) {
 	if o == nil || IsNil(o.Name) {
 		return nil, false
 	}
@@ -332,7 +332,7 @@ func (o *VerificationRollout) GetNameOk() (*string, bool) {
 }
 
 // HasName returns a boolean if a field has been set.
-func (o *VerificationRollout) HasName() bool {
+func (o *AnalysisRunBatch) HasName() bool {
 	if o != nil && !IsNil(o.Name) {
 		return true
 	}
@@ -341,12 +341,12 @@ func (o *VerificationRollout) HasName() bool {
 }
 
 // SetName gets a reference to the given string and assigns it to the Name field.
-func (o *VerificationRollout) SetName(v string) {
+func (o *AnalysisRunBatch) SetName(v string) {
 	o.Name = &v
 }
 
 // GetProjectName returns the ProjectName field value if set, zero value otherwise.
-func (o *VerificationRollout) GetProjectName() string {
+func (o *AnalysisRunBatch) GetProjectName() string {
 	if o == nil || IsNil(o.ProjectName) {
 		var ret string
 		return ret
@@ -356,7 +356,7 @@ func (o *VerificationRollout) GetProjectName() string {
 
 // GetProjectNameOk returns a tuple with the ProjectName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetProjectNameOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetProjectNameOk() (*string, bool) {
 	if o == nil || IsNil(o.ProjectName) {
 		return nil, false
 	}
@@ -364,7 +364,7 @@ func (o *VerificationRollout) GetProjectNameOk() (*string, bool) {
 }
 
 // HasProjectName returns a boolean if a field has been set.
-func (o *VerificationRollout) HasProjectName() bool {
+func (o *AnalysisRunBatch) HasProjectName() bool {
 	if o != nil && !IsNil(o.ProjectName) {
 		return true
 	}
@@ -373,12 +373,12 @@ func (o *VerificationRollout) HasProjectName() bool {
 }
 
 // SetProjectName gets a reference to the given string and assigns it to the ProjectName field.
-func (o *VerificationRollout) SetProjectName(v string) {
+func (o *AnalysisRunBatch) SetProjectName(v string) {
 	o.ProjectName = &v
 }
 
 // GetPromotionName returns the PromotionName field value if set, zero value otherwise.
-func (o *VerificationRollout) GetPromotionName() string {
+func (o *AnalysisRunBatch) GetPromotionName() string {
 	if o == nil || IsNil(o.PromotionName) {
 		var ret string
 		return ret
@@ -388,7 +388,7 @@ func (o *VerificationRollout) GetPromotionName() string {
 
 // GetPromotionNameOk returns a tuple with the PromotionName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetPromotionNameOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetPromotionNameOk() (*string, bool) {
 	if o == nil || IsNil(o.PromotionName) {
 		return nil, false
 	}
@@ -396,7 +396,7 @@ func (o *VerificationRollout) GetPromotionNameOk() (*string, bool) {
 }
 
 // HasPromotionName returns a boolean if a field has been set.
-func (o *VerificationRollout) HasPromotionName() bool {
+func (o *AnalysisRunBatch) HasPromotionName() bool {
 	if o != nil && !IsNil(o.PromotionName) {
 		return true
 	}
@@ -405,12 +405,12 @@ func (o *VerificationRollout) HasPromotionName() bool {
 }
 
 // SetPromotionName gets a reference to the given string and assigns it to the PromotionName field.
-func (o *VerificationRollout) SetPromotionName(v string) {
+func (o *AnalysisRunBatch) SetPromotionName(v string) {
 	o.PromotionName = &v
 }
 
 // GetRolloutsControllerInstanceID returns the RolloutsControllerInstanceID field value if set, zero value otherwise.
-func (o *VerificationRollout) GetRolloutsControllerInstanceID() string {
+func (o *AnalysisRunBatch) GetRolloutsControllerInstanceID() string {
 	if o == nil || IsNil(o.RolloutsControllerInstanceID) {
 		var ret string
 		return ret
@@ -420,7 +420,7 @@ func (o *VerificationRollout) GetRolloutsControllerInstanceID() string {
 
 // GetRolloutsControllerInstanceIDOk returns a tuple with the RolloutsControllerInstanceID field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetRolloutsControllerInstanceIDOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetRolloutsControllerInstanceIDOk() (*string, bool) {
 	if o == nil || IsNil(o.RolloutsControllerInstanceID) {
 		return nil, false
 	}
@@ -428,7 +428,7 @@ func (o *VerificationRollout) GetRolloutsControllerInstanceIDOk() (*string, bool
 }
 
 // HasRolloutsControllerInstanceID returns a boolean if a field has been set.
-func (o *VerificationRollout) HasRolloutsControllerInstanceID() bool {
+func (o *AnalysisRunBatch) HasRolloutsControllerInstanceID() bool {
 	if o != nil && !IsNil(o.RolloutsControllerInstanceID) {
 		return true
 	}
@@ -437,12 +437,12 @@ func (o *VerificationRollout) HasRolloutsControllerInstanceID() bool {
 }
 
 // SetRolloutsControllerInstanceID gets a reference to the given string and assigns it to the RolloutsControllerInstanceID field.
-func (o *VerificationRollout) SetRolloutsControllerInstanceID(v string) {
+func (o *AnalysisRunBatch) SetRolloutsControllerInstanceID(v string) {
 	o.RolloutsControllerInstanceID = &v
 }
 
 // GetStageID returns the StageID field value if set, zero value otherwise.
-func (o *VerificationRollout) GetStageID() string {
+func (o *AnalysisRunBatch) GetStageID() string {
 	if o == nil || IsNil(o.StageID) {
 		var ret string
 		return ret
@@ -452,7 +452,7 @@ func (o *VerificationRollout) GetStageID() string {
 
 // GetStageIDOk returns a tuple with the StageID field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetStageIDOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetStageIDOk() (*string, bool) {
 	if o == nil || IsNil(o.StageID) {
 		return nil, false
 	}
@@ -460,7 +460,7 @@ func (o *VerificationRollout) GetStageIDOk() (*string, bool) {
 }
 
 // HasStageID returns a boolean if a field has been set.
-func (o *VerificationRollout) HasStageID() bool {
+func (o *AnalysisRunBatch) HasStageID() bool {
 	if o != nil && !IsNil(o.StageID) {
 		return true
 	}
@@ -469,12 +469,12 @@ func (o *VerificationRollout) HasStageID() bool {
 }
 
 // SetStageID gets a reference to the given string and assigns it to the StageID field.
-func (o *VerificationRollout) SetStageID(v string) {
+func (o *AnalysisRunBatch) SetStageID(v string) {
 	o.StageID = &v
 }
 
 // GetStageName returns the StageName field value if set, zero value otherwise.
-func (o *VerificationRollout) GetStageName() string {
+func (o *AnalysisRunBatch) GetStageName() string {
 	if o == nil || IsNil(o.StageName) {
 		var ret string
 		return ret
@@ -484,7 +484,7 @@ func (o *VerificationRollout) GetStageName() string {
 
 // GetStageNameOk returns a tuple with the StageName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetStageNameOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetStageNameOk() (*string, bool) {
 	if o == nil || IsNil(o.StageName) {
 		return nil, false
 	}
@@ -492,7 +492,7 @@ func (o *VerificationRollout) GetStageNameOk() (*string, bool) {
 }
 
 // HasStageName returns a boolean if a field has been set.
-func (o *VerificationRollout) HasStageName() bool {
+func (o *AnalysisRunBatch) HasStageName() bool {
 	if o != nil && !IsNil(o.StageName) {
 		return true
 	}
@@ -501,12 +501,12 @@ func (o *VerificationRollout) HasStageName() bool {
 }
 
 // SetStageName gets a reference to the given string and assigns it to the StageName field.
-func (o *VerificationRollout) SetStageName(v string) {
+func (o *AnalysisRunBatch) SetStageName(v string) {
 	o.StageName = &v
 }
 
 // GetStatusFinishedAt returns the StatusFinishedAt field value if set, zero value otherwise.
-func (o *VerificationRollout) GetStatusFinishedAt() string {
+func (o *AnalysisRunBatch) GetStatusFinishedAt() string {
 	if o == nil || IsNil(o.StatusFinishedAt) {
 		var ret string
 		return ret
@@ -516,7 +516,7 @@ func (o *VerificationRollout) GetStatusFinishedAt() string {
 
 // GetStatusFinishedAtOk returns a tuple with the StatusFinishedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetStatusFinishedAtOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetStatusFinishedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.StatusFinishedAt) {
 		return nil, false
 	}
@@ -524,7 +524,7 @@ func (o *VerificationRollout) GetStatusFinishedAtOk() (*string, bool) {
 }
 
 // HasStatusFinishedAt returns a boolean if a field has been set.
-func (o *VerificationRollout) HasStatusFinishedAt() bool {
+func (o *AnalysisRunBatch) HasStatusFinishedAt() bool {
 	if o != nil && !IsNil(o.StatusFinishedAt) {
 		return true
 	}
@@ -533,12 +533,12 @@ func (o *VerificationRollout) HasStatusFinishedAt() bool {
 }
 
 // SetStatusFinishedAt gets a reference to the given string and assigns it to the StatusFinishedAt field.
-func (o *VerificationRollout) SetStatusFinishedAt(v string) {
+func (o *AnalysisRunBatch) SetStatusFinishedAt(v string) {
 	o.StatusFinishedAt = &v
 }
 
 // GetStatusMessage returns the StatusMessage field value if set, zero value otherwise.
-func (o *VerificationRollout) GetStatusMessage() string {
+func (o *AnalysisRunBatch) GetStatusMessage() string {
 	if o == nil || IsNil(o.StatusMessage) {
 		var ret string
 		return ret
@@ -548,7 +548,7 @@ func (o *VerificationRollout) GetStatusMessage() string {
 
 // GetStatusMessageOk returns a tuple with the StatusMessage field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetStatusMessageOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetStatusMessageOk() (*string, bool) {
 	if o == nil || IsNil(o.StatusMessage) {
 		return nil, false
 	}
@@ -556,7 +556,7 @@ func (o *VerificationRollout) GetStatusMessageOk() (*string, bool) {
 }
 
 // HasStatusMessage returns a boolean if a field has been set.
-func (o *VerificationRollout) HasStatusMessage() bool {
+func (o *AnalysisRunBatch) HasStatusMessage() bool {
 	if o != nil && !IsNil(o.StatusMessage) {
 		return true
 	}
@@ -565,12 +565,12 @@ func (o *VerificationRollout) HasStatusMessage() bool {
 }
 
 // SetStatusMessage gets a reference to the given string and assigns it to the StatusMessage field.
-func (o *VerificationRollout) SetStatusMessage(v string) {
+func (o *AnalysisRunBatch) SetStatusMessage(v string) {
 	o.StatusMessage = &v
 }
 
 // GetStatusPhase returns the StatusPhase field value if set, zero value otherwise.
-func (o *VerificationRollout) GetStatusPhase() string {
+func (o *AnalysisRunBatch) GetStatusPhase() string {
 	if o == nil || IsNil(o.StatusPhase) {
 		var ret string
 		return ret
@@ -580,7 +580,7 @@ func (o *VerificationRollout) GetStatusPhase() string {
 
 // GetStatusPhaseOk returns a tuple with the StatusPhase field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetStatusPhaseOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetStatusPhaseOk() (*string, bool) {
 	if o == nil || IsNil(o.StatusPhase) {
 		return nil, false
 	}
@@ -588,7 +588,7 @@ func (o *VerificationRollout) GetStatusPhaseOk() (*string, bool) {
 }
 
 // HasStatusPhase returns a boolean if a field has been set.
-func (o *VerificationRollout) HasStatusPhase() bool {
+func (o *AnalysisRunBatch) HasStatusPhase() bool {
 	if o != nil && !IsNil(o.StatusPhase) {
 		return true
 	}
@@ -597,12 +597,12 @@ func (o *VerificationRollout) HasStatusPhase() bool {
 }
 
 // SetStatusPhase gets a reference to the given string and assigns it to the StatusPhase field.
-func (o *VerificationRollout) SetStatusPhase(v string) {
+func (o *AnalysisRunBatch) SetStatusPhase(v string) {
 	o.StatusPhase = &v
 }
 
 // GetStatusStartedAt returns the StatusStartedAt field value if set, zero value otherwise.
-func (o *VerificationRollout) GetStatusStartedAt() string {
+func (o *AnalysisRunBatch) GetStatusStartedAt() string {
 	if o == nil || IsNil(o.StatusStartedAt) {
 		var ret string
 		return ret
@@ -612,7 +612,7 @@ func (o *VerificationRollout) GetStatusStartedAt() string {
 
 // GetStatusStartedAtOk returns a tuple with the StatusStartedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetStatusStartedAtOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetStatusStartedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.StatusStartedAt) {
 		return nil, false
 	}
@@ -620,7 +620,7 @@ func (o *VerificationRollout) GetStatusStartedAtOk() (*string, bool) {
 }
 
 // HasStatusStartedAt returns a boolean if a field has been set.
-func (o *VerificationRollout) HasStatusStartedAt() bool {
+func (o *AnalysisRunBatch) HasStatusStartedAt() bool {
 	if o != nil && !IsNil(o.StatusStartedAt) {
 		return true
 	}
@@ -629,12 +629,12 @@ func (o *VerificationRollout) HasStatusStartedAt() bool {
 }
 
 // SetStatusStartedAt gets a reference to the given string and assigns it to the StatusStartedAt field.
-func (o *VerificationRollout) SetStatusStartedAt(v string) {
+func (o *AnalysisRunBatch) SetStatusStartedAt(v string) {
 	o.StatusStartedAt = &v
 }
 
 // GetUpdatedAt returns the UpdatedAt field value if set, zero value otherwise.
-func (o *VerificationRollout) GetUpdatedAt() string {
+func (o *AnalysisRunBatch) GetUpdatedAt() string {
 	if o == nil || IsNil(o.UpdatedAt) {
 		var ret string
 		return ret
@@ -644,7 +644,7 @@ func (o *VerificationRollout) GetUpdatedAt() string {
 
 // GetUpdatedAtOk returns a tuple with the UpdatedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRollout) GetUpdatedAtOk() (*string, bool) {
+func (o *AnalysisRunBatch) GetUpdatedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.UpdatedAt) {
 		return nil, false
 	}
@@ -652,7 +652,7 @@ func (o *VerificationRollout) GetUpdatedAtOk() (*string, bool) {
 }
 
 // HasUpdatedAt returns a boolean if a field has been set.
-func (o *VerificationRollout) HasUpdatedAt() bool {
+func (o *AnalysisRunBatch) HasUpdatedAt() bool {
 	if o != nil && !IsNil(o.UpdatedAt) {
 		return true
 	}
@@ -661,11 +661,11 @@ func (o *VerificationRollout) HasUpdatedAt() bool {
 }
 
 // SetUpdatedAt gets a reference to the given string and assigns it to the UpdatedAt field.
-func (o *VerificationRollout) SetUpdatedAt(v string) {
+func (o *AnalysisRunBatch) SetUpdatedAt(v string) {
 	o.UpdatedAt = &v
 }
 
-func (o VerificationRollout) MarshalJSON() ([]byte, error) {
+func (o AnalysisRunBatch) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -673,7 +673,7 @@ func (o VerificationRollout) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o VerificationRollout) ToMap() (map[string]interface{}, error) {
+func (o AnalysisRunBatch) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.AbortRequestedAt) {
 		toSerialize["abortRequestedAt"] = o.AbortRequestedAt
@@ -735,38 +735,38 @@ func (o VerificationRollout) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-type NullableVerificationRollout struct {
-	value *VerificationRollout
+type NullableAnalysisRunBatch struct {
+	value *AnalysisRunBatch
 	isSet bool
 }
 
-func (v NullableVerificationRollout) Get() *VerificationRollout {
+func (v NullableAnalysisRunBatch) Get() *AnalysisRunBatch {
 	return v.value
 }
 
-func (v *NullableVerificationRollout) Set(val *VerificationRollout) {
+func (v *NullableAnalysisRunBatch) Set(val *AnalysisRunBatch) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableVerificationRollout) IsSet() bool {
+func (v NullableAnalysisRunBatch) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableVerificationRollout) Unset() {
+func (v *NullableAnalysisRunBatch) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableVerificationRollout(val *VerificationRollout) *NullableVerificationRollout {
-	return &NullableVerificationRollout{value: val, isSet: true}
+func NewNullableAnalysisRunBatch(val *AnalysisRunBatch) *NullableAnalysisRunBatch {
+	return &NullableAnalysisRunBatch{value: val, isSet: true}
 }
 
-func (v NullableVerificationRollout) MarshalJSON() ([]byte, error) {
+func (v NullableAnalysisRunBatch) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableVerificationRollout) UnmarshalJSON(src []byte) error {
+func (v *NullableAnalysisRunBatch) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

@@ -14,11 +14,11 @@ import (
 	"encoding/json"
 )
 
-// checks if the CreateVerificationRolloutRequest type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &CreateVerificationRolloutRequest{}
+// checks if the CreateAnalysisRunBatchRequest type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &CreateAnalysisRunBatchRequest{}
 
-// CreateVerificationRolloutRequest struct for CreateVerificationRolloutRequest
-type CreateVerificationRolloutRequest struct {
+// CreateAnalysisRunBatchRequest struct for CreateAnalysisRunBatchRequest
+type CreateAnalysisRunBatchRequest struct {
 	// FreightCollection is the ID of the FreightCollection to verify. It must be the one the Stage holds.
 	FreightCollection *string `json:"freightCollection,omitempty"`
 	// Promotion optionally names the Promotion or PromotionRollout that last put the Freight in the Stage. It is recorded as a note.
@@ -29,25 +29,25 @@ type CreateVerificationRolloutRequest struct {
 	Stage *string `json:"stage,omitempty"`
 }
 
-// NewCreateVerificationRolloutRequest instantiates a new CreateVerificationRolloutRequest object
+// NewCreateAnalysisRunBatchRequest instantiates a new CreateAnalysisRunBatchRequest object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCreateVerificationRolloutRequest() *CreateVerificationRolloutRequest {
-	this := CreateVerificationRolloutRequest{}
+func NewCreateAnalysisRunBatchRequest() *CreateAnalysisRunBatchRequest {
+	this := CreateAnalysisRunBatchRequest{}
 	return &this
 }
 
-// NewCreateVerificationRolloutRequestWithDefaults instantiates a new CreateVerificationRolloutRequest object
+// NewCreateAnalysisRunBatchRequestWithDefaults instantiates a new CreateAnalysisRunBatchRequest object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewCreateVerificationRolloutRequestWithDefaults() *CreateVerificationRolloutRequest {
-	this := CreateVerificationRolloutRequest{}
+func NewCreateAnalysisRunBatchRequestWithDefaults() *CreateAnalysisRunBatchRequest {
+	this := CreateAnalysisRunBatchRequest{}
 	return &this
 }
 
 // GetFreightCollection returns the FreightCollection field value if set, zero value otherwise.
-func (o *CreateVerificationRolloutRequest) GetFreightCollection() string {
+func (o *CreateAnalysisRunBatchRequest) GetFreightCollection() string {
 	if o == nil || IsNil(o.FreightCollection) {
 		var ret string
 		return ret
@@ -57,7 +57,7 @@ func (o *CreateVerificationRolloutRequest) GetFreightCollection() string {
 
 // GetFreightCollectionOk returns a tuple with the FreightCollection field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateVerificationRolloutRequest) GetFreightCollectionOk() (*string, bool) {
+func (o *CreateAnalysisRunBatchRequest) GetFreightCollectionOk() (*string, bool) {
 	if o == nil || IsNil(o.FreightCollection) {
 		return nil, false
 	}
@@ -65,7 +65,7 @@ func (o *CreateVerificationRolloutRequest) GetFreightCollectionOk() (*string, bo
 }
 
 // HasFreightCollection returns a boolean if a field has been set.
-func (o *CreateVerificationRolloutRequest) HasFreightCollection() bool {
+func (o *CreateAnalysisRunBatchRequest) HasFreightCollection() bool {
 	if o != nil && !IsNil(o.FreightCollection) {
 		return true
 	}
@@ -74,12 +74,12 @@ func (o *CreateVerificationRolloutRequest) HasFreightCollection() bool {
 }
 
 // SetFreightCollection gets a reference to the given string and assigns it to the FreightCollection field.
-func (o *CreateVerificationRolloutRequest) SetFreightCollection(v string) {
+func (o *CreateAnalysisRunBatchRequest) SetFreightCollection(v string) {
 	o.FreightCollection = &v
 }
 
 // GetPromotion returns the Promotion field value if set, zero value otherwise.
-func (o *CreateVerificationRolloutRequest) GetPromotion() string {
+func (o *CreateAnalysisRunBatchRequest) GetPromotion() string {
 	if o == nil || IsNil(o.Promotion) {
 		var ret string
 		return ret
@@ -89,7 +89,7 @@ func (o *CreateVerificationRolloutRequest) GetPromotion() string {
 
 // GetPromotionOk returns a tuple with the Promotion field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateVerificationRolloutRequest) GetPromotionOk() (*string, bool) {
+func (o *CreateAnalysisRunBatchRequest) GetPromotionOk() (*string, bool) {
 	if o == nil || IsNil(o.Promotion) {
 		return nil, false
 	}
@@ -97,7 +97,7 @@ func (o *CreateVerificationRolloutRequest) GetPromotionOk() (*string, bool) {
 }
 
 // HasPromotion returns a boolean if a field has been set.
-func (o *CreateVerificationRolloutRequest) HasPromotion() bool {
+func (o *CreateAnalysisRunBatchRequest) HasPromotion() bool {
 	if o != nil && !IsNil(o.Promotion) {
 		return true
 	}
@@ -106,12 +106,12 @@ func (o *CreateVerificationRolloutRequest) HasPromotion() bool {
 }
 
 // SetPromotion gets a reference to the given string and assigns it to the Promotion field.
-func (o *CreateVerificationRolloutRequest) SetPromotion(v string) {
+func (o *CreateAnalysisRunBatchRequest) SetPromotion(v string) {
 	o.Promotion = &v
 }
 
 // GetRolloutsControllerInstanceID returns the RolloutsControllerInstanceID field value if set, zero value otherwise.
-func (o *CreateVerificationRolloutRequest) GetRolloutsControllerInstanceID() string {
+func (o *CreateAnalysisRunBatchRequest) GetRolloutsControllerInstanceID() string {
 	if o == nil || IsNil(o.RolloutsControllerInstanceID) {
 		var ret string
 		return ret
@@ -121,7 +121,7 @@ func (o *CreateVerificationRolloutRequest) GetRolloutsControllerInstanceID() str
 
 // GetRolloutsControllerInstanceIDOk returns a tuple with the RolloutsControllerInstanceID field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateVerificationRolloutRequest) GetRolloutsControllerInstanceIDOk() (*string, bool) {
+func (o *CreateAnalysisRunBatchRequest) GetRolloutsControllerInstanceIDOk() (*string, bool) {
 	if o == nil || IsNil(o.RolloutsControllerInstanceID) {
 		return nil, false
 	}
@@ -129,7 +129,7 @@ func (o *CreateVerificationRolloutRequest) GetRolloutsControllerInstanceIDOk() (
 }
 
 // HasRolloutsControllerInstanceID returns a boolean if a field has been set.
-func (o *CreateVerificationRolloutRequest) HasRolloutsControllerInstanceID() bool {
+func (o *CreateAnalysisRunBatchRequest) HasRolloutsControllerInstanceID() bool {
 	if o != nil && !IsNil(o.RolloutsControllerInstanceID) {
 		return true
 	}
@@ -138,12 +138,12 @@ func (o *CreateVerificationRolloutRequest) HasRolloutsControllerInstanceID() boo
 }
 
 // SetRolloutsControllerInstanceID gets a reference to the given string and assigns it to the RolloutsControllerInstanceID field.
-func (o *CreateVerificationRolloutRequest) SetRolloutsControllerInstanceID(v string) {
+func (o *CreateAnalysisRunBatchRequest) SetRolloutsControllerInstanceID(v string) {
 	o.RolloutsControllerInstanceID = &v
 }
 
 // GetStage returns the Stage field value if set, zero value otherwise.
-func (o *CreateVerificationRolloutRequest) GetStage() string {
+func (o *CreateAnalysisRunBatchRequest) GetStage() string {
 	if o == nil || IsNil(o.Stage) {
 		var ret string
 		return ret
@@ -153,7 +153,7 @@ func (o *CreateVerificationRolloutRequest) GetStage() string {
 
 // GetStageOk returns a tuple with the Stage field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateVerificationRolloutRequest) GetStageOk() (*string, bool) {
+func (o *CreateAnalysisRunBatchRequest) GetStageOk() (*string, bool) {
 	if o == nil || IsNil(o.Stage) {
 		return nil, false
 	}
@@ -161,7 +161,7 @@ func (o *CreateVerificationRolloutRequest) GetStageOk() (*string, bool) {
 }
 
 // HasStage returns a boolean if a field has been set.
-func (o *CreateVerificationRolloutRequest) HasStage() bool {
+func (o *CreateAnalysisRunBatchRequest) HasStage() bool {
 	if o != nil && !IsNil(o.Stage) {
 		return true
 	}
@@ -170,11 +170,11 @@ func (o *CreateVerificationRolloutRequest) HasStage() bool {
 }
 
 // SetStage gets a reference to the given string and assigns it to the Stage field.
-func (o *CreateVerificationRolloutRequest) SetStage(v string) {
+func (o *CreateAnalysisRunBatchRequest) SetStage(v string) {
 	o.Stage = &v
 }
 
-func (o CreateVerificationRolloutRequest) MarshalJSON() ([]byte, error) {
+func (o CreateAnalysisRunBatchRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -182,7 +182,7 @@ func (o CreateVerificationRolloutRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o CreateVerificationRolloutRequest) ToMap() (map[string]interface{}, error) {
+func (o CreateAnalysisRunBatchRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.FreightCollection) {
 		toSerialize["freightCollection"] = o.FreightCollection
@@ -199,38 +199,38 @@ func (o CreateVerificationRolloutRequest) ToMap() (map[string]interface{}, error
 	return toSerialize, nil
 }
 
-type NullableCreateVerificationRolloutRequest struct {
-	value *CreateVerificationRolloutRequest
+type NullableCreateAnalysisRunBatchRequest struct {
+	value *CreateAnalysisRunBatchRequest
 	isSet bool
 }
 
-func (v NullableCreateVerificationRolloutRequest) Get() *CreateVerificationRolloutRequest {
+func (v NullableCreateAnalysisRunBatchRequest) Get() *CreateAnalysisRunBatchRequest {
 	return v.value
 }
 
-func (v *NullableCreateVerificationRolloutRequest) Set(val *CreateVerificationRolloutRequest) {
+func (v *NullableCreateAnalysisRunBatchRequest) Set(val *CreateAnalysisRunBatchRequest) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableCreateVerificationRolloutRequest) IsSet() bool {
+func (v NullableCreateAnalysisRunBatchRequest) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableCreateVerificationRolloutRequest) Unset() {
+func (v *NullableCreateAnalysisRunBatchRequest) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableCreateVerificationRolloutRequest(val *CreateVerificationRolloutRequest) *NullableCreateVerificationRolloutRequest {
-	return &NullableCreateVerificationRolloutRequest{value: val, isSet: true}
+func NewNullableCreateAnalysisRunBatchRequest(val *CreateAnalysisRunBatchRequest) *NullableCreateAnalysisRunBatchRequest {
+	return &NullableCreateAnalysisRunBatchRequest{value: val, isSet: true}
 }
 
-func (v NullableCreateVerificationRolloutRequest) MarshalJSON() ([]byte, error) {
+func (v NullableCreateAnalysisRunBatchRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableCreateVerificationRolloutRequest) UnmarshalJSON(src []byte) error {
+func (v *NullableCreateAnalysisRunBatchRequest) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

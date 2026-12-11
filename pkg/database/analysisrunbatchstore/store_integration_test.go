@@ -1,6 +1,6 @@
 //go:build integration && db
 
-package verificationrolloutstore
+package analysisrunbatchstore
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 )
 
 // forProject returns the events published about the Project's
-// VerificationRollouts, in the order they were published.
+// AnalysisRunBatches, in the order they were published.
 func forProject(t *testing.T, sender *fake.Sender, project string) []published {
 	t.Helper()
 	var events []published
@@ -34,7 +34,7 @@ func forProject(t *testing.T, sender *fake.Sender, project string) []published {
 // its times in time.Local, but one decoded from an event's JSON has them in
 // UTC, so rows are compared in UTC to compare their instants, not their
 // locations.
-func inUTC(row database.VerificationRolloutRow) database.VerificationRolloutRow {
+func inUTC(row database.AnalysisRunBatchRow) database.AnalysisRunBatchRow {
 	row.CreatedAt = row.CreatedAt.UTC()
 	row.UpdatedAt = row.UpdatedAt.UTC()
 	for _, at := range []**time.Time{
@@ -48,7 +48,7 @@ func inUTC(row database.VerificationRolloutRow) database.VerificationRolloutRow 
 	return row
 }
 
-func rolloutNames(rows []database.VerificationRolloutRow) []string {
+func batchNames(rows []database.AnalysisRunBatchRow) []string {
 	names := make([]string, len(rows))
 	for i, row := range rows {
 		names[i] = row.Name
@@ -56,7 +56,7 @@ func rolloutNames(rows []database.VerificationRolloutRow) []string {
 	return names
 }
 
-func targetNames(rows []database.VerificationRolloutTargetRow) []string {
+func targetNames(rows []database.AnalysisRunBatchTargetRow) []string {
 	names := make([]string, len(rows))
 	for i, row := range rows {
 		names[i] = row.TargetName
@@ -88,9 +88,9 @@ func TestStoreIntegration(t *testing.T) {
 		}
 		return ids
 	}
-	// seedStage records a Stage as the mirror would, under the given UID. A
-	// VerificationRollout references its Stage's mirrored row, so one must
-	// exist before a VerificationRollout for the Stage can be created.
+	// seedStage records a Stage as the mirror would, under the given UID. An
+	// AnalysisRunBatch references its Stage's mirrored row, so one must
+	// exist before an AnalysisRunBatch for the Stage can be created.
 	seedStage := func(t *testing.T, project, name, uid string) {
 		t.Helper()
 		require.NoError(t, queries.DeleteReplacedStage(ctx, database.DeleteReplacedStageParams{
@@ -106,7 +106,7 @@ func TestStoreIntegration(t *testing.T) {
 		}))
 	}
 	// Every case below but those about the mirror itself creates
-	// VerificationRollouts for these Stages in a Project of its own.
+	// AnalysisRunBatches for these Stages in a Project of its own.
 	for _, project := range []string{
 		"create", "empty", "unique-a", "unique-b", "vanished", "superseded",
 		"outlives", "list", "open", "update", "targets", "bad",
@@ -115,8 +115,8 @@ func TestStoreIntegration(t *testing.T) {
 			seedStage(t, project, stage, project+"/"+stage)
 		}
 	}
-	newRollout := func(stage, name string) database.VerificationRolloutRow {
-		return database.VerificationRolloutRow{
+	newBatch := func(stage, name string) database.AnalysisRunBatchRow {
+		return database.AnalysisRunBatchRow{
 			Name:                         name,
 			StageName:                    stage,
 			FreightCollectionID:          "collection-1",
@@ -127,14 +127,14 @@ func TestStoreIntegration(t *testing.T) {
 			CreatedBy:                    "tester",
 		}
 	}
-	// setPhase writes the phase to the named VerificationRollout,
+	// setPhase writes the phase to the named AnalysisRunBatch,
 	// unconditionally.
-	setPhase := func(t *testing.T, project, name, phase string) database.VerificationRolloutRow {
+	setPhase := func(t *testing.T, project, name, phase string) database.AnalysisRunBatchRow {
 		t.Helper()
 		row, err := store.UpdateStatus(
 			ctx,
 			project,
-			database.VerificationRolloutRow{Name: name, StatusPhase: phase},
+			database.AnalysisRunBatchRow{Name: name, StatusPhase: phase},
 			nil,
 		)
 		require.NoError(t, err)
@@ -149,48 +149,48 @@ func TestStoreIntegration(t *testing.T) {
 			name: "create returns the stored row and records its Targets by name",
 			run: func(t *testing.T) {
 				ids := seedTargets(t, "create", "us-west", "us-east")
-				rollout, err := store.Create(
+				batch, err := store.Create(
 					ctx,
 					"create",
-					newRollout("prod", "prod.01A.abc"),
+					newBatch("prod", "prod.01A.abc"),
 					[]uuid.UUID{ids["us-west"], ids["us-east"], ids["us-west"]},
 				)
 				require.NoError(t, err)
-				require.NotEqual(t, uuid.Nil, rollout.ID)
-				require.Equal(t, "create", rollout.ProjectName)
-				require.Equal(t, "prod.01A.abc", rollout.Name)
-				require.Equal(t, "create/prod", rollout.StageID)
-				require.Equal(t, "prod", rollout.StageName)
-				require.Equal(t, "collection-1", rollout.FreightCollectionID)
-				require.Equal(t, "prod.01A.def", rollout.PromotionName)
-				require.Equal(t, "shard-a", rollout.RolloutsControllerInstanceID)
-				require.EqualValues(t, 2, rollout.MaxConcurrent)
-				require.EqualValues(t, 1, rollout.MaxFailures)
-				require.Equal(t, "tester", rollout.CreatedBy)
-				require.False(t, rollout.CreatedAt.IsZero())
-				require.True(t, rollout.CreatedAt.Equal(rollout.UpdatedAt))
-				require.Equal(t, "Pending", rollout.StatusPhase)
-				require.Empty(t, rollout.StatusMessage)
-				require.Nil(t, rollout.StatusStartedAt)
-				require.Nil(t, rollout.StatusFinishedAt)
-				require.Nil(t, rollout.AbortRequestedAt)
-				require.Empty(t, rollout.AbortRequestedBy)
+				require.NotEqual(t, uuid.Nil, batch.ID)
+				require.Equal(t, "create", batch.ProjectName)
+				require.Equal(t, "prod.01A.abc", batch.Name)
+				require.Equal(t, "create/prod", batch.StageID)
+				require.Equal(t, "prod", batch.StageName)
+				require.Equal(t, "collection-1", batch.FreightCollectionID)
+				require.Equal(t, "prod.01A.def", batch.PromotionName)
+				require.Equal(t, "shard-a", batch.RolloutsControllerInstanceID)
+				require.EqualValues(t, 2, batch.MaxConcurrent)
+				require.EqualValues(t, 1, batch.MaxFailures)
+				require.Equal(t, "tester", batch.CreatedBy)
+				require.False(t, batch.CreatedAt.IsZero())
+				require.True(t, batch.CreatedAt.Equal(batch.UpdatedAt))
+				require.Equal(t, "Pending", batch.StatusPhase)
+				require.Empty(t, batch.StatusMessage)
+				require.Nil(t, batch.StatusStartedAt)
+				require.Nil(t, batch.StatusFinishedAt)
+				require.Nil(t, batch.AbortRequestedAt)
+				require.Empty(t, batch.AbortRequestedBy)
 
 				// The creation is announced with the row as stored.
 				published := forProject(t, events, "create")
 				require.Len(t, published, 1)
 				require.Equal(
 					t,
-					"akuity.kargo.internal.verification.rollout.created",
+					"akuity.kargo.internal.analysis.run.batch.created",
 					published[0].subject,
 				)
 				require.Equal(t, nats.Created, published[0].event.Kind)
 				require.Equal(t, Key{Project: "create", Name: "prod.01A.abc"}, published[0].event.Key)
-				require.Equal(t, inUTC(rollout), inUTC(*published[0].event.New))
+				require.Equal(t, inUTC(batch), inUTC(*published[0].event.New))
 
 				fetched, err := store.Get(ctx, "create", "prod.01A.abc")
 				require.NoError(t, err)
-				require.Equal(t, rollout, fetched)
+				require.Equal(t, batch, fetched)
 
 				// One row per Target, however often its id was given, in
 				// name order, with nothing yet to say about any of them.
@@ -198,16 +198,16 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(
 					t,
-					[]database.VerificationRolloutTargetRow{
+					[]database.AnalysisRunBatchTargetRow{
 						{
-							VerificationRolloutID: rollout.ID,
-							TargetName:            "us-east",
-							TargetID:              new(ids["us-east"]),
+							AnalysisRunBatchID: batch.ID,
+							TargetName:         "us-east",
+							TargetID:           new(ids["us-east"]),
 						},
 						{
-							VerificationRolloutID: rollout.ID,
-							TargetName:            "us-west",
-							TargetID:              new(ids["us-west"]),
+							AnalysisRunBatchID: batch.ID,
+							TargetName:         "us-west",
+							TargetID:           new(ids["us-west"]),
 						},
 					},
 					recorded,
@@ -217,7 +217,7 @@ func TestStoreIntegration(t *testing.T) {
 		{
 			name: "a Stage the mirror has not recorded yet is refused and nothing is written",
 			run: func(t *testing.T) {
-				_, err := store.Create(ctx, "unmirrored", newRollout("prod", "prod.01A.abc"), nil)
+				_, err := store.Create(ctx, "unmirrored", newBatch("prod", "prod.01A.abc"), nil)
 				require.ErrorIs(t, err, database.ErrNotMirrored)
 				require.ErrorContains(t, err, `Stage "prod"`)
 				_, err = store.Get(ctx, "unmirrored", "prod.01A.abc")
@@ -231,13 +231,13 @@ func TestStoreIntegration(t *testing.T) {
 				ids := seedTargets(t, "stale", "us-east")
 				seedStage(t, "stale", "prod", "stale-old-uid")
 				_, err := store.Create(
-					ctx, "stale", newRollout("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
+					ctx, "stale", newBatch("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
 				)
 				require.NoError(t, err)
 				// The Stage was deleted and created again, and the mirror
 				// still holds the old Stage's row. A verification of the new
 				// Stage attached to it would be deleted with it.
-				recreated := newRollout("prod", "prod.01B.abc")
+				recreated := newBatch("prod", "prod.01B.abc")
 				recreated.StageID = "stale-new-uid"
 				_, err = store.Create(ctx, "stale", recreated, []uuid.UUID{ids["us-east"]})
 				require.ErrorIs(t, err, database.ErrNotMirrored)
@@ -251,7 +251,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.Nil(t, older.AbortRequestedAt)
 				require.Len(t, forProject(t, events, "stale"), 1)
 				// The UID of the Stage the row mirrors is accepted.
-				matching := newRollout("prod", "prod.01C.abc")
+				matching := newBatch("prod", "prod.01C.abc")
 				matching.StageID = "stale-old-uid"
 				created, err := store.Create(ctx, "stale", matching, []uuid.UUID{ids["us-east"]})
 				require.NoError(t, err)
@@ -266,13 +266,13 @@ func TestStoreIntegration(t *testing.T) {
 				require.NoError(t, err)
 				defer func() { _ = tx.Rollback(ctx) }()
 				// The transaction's own clock stops here, before the first
-				// VerificationRollout exists.
+				// AnalysisRunBatch exists.
 				_, err = tx.Exec(ctx, "SELECT CURRENT_TIMESTAMP")
 				require.NoError(t, err)
-				first, err := store.Create(ctx, "ordered", newRollout("prod", "prod.01A.abc"), nil)
+				first, err := store.Create(ctx, "ordered", newBatch("prod", "prod.01A.abc"), nil)
 				require.NoError(t, err)
 				second, err := New(queries.WithTx(tx), nil).Create(
-					ctx, "ordered", newRollout("prod", "prod.01B.abc"), nil,
+					ctx, "ordered", newBatch("prod", "prod.01B.abc"), nil,
 				)
 				require.NoError(t, err)
 				require.NoError(t, tx.Commit(ctx))
@@ -289,13 +289,13 @@ func TestStoreIntegration(t *testing.T) {
 					Limit:             1,
 				})
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01B.abc"}, rolloutNames(latest))
+				require.Equal(t, []string{"prod.01B.abc"}, batchNames(latest))
 			},
 		},
 		{
 			name: "one created with no Targets has none",
 			run: func(t *testing.T) {
-				_, err := store.Create(ctx, "empty", newRollout("prod", "prod.01A.abc"), nil)
+				_, err := store.Create(ctx, "empty", newBatch("prod", "prod.01A.abc"), nil)
 				require.NoError(t, err)
 				recorded, err := store.ListTargets(ctx, "empty", "prod.01A.abc")
 				require.NoError(t, err)
@@ -309,11 +309,11 @@ func TestStoreIntegration(t *testing.T) {
 		{
 			name: "names are unique within a Project only",
 			run: func(t *testing.T) {
-				_, err := store.Create(ctx, "unique-a", newRollout("prod", "prod.01A.abc"), nil)
+				_, err := store.Create(ctx, "unique-a", newBatch("prod", "prod.01A.abc"), nil)
 				require.NoError(t, err)
-				_, err = store.Create(ctx, "unique-a", newRollout("staging", "prod.01A.abc"), nil)
+				_, err = store.Create(ctx, "unique-a", newBatch("staging", "prod.01A.abc"), nil)
 				require.ErrorIs(t, err, database.ErrAlreadyExists)
-				_, err = store.Create(ctx, "unique-b", newRollout("prod", "prod.01A.abc"), nil)
+				_, err = store.Create(ctx, "unique-b", newBatch("prod", "prod.01A.abc"), nil)
 				require.NoError(t, err)
 			},
 		},
@@ -322,7 +322,7 @@ func TestStoreIntegration(t *testing.T) {
 			run: func(t *testing.T) {
 				ids := seedTargets(t, "vanished", "us-east")
 				elsewhere := seedTargets(t, "vanished-elsewhere", "eu-west")
-				first, err := store.Create(ctx, "vanished", newRollout("prod", "prod.01A.abc"), nil)
+				first, err := store.Create(ctx, "vanished", newBatch("prod", "prod.01A.abc"), nil)
 				require.NoError(t, err)
 				for _, missing := range []uuid.UUID{
 					// One that does not exist, and another Project's.
@@ -332,7 +332,7 @@ func TestStoreIntegration(t *testing.T) {
 					_, err = store.Create(
 						ctx,
 						"vanished",
-						newRollout("prod", "prod.01B.abc"),
+						newBatch("prod", "prod.01B.abc"),
 						[]uuid.UUID{ids["us-east"], missing},
 					)
 					require.ErrorIs(t, err, database.ErrConflict)
@@ -350,14 +350,14 @@ func TestStoreIntegration(t *testing.T) {
 		{
 			name: "creating one asks the Stage's older open ones to abort",
 			run: func(t *testing.T) {
-				create := func(stage, name, by string) database.VerificationRolloutRow {
-					row := newRollout(stage, name)
+				create := func(stage, name, by string) database.AnalysisRunBatchRow {
+					row := newBatch(stage, name)
 					row.CreatedBy = by
 					created, err := store.Create(ctx, "superseded", row, nil)
 					require.NoError(t, err)
 					return created
 				}
-				get := func(name string) database.VerificationRolloutRow {
+				get := func(name string) database.AnalysisRunBatchRow {
 					row, err := store.Get(ctx, "superseded", name)
 					require.NoError(t, err)
 					return row
@@ -390,7 +390,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.Equal(t, "Aborted", ended.StatusPhase)
 				require.Equal(
 					t,
-					`Superseded by VerificationRollout "prod.01D.abc" before it started`,
+					`Superseded by AnalysisRunBatch "prod.01D.abc" before it started`,
 					ended.StatusMessage,
 				)
 				require.NotNil(t, ended.StatusFinishedAt)
@@ -413,27 +413,27 @@ func TestStoreIntegration(t *testing.T) {
 				ids := seedTargets(t, "recreated", "us-east")
 				seedStage(t, "recreated", "prod", "old-uid")
 				created, err := store.Create(
-					ctx, "recreated", newRollout("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
+					ctx, "recreated", newBatch("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
 				)
 				require.NoError(t, err)
 				require.Equal(t, "old-uid", created.StageID)
 				countTargets := func() int {
 					var count int
 					require.NoError(t, pool.QueryRow(ctx,
-						"SELECT count(*) FROM verification_rollout_targets WHERE target_id = $1",
+						"SELECT count(*) FROM analysis_run_batch_targets WHERE target_id = $1",
 						ids["us-east"],
 					).Scan(&count))
 					return count
 				}
 				require.Equal(t, 1, countTargets())
 				// The new Stage's row replaces the old one, which takes the
-				// old Stage's VerificationRollouts with it.
+				// old Stage's AnalysisRunBatches with it.
 				seedStage(t, "recreated", "prod", "new-uid")
 				_, err = store.Get(ctx, "recreated", "prod.01A.abc")
 				require.ErrorIs(t, err, database.ErrNotFound)
 				require.Zero(t, countTargets())
 				created, err = store.Create(
-					ctx, "recreated", newRollout("prod", "prod.01B.abc"), []uuid.UUID{ids["us-east"]},
+					ctx, "recreated", newBatch("prod", "prod.01B.abc"), []uuid.UUID{ids["us-east"]},
 				)
 				require.NoError(t, err)
 				require.Equal(t, "new-uid", created.StageID)
@@ -455,7 +455,7 @@ func TestStoreIntegration(t *testing.T) {
 				created, err := store.Create(
 					ctx,
 					"outlives",
-					newRollout("prod", "prod.01A.abc"),
+					newBatch("prod", "prod.01A.abc"),
 					[]uuid.UUID{ids["us-east"], ids["us-west"]},
 				)
 				require.NoError(t, err)
@@ -482,7 +482,7 @@ func TestStoreIntegration(t *testing.T) {
 			name: "lists are paged, newest first, and narrowed to a Stage or its FreightCollection",
 			run: func(t *testing.T) {
 				create := func(stage, name, collection string) {
-					row := newRollout(stage, name)
+					row := newBatch(stage, name)
 					row.FreightCollectionID = collection
 					_, err := store.Create(ctx, "list", row, nil)
 					require.NoError(t, err)
@@ -498,16 +498,16 @@ func TestStoreIntegration(t *testing.T) {
 				require.Equal(
 					t,
 					[]string{"prod.01C.abc", "prod.01B.abc", "staging.01A.abc", "prod.01A.abc"},
-					rolloutNames(all),
+					batchNames(all),
 				)
 				// A page at a time, continued from where the last one ended.
 				page, err := store.List(ctx, "list", ListOptions{Limit: 2})
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01C.abc", "prod.01B.abc"}, rolloutNames(page))
+				require.Equal(t, []string{"prod.01C.abc", "prod.01B.abc"}, batchNames(page))
 				at := CursorOf(page[1])
 				rest, err := store.List(ctx, "list", ListOptions{Before: &at, Limit: 2})
 				require.NoError(t, err)
-				require.Equal(t, []string{"staging.01A.abc", "prod.01A.abc"}, rolloutNames(rest))
+				require.Equal(t, []string{"staging.01A.abc", "prod.01A.abc"}, batchNames(rest))
 
 				// A Stage's.
 				prod, err := store.List(ctx, "list", ListOptions{Stage: "prod"})
@@ -515,12 +515,12 @@ func TestStoreIntegration(t *testing.T) {
 				require.Equal(
 					t,
 					[]string{"prod.01C.abc", "prod.01B.abc", "prod.01A.abc"},
-					rolloutNames(prod),
+					batchNames(prod),
 				)
 				before := CursorOf(prod[0])
 				older, err := store.List(ctx, "list", ListOptions{Stage: "prod", Before: &before})
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01B.abc", "prod.01A.abc"}, rolloutNames(older))
+				require.Equal(t, []string{"prod.01B.abc", "prod.01A.abc"}, batchNames(older))
 
 				// A Stage's verifications of one FreightCollection. The
 				// first is the latest, which is all a Stage asks for.
@@ -528,12 +528,12 @@ func TestStoreIntegration(t *testing.T) {
 					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-1"},
 				)
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01C.abc", "prod.01A.abc"}, rolloutNames(ofCollection))
+				require.Equal(t, []string{"prod.01C.abc", "prod.01A.abc"}, batchNames(ofCollection))
 				latest, err := store.List(
 					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-1", Limit: 1},
 				)
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01C.abc"}, rolloutNames(latest))
+				require.Equal(t, []string{"prod.01C.abc"}, batchNames(latest))
 				before = CursorOf(latest[0])
 				older, err = store.List(
 					ctx,
@@ -541,7 +541,7 @@ func TestStoreIntegration(t *testing.T) {
 					ListOptions{Stage: "prod", FreightCollection: "collection-1", Before: &before},
 				)
 				require.NoError(t, err)
-				require.Equal(t, []string{"prod.01A.abc"}, rolloutNames(older))
+				require.Equal(t, []string{"prod.01A.abc"}, batchNames(older))
 				none, err := store.List(
 					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-3"},
 				)
@@ -566,13 +566,13 @@ func TestStoreIntegration(t *testing.T) {
 			name: "open ones are those not in a terminal phase",
 			run: func(t *testing.T) {
 				for _, name := range []string{"prod.01A.abc", "prod.01B.abc", "prod.01C.abc"} {
-					_, err := store.Create(ctx, "open", newRollout("prod", name), nil)
+					_, err := store.Create(ctx, "open", newBatch("prod", name), nil)
 					require.NoError(t, err)
 				}
 				// Each create ended the Pending one before it.
 				setPhase(t, "open", "prod.01A.abc", "Running")
 				setPhase(t, "open", "prod.01B.abc", "Inconclusive")
-				_, err := store.Create(ctx, "open", newRollout("staging", "staging.01A.abc"), nil)
+				_, err := store.Create(ctx, "open", newBatch("staging", "staging.01A.abc"), nil)
 				require.NoError(t, err)
 				keys, err := store.ListOpen(ctx)
 				require.NoError(t, err)
@@ -596,7 +596,7 @@ func TestStoreIntegration(t *testing.T) {
 		{
 			name: "update status advances the version under its preconditions",
 			run: func(t *testing.T) {
-				created, err := store.Create(ctx, "update", newRollout("prod", "prod.01A.abc"), nil)
+				created, err := store.Create(ctx, "update", newBatch("prod", "prod.01A.abc"), nil)
 				require.NoError(t, err)
 				now := time.Now().UTC().Truncate(time.Microsecond)
 				row := created
@@ -620,7 +620,7 @@ func TestStoreIntegration(t *testing.T) {
 				require.Equal(t, nats.Created, published[0].event.Kind)
 				require.Equal(
 					t,
-					"akuity.kargo.internal.verification.rollout.updated",
+					"akuity.kargo.internal.analysis.run.batch.updated",
 					published[1].subject,
 				)
 				require.Equal(t, nats.Updated, published[1].event.Kind)
@@ -647,7 +647,7 @@ func TestStoreIntegration(t *testing.T) {
 				_, err = store.UpdateStatus(
 					ctx,
 					"update",
-					database.VerificationRolloutRow{Name: "prod.01A.abc", StatusPhase: "Failed"},
+					database.AnalysisRunBatchRow{Name: "prod.01A.abc", StatusPhase: "Failed"},
 					nil,
 				)
 				require.NoError(t, err)
@@ -660,7 +660,7 @@ func TestStoreIntegration(t *testing.T) {
 				_, err = store.UpdateStatus(
 					ctx,
 					"update",
-					database.VerificationRolloutRow{Name: "missing", StatusPhase: "Failed"},
+					database.AnalysisRunBatchRow{Name: "missing", StatusPhase: "Failed"},
 					nil,
 				)
 				require.ErrorIs(t, err, database.ErrNotFound)
@@ -668,7 +668,7 @@ func TestStoreIntegration(t *testing.T) {
 				_, err = store.UpdateStatus(
 					ctx,
 					"update",
-					database.VerificationRolloutRow{Name: "prod.01A.abc", StatusPhase: "Bogus"},
+					database.AnalysisRunBatchRow{Name: "prod.01A.abc", StatusPhase: "Bogus"},
 					nil,
 				)
 				require.ErrorIs(t, err, database.ErrInvalid)
@@ -681,20 +681,20 @@ func TestStoreIntegration(t *testing.T) {
 				created, err := store.Create(
 					ctx,
 					"targets",
-					newRollout("prod", "prod.01A.abc"),
+					newBatch("prod", "prod.01A.abc"),
 					[]uuid.UUID{ids["eu-west"], ids["us-east"], ids["us-west"]},
 				)
 				require.NoError(t, err)
-				// Another VerificationRollout of the same Targets, which
+				// Another AnalysisRunBatch of the same Targets, which
 				// nothing below may touch.
 				_, err = store.Create(
 					ctx,
 					"targets",
-					newRollout("staging", "staging.01A.abc"),
+					newBatch("staging", "staging.01A.abc"),
 					[]uuid.UUID{ids["eu-west"], ids["us-east"], ids["us-west"]},
 				)
 				require.NoError(t, err)
-				list := func(name string) []database.VerificationRolloutTargetRow {
+				list := func(name string) []database.AnalysisRunBatchTargetRow {
 					recorded, listErr := store.ListTargets(ctx, "targets", name)
 					require.NoError(t, listErr)
 					require.Equal(t, []string{"eu-west", "us-east", "us-west"}, targetNames(recorded))
@@ -728,10 +728,10 @@ func TestStoreIntegration(t *testing.T) {
 				require.NotNil(t, usEast.FinishedAt)
 				require.Equal(
 					t,
-					database.VerificationRolloutTargetRow{
-						VerificationRolloutID: created.ID,
-						TargetName:            "us-west",
-						TargetID:              new(ids["us-west"]),
+					database.AnalysisRunBatchTargetRow{
+						AnalysisRunBatchID: created.ID,
+						TargetName:         "us-west",
+						TargetID:           new(ids["us-west"]),
 					},
 					usWest,
 				)
@@ -782,7 +782,7 @@ func TestStoreIntegration(t *testing.T) {
 			run: func(t *testing.T) {
 				insert := func(name, collection, phase string, maxConcurrent, maxFailures int) error {
 					_, err := pool.Exec(ctx,
-						`INSERT INTO verification_rollouts
+						`INSERT INTO analysis_run_batches
 						 (project_name, name, stage_id, stage_name, freight_collection_id,
 						  status_phase, max_concurrent, max_failures)
 						 VALUES ('bad', $1, 'bad/prod', 'prod', $2, $3, $4, $5)`,
@@ -799,26 +799,26 @@ func TestStoreIntegration(t *testing.T) {
 				// The Stage reference holds the names to those of the Stage
 				// whose id the row carries.
 				_, err := pool.Exec(ctx,
-					`INSERT INTO verification_rollouts
+					`INSERT INTO analysis_run_batches
 					 (project_name, name, stage_id, stage_name, freight_collection_id)
 					 VALUES ('bad', 'e', 'bad/prod', 'staging', 'collection-1')`,
 				)
 				databasetest.RequirePGError(t, err, "23503")
 				// A Target's row names its Target.
 				_, err = pool.Exec(ctx,
-					`INSERT INTO verification_rollout_targets (verification_rollout_id, target_name)
-					 SELECT id, '' FROM verification_rollouts
+					`INSERT INTO analysis_run_batch_targets (analysis_run_batch_id, target_name)
+					 SELECT id, '' FROM analysis_run_batches
 					 WHERE project_name = 'bad' AND name = 'ok'`,
 				)
 				databasetest.RequirePGError(t, err, "23514")
 			},
 		},
 		{
-			name: "get reports a missing VerificationRollout",
+			name: "get reports a missing AnalysisRunBatch",
 			run: func(t *testing.T) {
 				_, err := store.Get(ctx, "create", "missing")
 				require.ErrorIs(t, err, database.ErrNotFound)
-				require.ErrorContains(t, err, `VerificationRollout "missing" in Project "create"`)
+				require.ErrorContains(t, err, `AnalysisRunBatch "missing" in Project "create"`)
 			},
 		},
 	}

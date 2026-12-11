@@ -6,7 +6,7 @@
  * OpenAPI spec version: v1alpha1
  */
 
-export interface CreateVerificationRolloutRequest {
+export interface CreateAnalysisRunBatchRequest {
   /**
    * FreightCollection is the ID of the FreightCollection to verify. It
    * must be the one the Stage holds.

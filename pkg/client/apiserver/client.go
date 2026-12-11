@@ -532,39 +532,39 @@ func (c *Client) CreatePromotionRollout(
 	return rollout, nil
 }
 
-// VerificationRolloutListOptions narrows and bounds a list of
-// VerificationRollouts, as the API's query parameters do. A list is one
+// AnalysisRunBatchListOptions narrows and bounds a list of
+// AnalysisRunBatches, as the API's query parameters do. A list is one
 // page, newest first. A page as long as Limit may have another after it,
-// read by passing the name of its last VerificationRollout as Continue.
+// read by passing the name of its last AnalysisRunBatch as Continue.
 // FreightCollection narrows a Stage's list to the verifications of one
 // FreightCollection, and needs Stage.
-type VerificationRolloutListOptions struct {
+type AnalysisRunBatchListOptions struct {
 	Stage             string
 	FreightCollection string
 	Continue          string
 	Limit             int32
 }
 
-// VerificationRolloutCreateOptions is what a VerificationRollout may be
+// AnalysisRunBatchCreateOptions is what an AnalysisRunBatch may be
 // created with besides its Stage and FreightCollection, as the API's request
 // body has it. Promotion names what last put the Freight in the Stage, and
 // is recorded as a note. RolloutsControllerInstanceID is the instance ID of
 // the Argo Rollouts controller that is to execute the AnalysisRuns, if it
 // has one.
-type VerificationRolloutCreateOptions struct {
+type AnalysisRunBatchCreateOptions struct {
 	Promotion                    string
 	RolloutsControllerInstanceID string
 }
 
-// ListVerificationRollouts returns one page of the Project's
-// VerificationRollouts, as the options narrow and bound it. They are the
+// ListAnalysisRunBatches returns one page of the Project's
+// AnalysisRunBatches, as the options narrow and bound it. They are the
 // rows the database holds: the API server serves them as they are.
-func (c *Client) ListVerificationRollouts(
+func (c *Client) ListAnalysisRunBatches(
 	ctx context.Context,
 	project string,
-	opts VerificationRolloutListOptions,
-) ([]database.VerificationRolloutRow, error) {
-	req := c.api.CoreAPI.ListVerificationRollouts(ctx, project)
+	opts AnalysisRunBatchListOptions,
+) ([]database.AnalysisRunBatchRow, error) {
+	req := c.api.CoreAPI.ListAnalysisRunBatches(ctx, project)
 	if opts.Stage != "" {
 		req = req.Stage(opts.Stage)
 	}
@@ -583,26 +583,26 @@ func (c *Client) ListVerificationRollouts(
 	}
 	if err != nil {
 		return nil, fmt.Errorf(
-			"error listing VerificationRollouts in Project %q: %w", project, ResponseError(err, resp),
+			"error listing AnalysisRunBatches in Project %q: %w", project, ResponseError(err, resp),
 		)
 	}
-	rows := []database.VerificationRolloutRow{}
+	rows := []database.AnalysisRunBatchRow{}
 	if err = convert(models, &rows); err != nil {
 		return nil, fmt.Errorf(
-			"error decoding VerificationRollouts in Project %q: %w", project, err,
+			"error decoding AnalysisRunBatches in Project %q: %w", project, err,
 		)
 	}
 	return rows, nil
 }
 
-// GetVerificationRollout returns the named VerificationRollout, or nil if
-// there is no such VerificationRollout.
-func (c *Client) GetVerificationRollout(
+// GetAnalysisRunBatch returns the named AnalysisRunBatch, or nil if
+// there is no such AnalysisRunBatch.
+func (c *Client) GetAnalysisRunBatch(
 	ctx context.Context,
 	project string,
 	name string,
-) (*database.VerificationRolloutRow, error) {
-	model, resp, err := c.api.CoreAPI.GetVerificationRollout(ctx, project, name).Execute()
+) (*database.AnalysisRunBatchRow, error) {
+	model, resp, err := c.api.CoreAPI.GetAnalysisRunBatch(ctx, project, name).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -611,60 +611,60 @@ func (c *Client) GetVerificationRollout(
 			return nil, nil
 		}
 		return nil, fmt.Errorf(
-			"error getting VerificationRollout %q in Project %q: %w",
+			"error getting AnalysisRunBatch %q in Project %q: %w",
 			name, project, ResponseError(err, resp),
 		)
 	}
-	row := &database.VerificationRolloutRow{}
+	row := &database.AnalysisRunBatchRow{}
 	if err = convert(model, row); err != nil {
 		return nil, fmt.Errorf(
-			"error decoding VerificationRollout %q in Project %q: %w", name, project, err,
+			"error decoding AnalysisRunBatch %q in Project %q: %w", name, project, err,
 		)
 	}
 	return row, nil
 }
 
-// ListVerificationRolloutTargets returns the Targets the named
-// VerificationRollout verifies, by name, each with the AnalysisRun verifying
+// ListAnalysisRunBatchTargets returns the Targets the named
+// AnalysisRunBatch verifies, by name, each with the AnalysisRun verifying
 // it, if one has been created, and that run's phase.
-func (c *Client) ListVerificationRolloutTargets(
+func (c *Client) ListAnalysisRunBatchTargets(
 	ctx context.Context,
 	project string,
 	name string,
-) ([]database.VerificationRolloutTargetRow, error) {
-	models, resp, err := c.api.CoreAPI.ListVerificationRolloutTargets(ctx, project, name).Execute()
+) ([]database.AnalysisRunBatchTargetRow, error) {
+	models, resp, err := c.api.CoreAPI.ListAnalysisRunBatchTargets(ctx, project, name).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
 	if err != nil {
 		return nil, fmt.Errorf(
-			"error listing the Targets of VerificationRollout %q in Project %q: %w",
+			"error listing the Targets of AnalysisRunBatch %q in Project %q: %w",
 			name, project, ResponseError(err, resp),
 		)
 	}
-	rows := []database.VerificationRolloutTargetRow{}
+	rows := []database.AnalysisRunBatchTargetRow{}
 	if err = convert(models, &rows); err != nil {
 		return nil, fmt.Errorf(
-			"error decoding the Targets of VerificationRollout %q in Project %q: %w",
+			"error decoding the Targets of AnalysisRunBatch %q in Project %q: %w",
 			name, project, err,
 		)
 	}
 	return rows, nil
 }
 
-// CreateVerificationRollout asks the API server to verify the
+// CreateAnalysisRunBatch asks the API server to verify the
 // FreightCollection the Stage holds on each Target the Stage governs now,
-// and returns the VerificationRollout it created. The API server resolves
+// and returns the AnalysisRunBatch it created. The API server resolves
 // the Targets and the limits, and refuses a FreightCollection other than
 // the one the Stage holds.
-func (c *Client) CreateVerificationRollout(
+func (c *Client) CreateAnalysisRunBatch(
 	ctx context.Context,
 	project string,
 	stage string,
 	freightCollection string,
-	opts VerificationRolloutCreateOptions,
-) (*database.VerificationRolloutRow, error) {
-	body := kargogen.CreateVerificationRolloutRequest{
+	opts AnalysisRunBatchCreateOptions,
+) (*database.AnalysisRunBatchRow, error) {
+	body := kargogen.CreateAnalysisRunBatchRequest{
 		Stage:             &stage,
 		FreightCollection: &freightCollection,
 	}
@@ -674,20 +674,20 @@ func (c *Client) CreateVerificationRollout(
 	if opts.RolloutsControllerInstanceID != "" {
 		body.RolloutsControllerInstanceID = &opts.RolloutsControllerInstanceID
 	}
-	model, resp, err := c.api.CoreAPI.CreateVerificationRollout(ctx, project).Body(body).Execute()
+	model, resp, err := c.api.CoreAPI.CreateAnalysisRunBatch(ctx, project).Body(body).Execute()
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
 	if err != nil {
 		return nil, fmt.Errorf(
-			"error creating VerificationRollout for Stage %q in Project %q: %w",
+			"error creating AnalysisRunBatch for Stage %q in Project %q: %w",
 			stage, project, ResponseError(err, resp),
 		)
 	}
-	row := &database.VerificationRolloutRow{}
+	row := &database.AnalysisRunBatchRow{}
 	if err = convert(model, row); err != nil {
 		return nil, fmt.Errorf(
-			"error decoding VerificationRollout for Stage %q in Project %q: %w", stage, project, err,
+			"error decoding AnalysisRunBatch for Stage %q in Project %q: %w", stage, project, err,
 		)
 	}
 	return row, nil

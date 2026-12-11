@@ -11,6 +11,39 @@ import (
 	"github.com/google/uuid"
 )
 
+type AnalysisRunBatchRow struct {
+	ID                           uuid.UUID  `json:"id"`
+	ProjectName                  string     `json:"projectName"`
+	Name                         string     `json:"name"`
+	StageID                      string     `json:"stageID"`
+	StageName                    string     `json:"stageName"`
+	FreightCollectionID          string     `json:"freightCollectionID"`
+	PromotionName                string     `json:"promotionName"`
+	RolloutsControllerInstanceID string     `json:"rolloutsControllerInstanceID"`
+	MaxConcurrent                int64      `json:"maxConcurrent"`
+	MaxFailures                  int64      `json:"maxFailures"`
+	CreatedBy                    string     `json:"createdBy"`
+	CreatedAt                    time.Time  `json:"createdAt"`
+	UpdatedAt                    time.Time  `json:"updatedAt"`
+	StatusPhase                  string     `json:"statusPhase"`
+	StatusMessage                string     `json:"statusMessage"`
+	StatusStartedAt              *time.Time `json:"statusStartedAt"`
+	StatusFinishedAt             *time.Time `json:"statusFinishedAt"`
+	AbortRequestedAt             *time.Time `json:"abortRequestedAt"`
+	AbortRequestedBy             string     `json:"abortRequestedBy"`
+}
+
+type AnalysisRunBatchTargetRow struct {
+	AnalysisRunBatchID uuid.UUID  `json:"analysisRunBatchID"`
+	TargetName         string     `json:"targetName"`
+	TargetID           *uuid.UUID `json:"targetID"`
+	AnalysisRunName    string     `json:"analysisRunName"`
+	Phase              string     `json:"phase"`
+	Message            string     `json:"message"`
+	StartedAt          *time.Time `json:"startedAt"`
+	FinishedAt         *time.Time `json:"finishedAt"`
+}
+
 type ProjectRow struct {
 	ID        string
 	Name      string
@@ -94,37 +127,4 @@ type TargetRow struct {
 	TargetSetName string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
-}
-
-type VerificationRolloutRow struct {
-	ID                           uuid.UUID  `json:"id"`
-	ProjectName                  string     `json:"projectName"`
-	Name                         string     `json:"name"`
-	StageID                      string     `json:"stageID"`
-	StageName                    string     `json:"stageName"`
-	FreightCollectionID          string     `json:"freightCollectionID"`
-	PromotionName                string     `json:"promotionName"`
-	RolloutsControllerInstanceID string     `json:"rolloutsControllerInstanceID"`
-	MaxConcurrent                int64      `json:"maxConcurrent"`
-	MaxFailures                  int64      `json:"maxFailures"`
-	CreatedBy                    string     `json:"createdBy"`
-	CreatedAt                    time.Time  `json:"createdAt"`
-	UpdatedAt                    time.Time  `json:"updatedAt"`
-	StatusPhase                  string     `json:"statusPhase"`
-	StatusMessage                string     `json:"statusMessage"`
-	StatusStartedAt              *time.Time `json:"statusStartedAt"`
-	StatusFinishedAt             *time.Time `json:"statusFinishedAt"`
-	AbortRequestedAt             *time.Time `json:"abortRequestedAt"`
-	AbortRequestedBy             string     `json:"abortRequestedBy"`
-}
-
-type VerificationRolloutTargetRow struct {
-	VerificationRolloutID uuid.UUID  `json:"verificationRolloutID"`
-	TargetName            string     `json:"targetName"`
-	TargetID              *uuid.UUID `json:"targetID"`
-	AnalysisRunName       string     `json:"analysisRunName"`
-	Phase                 string     `json:"phase"`
-	Message               string     `json:"message"`
-	StartedAt             *time.Time `json:"startedAt"`
-	FinishedAt            *time.Time `json:"finishedAt"`
 }
