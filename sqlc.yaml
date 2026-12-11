@@ -77,10 +77,6 @@ sql:
         go_struct_tag: json:"statusStartedAt"
       - column: analysis_run_batches.status_finished_at
         go_struct_tag: json:"statusFinishedAt"
-      - column: analysis_run_batches.abort_requested_at
-        go_struct_tag: json:"abortRequestedAt"
-      - column: analysis_run_batches.abort_requested_by
-        go_struct_tag: json:"abortRequestedBy"
       - column: analysis_run_batch_targets.analysis_run_batch_id
         go_struct_tag: json:"analysisRunBatchID"
       - column: analysis_run_batch_targets.target_name
