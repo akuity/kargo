@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"encoding/json"
@@ -16,7 +16,7 @@ import (
 func TestList(t *testing.T) {
 	t.Parallel()
 
-	// Four VerificationRollouts, oldest first.
+	// Four AnalysisRunBatches, oldest first.
 	newStore := func() *fakeStore {
 		return (&fakeStore{}).
 			add("prod.01A.abc", "prod", "abc", kargoapi.VerificationPhaseFailed, "us-east").
@@ -31,7 +31,7 @@ func TestList(t *testing.T) {
 	decode := func(t *testing.T, w *httptest.ResponseRecorder) []string {
 		t.Helper()
 		require.Equal(t, http.StatusOK, w.Code)
-		var rows []database.VerificationRolloutRow
+		var rows []database.AnalysisRunBatchRow
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
 		names := make([]string, len(rows))
 		for i, row := range rows {

@@ -47,17 +47,17 @@ var (
 		) (*kargoapi.PromotionRollout, error)
 	} = (*Client)(nil)
 	_ interface {
-		ListVerificationRollouts(
-			context.Context, string, VerificationRolloutListOptions,
-		) ([]database.VerificationRolloutRow, error)
-		GetVerificationRollout(context.Context, string, string) (*database.VerificationRolloutRow, error)
-		ListVerificationRolloutTargets(
+		ListAnalysisRunBatches(
+			context.Context, string, AnalysisRunBatchListOptions,
+		) ([]database.AnalysisRunBatchRow, error)
+		GetAnalysisRunBatch(context.Context, string, string) (*database.AnalysisRunBatchRow, error)
+		ListAnalysisRunBatchTargets(
 			context.Context, string, string,
-		) ([]database.VerificationRolloutTargetRow, error)
-		CreateVerificationRollout(
-			context.Context, string, string, string, VerificationRolloutCreateOptions,
-		) (*database.VerificationRolloutRow, error)
-		AbortVerificationRollout(context.Context, string, string) (*database.VerificationRolloutRow, error)
+		) ([]database.AnalysisRunBatchTargetRow, error)
+		CreateAnalysisRunBatch(
+			context.Context, string, string, string, AnalysisRunBatchCreateOptions,
+		) (*database.AnalysisRunBatchRow, error)
+		AbortAnalysisRunBatch(context.Context, string, string) (*database.AnalysisRunBatchRow, error)
 	} = (*Client)(nil)
 )
 
@@ -945,15 +945,15 @@ func TestClient(t *testing.T) {
 	})
 }
 
-// newVerificationRolloutServer serves the "demo" Project's
-// VerificationRollouts, and the Targets of each by its name, the way the API
+// newAnalysisRunBatchServer serves the "demo" Project's
+// AnalysisRunBatches, and the Targets of each by its name, the way the API
 // server does: as the rows the database holds. It records the query string
 // and body of the last request. The "broken" Project answers as a gateway in
 // the API server's place would.
-func newVerificationRolloutServer(
+func newAnalysisRunBatchServer(
 	t *testing.T,
-	rollouts []database.VerificationRolloutRow,
-	targets map[string][]database.VerificationRolloutTargetRow,
+	batches []database.AnalysisRunBatchRow,
+	targets map[string][]database.AnalysisRunBatchTargetRow,
 	last *lastRequest,
 ) *httptest.Server {
 	t.Helper()
@@ -977,25 +977,25 @@ func newVerificationRolloutServer(
 		}
 		return false
 	}
-	find := func(name string) *database.VerificationRolloutRow {
-		for _, rollout := range rollouts {
-			if rollout.Name == name {
-				return &rollout
+	find := func(name string) *database.AnalysisRunBatchRow {
+		for _, batch := range batches {
+			if batch.Name == name {
+				return &batch
 			}
 		}
 		return nil
 	}
-	const collection = "/v1beta1/projects/{project}/verification-rollouts"
+	const collection = "/v1beta1/projects/{project}/analysis-run-batches"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
 			return
 		}
 		// Never nil: the API server serves an empty list as [].
-		rows := []database.VerificationRolloutRow{}
-		for _, rollout := range rollouts {
-			if stage := r.URL.Query().Get("stage"); stage == "" || rollout.StageName == stage {
-				rows = append(rows, rollout)
+		rows := []database.AnalysisRunBatchRow{}
+		for _, batch := range batches {
+			if stage := r.URL.Query().Get("stage"); stage == "" || batch.StageName == stage {
+				rows = append(rows, batch)
 			}
 		}
 		writeJSON(w, http.StatusOK, rows)
@@ -1004,12 +1004,12 @@ func newVerificationRolloutServer(
 		if !known(w, r) {
 			return
 		}
-		rollout := find(r.PathValue("name"))
-		if rollout == nil {
+		batch := find(r.PathValue("name"))
+		if batch == nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		writeJSON(w, http.StatusOK, rollout)
+		writeJSON(w, http.StatusOK, batch)
 	})
 	mux.HandleFunc("GET "+collection+"/{name}/targets", func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
@@ -1021,7 +1021,7 @@ func newVerificationRolloutServer(
 		}
 		rows := targets[r.PathValue("name")]
 		if rows == nil {
-			rows = []database.VerificationRolloutTargetRow{}
+			rows = []database.AnalysisRunBatchTargetRow{}
 		}
 		writeJSON(w, http.StatusOK, rows)
 	})
@@ -1029,21 +1029,21 @@ func newVerificationRolloutServer(
 		if !known(w, r) {
 			return
 		}
-		rollout := find(r.PathValue("name"))
-		if rollout == nil {
+		batch := find(r.PathValue("name"))
+		if batch == nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		if phase := kargoapi.VerificationPhase(rollout.StatusPhase); phase.IsTerminal() {
+		if phase := kargoapi.VerificationPhase(batch.StatusPhase); phase.IsTerminal() {
 			writeJSON(w, http.StatusConflict, map[string]string{
-				"error": "the VerificationRollout has already finished as " + rollout.StatusPhase,
+				"error": "the AnalysisRunBatch has already finished as " + batch.StatusPhase,
 			})
 			return
 		}
 		requestedAt := time.Unix(1700000000, 0).UTC()
-		rollout.AbortRequestedAt = &requestedAt
-		rollout.AbortRequestedBy = "shard-eu"
-		writeJSON(w, http.StatusOK, rollout)
+		batch.AbortRequestedAt = &requestedAt
+		batch.AbortRequestedBy = "shard-eu"
+		writeJSON(w, http.StatusOK, batch)
 	})
 	mux.HandleFunc("POST "+collection, func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
@@ -1071,7 +1071,7 @@ func newVerificationRolloutServer(
 			})
 			return
 		}
-		writeJSON(w, http.StatusCreated, database.VerificationRolloutRow{
+		writeJSON(w, http.StatusCreated, database.AnalysisRunBatchRow{
 			ID:                           uuid.MustParse("0193a6b0-0000-7000-8000-0000000000aa"),
 			ProjectName:                  r.PathValue("project"),
 			Name:                         req.Stage + ".01X.abc",
@@ -1087,13 +1087,13 @@ func newVerificationRolloutServer(
 	return server
 }
 
-func TestClientVerificationRollouts(t *testing.T) {
+func TestClientAnalysisRunBatches(t *testing.T) {
 	t.Parallel()
 	// Times survive the trip as instants; UTC keeps them comparable as
 	// values too.
 	started := time.Date(2026, 12, 8, 19, 0, 0, 123456000, time.UTC)
 	targetID := uuid.MustParse("0193a6b0-0000-7000-8000-0000000000b1")
-	prod := database.VerificationRolloutRow{
+	prod := database.AnalysisRunBatchRow{
 		ID:                  uuid.MustParse("0193a6b0-0000-7000-8000-0000000000a1"),
 		ProjectName:         "demo",
 		Name:                "prod.01B.abc1234",
@@ -1109,7 +1109,7 @@ func TestClientVerificationRollouts(t *testing.T) {
 		StatusPhase:         string(kargoapi.VerificationPhaseRunning),
 		StatusStartedAt:     &started,
 	}
-	staging := database.VerificationRolloutRow{
+	staging := database.AnalysisRunBatchRow{
 		ID:                  uuid.MustParse("0193a6b0-0000-7000-8000-0000000000a2"),
 		ProjectName:         "demo",
 		Name:                "staging.01A.abc1234",
@@ -1119,22 +1119,22 @@ func TestClientVerificationRollouts(t *testing.T) {
 		UpdatedAt:           started.Add(-time.Hour),
 		StatusPhase:         string(kargoapi.VerificationPhaseSuccessful),
 	}
-	prodTargets := []database.VerificationRolloutTargetRow{
+	prodTargets := []database.AnalysisRunBatchTargetRow{
 		{
-			VerificationRolloutID: prod.ID,
-			TargetName:            "us-east",
-			TargetID:              &targetID,
-			AnalysisRunName:       "prod.us-east.1",
-			Phase:                 string(kargoapi.VerificationPhaseSuccessful),
-			StartedAt:             &started,
+			AnalysisRunBatchID: prod.ID,
+			TargetName:         "us-east",
+			TargetID:           &targetID,
+			AnalysisRunName:    "prod.us-east.1",
+			Phase:              string(kargoapi.VerificationPhaseSuccessful),
+			StartedAt:          &started,
 		},
-		{VerificationRolloutID: prod.ID, TargetName: "us-west"},
+		{AnalysisRunBatchID: prod.ID, TargetName: "us-west"},
 	}
 	var last lastRequest
-	server := newVerificationRolloutServer(
+	server := newAnalysisRunBatchServer(
 		t,
-		[]database.VerificationRolloutRow{prod, staging},
-		map[string][]database.VerificationRolloutTargetRow{prod.Name: prodTargets},
+		[]database.AnalysisRunBatchRow{prod, staging},
+		map[string][]database.AnalysisRunBatchTargetRow{prod.Name: prodTargets},
 		&last,
 	)
 	cp := newControlPlane(t, http.StatusOK)
@@ -1143,17 +1143,17 @@ func TestClientVerificationRollouts(t *testing.T) {
 
 	// The subtests share the record of the last request, so they run one
 	// after another.
-	t.Run("lists every VerificationRollout in a Project", func(t *testing.T) {
-		rows, err := c.ListVerificationRollouts(t.Context(), "demo", VerificationRolloutListOptions{})
+	t.Run("lists every AnalysisRunBatch in a Project", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatches(t.Context(), "demo", AnalysisRunBatchListOptions{})
 		require.NoError(t, err)
 		// Every column survives the trip through the generated client.
-		require.Equal(t, []database.VerificationRolloutRow{prod, staging}, rows)
+		require.Equal(t, []database.AnalysisRunBatchRow{prod, staging}, rows)
 		// No options were given, so none were sent.
 		require.Empty(t, last.query)
 	})
 
 	t.Run("passes the options on", func(t *testing.T) {
-		rows, err := c.ListVerificationRollouts(t.Context(), "demo", VerificationRolloutListOptions{
+		rows, err := c.ListAnalysisRunBatches(t.Context(), "demo", AnalysisRunBatchListOptions{
 			Stage:             "prod",
 			FreightCollection: "abc1234def",
 			Continue:          "prod.01C.abc1234",
@@ -1169,62 +1169,62 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("list error carries the server's explanation", func(t *testing.T) {
-		_, err := c.ListVerificationRollouts(t.Context(), "missing", VerificationRolloutListOptions{})
-		require.ErrorContains(t, err, `error listing VerificationRollouts in Project "missing"`)
+		_, err := c.ListAnalysisRunBatches(t.Context(), "missing", AnalysisRunBatchListOptions{})
+		require.ErrorContains(t, err, `error listing AnalysisRunBatches in Project "missing"`)
 		var apiErr *APIError
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
 		require.Equal(t, "project not found", apiErr.Message)
 	})
 
-	t.Run("gets a VerificationRollout", func(t *testing.T) {
-		row, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01B.abc1234")
+	t.Run("gets an AnalysisRunBatch", func(t *testing.T) {
+		row, err := c.GetAnalysisRunBatch(t.Context(), "demo", "prod.01B.abc1234")
 		require.NoError(t, err)
 		require.NotNil(t, row)
 		require.Equal(t, prod, *row)
 	})
 
-	t.Run("a VerificationRollout that does not exist is nil", func(t *testing.T) {
-		row, err := c.GetVerificationRollout(t.Context(), "demo", "prod.01Z.abc1234")
+	t.Run("an AnalysisRunBatch that does not exist is nil", func(t *testing.T) {
+		row, err := c.GetAnalysisRunBatch(t.Context(), "demo", "prod.01Z.abc1234")
 		require.NoError(t, err)
 		require.Nil(t, row)
 	})
 
 	t.Run("a failed get can be retried", func(t *testing.T) {
-		_, err := c.GetVerificationRollout(t.Context(), "broken", "prod.01B.abc1234")
+		_, err := c.GetAnalysisRunBatch(t.Context(), "broken", "prod.01B.abc1234")
 		require.ErrorContains(
-			t, err, `error getting VerificationRollout "prod.01B.abc1234" in Project "broken"`,
+			t, err, `error getting AnalysisRunBatch "prod.01B.abc1234" in Project "broken"`,
 		)
 		require.True(t, IsRetryable(err))
 	})
 
-	t.Run("lists a VerificationRollout's Targets", func(t *testing.T) {
-		rows, err := c.ListVerificationRolloutTargets(t.Context(), "demo", "prod.01B.abc1234")
+	t.Run("lists an AnalysisRunBatch's Targets", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatchTargets(t.Context(), "demo", "prod.01B.abc1234")
 		require.NoError(t, err)
 		require.Equal(t, prodTargets, rows)
 	})
 
 	t.Run("one with no Targets has none", func(t *testing.T) {
-		rows, err := c.ListVerificationRolloutTargets(t.Context(), "demo", "staging.01A.abc1234")
+		rows, err := c.ListAnalysisRunBatchTargets(t.Context(), "demo", "staging.01A.abc1234")
 		require.NoError(t, err)
 		require.Empty(t, rows)
 	})
 
 	t.Run("the Targets of one that does not exist are an error", func(t *testing.T) {
-		_, err := c.ListVerificationRolloutTargets(t.Context(), "demo", "prod.01Z.abc1234")
+		_, err := c.ListAnalysisRunBatchTargets(t.Context(), "demo", "prod.01Z.abc1234")
 		require.ErrorContains(
 			t,
 			err,
-			`error listing the Targets of VerificationRollout "prod.01Z.abc1234" in Project "demo"`,
+			`error listing the Targets of AnalysisRunBatch "prod.01Z.abc1234" in Project "demo"`,
 		)
 		var apiErr *APIError
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
 	})
 
-	t.Run("creates a VerificationRollout for a Stage's FreightCollection", func(t *testing.T) {
-		row, err := c.CreateVerificationRollout(
-			t.Context(), "demo", "prod", "abc1234def", VerificationRolloutCreateOptions{},
+	t.Run("creates an AnalysisRunBatch for a Stage's FreightCollection", func(t *testing.T) {
+		row, err := c.CreateAnalysisRunBatch(
+			t.Context(), "demo", "prod", "abc1234def", AnalysisRunBatchCreateOptions{},
 		)
 		require.NoError(t, err)
 		require.JSONEq(t, `{"stage":"prod","freightCollection":"abc1234def"}`, last.body)
@@ -1236,9 +1236,9 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("sends what the options add", func(t *testing.T) {
-		row, err := c.CreateVerificationRollout(
+		row, err := c.CreateAnalysisRunBatch(
 			t.Context(), "demo", "prod", "abc1234def",
-			VerificationRolloutCreateOptions{
+			AnalysisRunBatchCreateOptions{
 				Promotion:                    "prod.01A.fff",
 				RolloutsControllerInstanceID: "shard-a",
 			},
@@ -1259,11 +1259,11 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("a refused create says why and is not retried", func(t *testing.T) {
-		_, err := c.CreateVerificationRollout(
-			t.Context(), "demo", "prod", "stale", VerificationRolloutCreateOptions{},
+		_, err := c.CreateAnalysisRunBatch(
+			t.Context(), "demo", "prod", "stale", AnalysisRunBatchCreateOptions{},
 		)
 		require.ErrorContains(
-			t, err, `error creating VerificationRollout for Stage "prod" in Project "demo"`,
+			t, err, `error creating AnalysisRunBatch for Stage "prod" in Project "demo"`,
 		)
 		var apiErr *APIError
 		require.ErrorAs(t, err, &apiErr)
@@ -1273,14 +1273,14 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("a failed create can be retried", func(t *testing.T) {
-		_, err := c.CreateVerificationRollout(
-			t.Context(), "broken", "prod", "abc1234def", VerificationRolloutCreateOptions{},
+		_, err := c.CreateAnalysisRunBatch(
+			t.Context(), "broken", "prod", "abc1234def", AnalysisRunBatchCreateOptions{},
 		)
 		require.True(t, IsRetryable(err))
 	})
 
-	t.Run("aborts a VerificationRollout", func(t *testing.T) {
-		row, err := c.AbortVerificationRollout(t.Context(), "demo", "prod.01B.abc1234")
+	t.Run("aborts an AnalysisRunBatch", func(t *testing.T) {
+		row, err := c.AbortAnalysisRunBatch(t.Context(), "demo", "prod.01B.abc1234")
 		require.NoError(t, err)
 		require.Equal(t, "prod.01B.abc1234", row.Name)
 		require.Equal(t, string(kargoapi.VerificationPhaseRunning), row.StatusPhase)
@@ -1290,9 +1290,9 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("aborting one that does not exist is not found", func(t *testing.T) {
-		_, err := c.AbortVerificationRollout(t.Context(), "demo", "prod.01Z.abc1234")
+		_, err := c.AbortAnalysisRunBatch(t.Context(), "demo", "prod.01Z.abc1234")
 		require.ErrorContains(
-			t, err, `error aborting VerificationRollout "prod.01Z.abc1234" in Project "demo"`,
+			t, err, `error aborting AnalysisRunBatch "prod.01Z.abc1234" in Project "demo"`,
 		)
 		require.True(t, IsNotFound(err))
 		require.False(t, IsConflict(err))
@@ -1300,7 +1300,7 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("aborting one that has finished is a conflict", func(t *testing.T) {
-		_, err := c.AbortVerificationRollout(t.Context(), "demo", "staging.01A.abc1234")
+		_, err := c.AbortAnalysisRunBatch(t.Context(), "demo", "staging.01A.abc1234")
 		require.ErrorContains(t, err, "has already finished as Successful")
 		require.True(t, IsConflict(err))
 		require.False(t, IsNotFound(err))
@@ -1308,7 +1308,7 @@ func TestClientVerificationRollouts(t *testing.T) {
 	})
 
 	t.Run("a failed abort can be retried", func(t *testing.T) {
-		_, err := c.AbortVerificationRollout(t.Context(), "broken", "prod.01B.abc1234")
+		_, err := c.AbortAnalysisRunBatch(t.Context(), "broken", "prod.01B.abc1234")
 		require.True(t, IsRetryable(err))
 		require.False(t, IsNotFound(err))
 		require.False(t, IsConflict(err))

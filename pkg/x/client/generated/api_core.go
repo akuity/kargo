@@ -24,6 +24,135 @@ import (
 // CoreAPIService CoreAPI service
 type CoreAPIService service
 
+type ApiAbortAnalysisRunBatchRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	analysisRunBatch string
+}
+
+func (r ApiAbortAnalysisRunBatchRequest) Execute() (*AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.AbortAnalysisRunBatchExecute(r)
+}
+
+/*
+AbortAnalysisRunBatch Abort an AnalysisRunBatch
+
+Abort an AnalysisRunBatch by name. A Pending one has created
+no AnalysisRuns, so it ends at once, as Aborted. A Running one
+is asked to stop: it creates no more AnalysisRuns, those still
+running are terminated, and it ends as Aborted once they have
+stopped. Until then the request is served as its
+abortRequestedAt and abortRequestedBy. Asking again changes
+nothing. One that has already finished cannot be aborted,
+and the response is a 409. The response is the
+AnalysisRunBatch as it now stands.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @param analysisRunBatch AnalysisRunBatch name
+ @return ApiAbortAnalysisRunBatchRequest
+*/
+func (a *CoreAPIService) AbortAnalysisRunBatch(ctx context.Context, project string, analysisRunBatch string) ApiAbortAnalysisRunBatchRequest {
+	return ApiAbortAnalysisRunBatchRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+		analysisRunBatch: analysisRunBatch,
+	}
+}
+
+// Execute executes the request
+//  @return AnalysisRunBatch
+func (a *CoreAPIService) AbortAnalysisRunBatchExecute(r ApiAbortAnalysisRunBatchRequest) (*AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  *AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.AbortAnalysisRunBatch")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/abort"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"analysis-run-batch"+"}", url.PathEscape(parameterValueToString(r.analysisRunBatch, "analysisRunBatch")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiAbortPromotionRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
@@ -257,135 +386,6 @@ func (a *CoreAPIService) AbortPromotionRolloutExecute(r ApiAbortPromotionRollout
 	return localVarHTTPResponse, nil
 }
 
-type ApiAbortVerificationRolloutRequest struct {
-	ctx context.Context
-	ApiService *CoreAPIService
-	project string
-	verificationRollout string
-}
-
-func (r ApiAbortVerificationRolloutRequest) Execute() (*VerificationRollout, *http.Response, error) {
-	return r.ApiService.AbortVerificationRolloutExecute(r)
-}
-
-/*
-AbortVerificationRollout Abort a VerificationRollout
-
-Abort a VerificationRollout by name. A Pending one has created
-no AnalysisRuns, so it ends at once, as Aborted. A Running one
-is asked to stop: it creates no more AnalysisRuns, those still
-running are terminated, and it ends as Aborted once they have
-stopped. Until then the request is served as its
-abortRequestedAt and abortRequestedBy. Asking again changes
-nothing. One that has already finished cannot be aborted,
-and the response is a 409. The response is the
-VerificationRollout as it now stands.
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @param project Project name
- @param verificationRollout VerificationRollout name
- @return ApiAbortVerificationRolloutRequest
-*/
-func (a *CoreAPIService) AbortVerificationRollout(ctx context.Context, project string, verificationRollout string) ApiAbortVerificationRolloutRequest {
-	return ApiAbortVerificationRolloutRequest{
-		ApiService: a,
-		ctx: ctx,
-		project: project,
-		verificationRollout: verificationRollout,
-	}
-}
-
-// Execute executes the request
-//  @return VerificationRollout
-func (a *CoreAPIService) AbortVerificationRolloutExecute(r ApiAbortVerificationRolloutRequest) (*VerificationRollout, *http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodPost
-		localVarPostBody     interface{}
-		formFiles            []formFile
-		localVarReturnValue  *VerificationRollout
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.AbortVerificationRollout")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/abort"
-	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"verification-rollout"+"}", url.PathEscape(parameterValueToString(r.verificationRollout, "verificationRollout")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["BearerAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiApproveFreightRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
@@ -505,6 +505,149 @@ func (a *CoreAPIService) ApproveFreightExecute(r ApiApproveFreightRequest) (*htt
 	}
 
 	return localVarHTTPResponse, nil
+}
+
+type ApiCreateAnalysisRunBatchRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	body *CreateAnalysisRunBatchRequest
+}
+
+// Create request
+func (r ApiCreateAnalysisRunBatchRequest) Body(body CreateAnalysisRunBatchRequest) ApiCreateAnalysisRunBatchRequest {
+	r.body = &body
+	return r
+}
+
+func (r ApiCreateAnalysisRunBatchRequest) Execute() (*AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.CreateAnalysisRunBatchExecute(r)
+}
+
+/*
+CreateAnalysisRunBatch Create an AnalysisRunBatch
+
+Create an AnalysisRunBatch, which verifies the Freight a
+Stage holds on each of the Targets the Stage governs, with
+one AnalysisRun for each. AnalysisRunBatches are managed
+through this API rather than as Kubernetes resources, and
+are created by the controller of the Stage they verify.
+The Stage must select Targets, define a verification, and
+verify per Target; the FreightCollection must be the one the
+Stage holds. The Stage's selectors are resolved against the
+project's Targets as the AnalysisRunBatch is created, and
+its update strategy against how many that is; both are
+recorded for good. While the Stage governs no Targets the
+response is a 409. Creating one asks the Stage's older
+AnalysisRunBatches that have not finished to abort. A
+server that runs nothing to carry AnalysisRunBatches out
+responds 501.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @return ApiCreateAnalysisRunBatchRequest
+*/
+func (a *CoreAPIService) CreateAnalysisRunBatch(ctx context.Context, project string) ApiCreateAnalysisRunBatchRequest {
+	return ApiCreateAnalysisRunBatchRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+	}
+}
+
+// Execute executes the request
+//  @return AnalysisRunBatch
+func (a *CoreAPIService) CreateAnalysisRunBatchExecute(r ApiCreateAnalysisRunBatchRequest) (*AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  *AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.CreateAnalysisRunBatch")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.body == nil {
+		return localVarReturnValue, nil, reportError("body is required and must be specified")
+	}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.body
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
 type ApiCreateProjectConfigMapRequest struct {
@@ -1091,149 +1234,6 @@ func (a *CoreAPIService) CreateTargetExecute(r ApiCreateTargetRequest) (*Target,
 	}
 
 	localVarPath := localBasePath + "/v1beta1/projects/{project}/targets"
-	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-	if r.body == nil {
-		return localVarReturnValue, nil, reportError("body is required and must be specified")
-	}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{"application/json"}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	// body params
-	localVarPostBody = r.body
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["BearerAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
-type ApiCreateVerificationRolloutRequest struct {
-	ctx context.Context
-	ApiService *CoreAPIService
-	project string
-	body *CreateVerificationRolloutRequest
-}
-
-// Create request
-func (r ApiCreateVerificationRolloutRequest) Body(body CreateVerificationRolloutRequest) ApiCreateVerificationRolloutRequest {
-	r.body = &body
-	return r
-}
-
-func (r ApiCreateVerificationRolloutRequest) Execute() (*VerificationRollout, *http.Response, error) {
-	return r.ApiService.CreateVerificationRolloutExecute(r)
-}
-
-/*
-CreateVerificationRollout Create a VerificationRollout
-
-Create a VerificationRollout, which verifies the Freight a
-Stage holds on each of the Targets the Stage governs, with
-one AnalysisRun for each. VerificationRollouts are managed
-through this API rather than as Kubernetes resources, and
-are created by the controller of the Stage they verify.
-The Stage must select Targets, define a verification, and
-verify per Target; the FreightCollection must be the one the
-Stage holds. The Stage's selectors are resolved against the
-project's Targets as the VerificationRollout is created, and
-its update strategy against how many that is; both are
-recorded for good. While the Stage governs no Targets the
-response is a 409. Creating one asks the Stage's older
-VerificationRollouts that have not finished to abort. A
-server that runs nothing to carry VerificationRollouts out
-responds 501.
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @param project Project name
- @return ApiCreateVerificationRolloutRequest
-*/
-func (a *CoreAPIService) CreateVerificationRollout(ctx context.Context, project string) ApiCreateVerificationRolloutRequest {
-	return ApiCreateVerificationRolloutRequest{
-		ApiService: a,
-		ctx: ctx,
-		project: project,
-	}
-}
-
-// Execute executes the request
-//  @return VerificationRollout
-func (a *CoreAPIService) CreateVerificationRolloutExecute(r ApiCreateVerificationRolloutRequest) (*VerificationRollout, *http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodPost
-		localVarPostBody     interface{}
-		formFiles            []formFile
-		localVarReturnValue  *VerificationRollout
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.CreateVerificationRollout")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts"
 	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -2287,6 +2287,131 @@ func (a *CoreAPIService) DeleteWarehouseExecute(r ApiDeleteWarehouseRequest) (*h
 	}
 
 	return localVarHTTPResponse, nil
+}
+
+type ApiGetAnalysisRunBatchRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	analysisRunBatch string
+}
+
+func (r ApiGetAnalysisRunBatchRequest) Execute() (*AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.GetAnalysisRunBatchExecute(r)
+}
+
+/*
+GetAnalysisRunBatch Retrieve an AnalysisRunBatch
+
+Retrieve an AnalysisRunBatch by name: the verification of
+the Freight a Stage holds, rolled out across the Stage's
+Targets as one AnalysisRun for each. It is served as it is
+stored. Its status summarizes those AnalysisRuns; where each
+Target stands is listed separately.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @param analysisRunBatch AnalysisRunBatch name
+ @return ApiGetAnalysisRunBatchRequest
+*/
+func (a *CoreAPIService) GetAnalysisRunBatch(ctx context.Context, project string, analysisRunBatch string) ApiGetAnalysisRunBatchRequest {
+	return ApiGetAnalysisRunBatchRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+		analysisRunBatch: analysisRunBatch,
+	}
+}
+
+// Execute executes the request
+//  @return AnalysisRunBatch
+func (a *CoreAPIService) GetAnalysisRunBatchExecute(r ApiGetAnalysisRunBatchRequest) (*AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  *AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.GetAnalysisRunBatch")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"analysis-run-batch"+"}", url.PathEscape(parameterValueToString(r.analysisRunBatch, "analysisRunBatch")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
 type ApiGetClusterPromotionTaskRequest struct {
@@ -4236,58 +4361,54 @@ func (a *CoreAPIService) GetTargetStatusSummaryExecute(r ApiGetTargetStatusSumma
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiGetVerificationRolloutRequest struct {
+type ApiGetWarehouseRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
 	project string
-	verificationRollout string
+	warehouse string
 }
 
-func (r ApiGetVerificationRolloutRequest) Execute() (*VerificationRollout, *http.Response, error) {
-	return r.ApiService.GetVerificationRolloutExecute(r)
+func (r ApiGetWarehouseRequest) Execute() (*Warehouse, *http.Response, error) {
+	return r.ApiService.GetWarehouseExecute(r)
 }
 
 /*
-GetVerificationRollout Retrieve a VerificationRollout
+GetWarehouse Retrieve a Warehouse
 
-Retrieve a VerificationRollout by name: the verification of
-the Freight a Stage holds, rolled out across the Stage's
-Targets as one AnalysisRun for each. It is served as it is
-stored. Its status summarizes those AnalysisRuns; where each
-Target stands is listed separately.
+Retrieve a Warehouse resource from a project's namespace.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
- @param verificationRollout VerificationRollout name
- @return ApiGetVerificationRolloutRequest
+ @param warehouse Warehouse name
+ @return ApiGetWarehouseRequest
 */
-func (a *CoreAPIService) GetVerificationRollout(ctx context.Context, project string, verificationRollout string) ApiGetVerificationRolloutRequest {
-	return ApiGetVerificationRolloutRequest{
+func (a *CoreAPIService) GetWarehouse(ctx context.Context, project string, warehouse string) ApiGetWarehouseRequest {
+	return ApiGetWarehouseRequest{
 		ApiService: a,
 		ctx: ctx,
 		project: project,
-		verificationRollout: verificationRollout,
+		warehouse: warehouse,
 	}
 }
 
 // Execute executes the request
-//  @return VerificationRollout
-func (a *CoreAPIService) GetVerificationRolloutExecute(r ApiGetVerificationRolloutRequest) (*VerificationRollout, *http.Response, error) {
+//  @return Warehouse
+func (a *CoreAPIService) GetWarehouseExecute(r ApiGetWarehouseRequest) (*Warehouse, *http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
-		localVarReturnValue  *VerificationRollout
+		localVarReturnValue  *Warehouse
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.GetVerificationRollout")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.GetWarehouse")
 	if err != nil {
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}"
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/warehouses/{warehouse}"
 	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"verification-rollout"+"}", url.PathEscape(parameterValueToString(r.verificationRollout, "verificationRollout")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"warehouse"+"}", url.PathEscape(parameterValueToString(r.warehouse, "warehouse")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -4361,59 +4482,227 @@ func (a *CoreAPIService) GetVerificationRolloutExecute(r ApiGetVerificationRollo
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiGetWarehouseRequest struct {
+type ApiListAnalysisRunBatchTargetsRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
 	project string
-	warehouse string
+	analysisRunBatch string
 }
 
-func (r ApiGetWarehouseRequest) Execute() (*Warehouse, *http.Response, error) {
-	return r.ApiService.GetWarehouseExecute(r)
+func (r ApiListAnalysisRunBatchTargetsRequest) Execute() ([]AnalysisRunBatchTarget, *http.Response, error) {
+	return r.ApiService.ListAnalysisRunBatchTargetsExecute(r)
 }
 
 /*
-GetWarehouse Retrieve a Warehouse
+ListAnalysisRunBatchTargets List an AnalysisRunBatch's Targets
 
-Retrieve a Warehouse resource from a project's namespace.
+List the Targets an AnalysisRunBatch verifies, by name:
+each with the AnalysisRun verifying it, if one has been
+created, and that run's phase. The Targets are the ones the
+Stage governed when the AnalysisRunBatch was created, and
+one that has since been deleted is still listed.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @param project Project name
- @param warehouse Warehouse name
- @return ApiGetWarehouseRequest
+ @param analysisRunBatch AnalysisRunBatch name
+ @return ApiListAnalysisRunBatchTargetsRequest
 */
-func (a *CoreAPIService) GetWarehouse(ctx context.Context, project string, warehouse string) ApiGetWarehouseRequest {
-	return ApiGetWarehouseRequest{
+func (a *CoreAPIService) ListAnalysisRunBatchTargets(ctx context.Context, project string, analysisRunBatch string) ApiListAnalysisRunBatchTargetsRequest {
+	return ApiListAnalysisRunBatchTargetsRequest{
 		ApiService: a,
 		ctx: ctx,
 		project: project,
-		warehouse: warehouse,
+		analysisRunBatch: analysisRunBatch,
 	}
 }
 
 // Execute executes the request
-//  @return Warehouse
-func (a *CoreAPIService) GetWarehouseExecute(r ApiGetWarehouseRequest) (*Warehouse, *http.Response, error) {
+//  @return []AnalysisRunBatchTarget
+func (a *CoreAPIService) ListAnalysisRunBatchTargetsExecute(r ApiListAnalysisRunBatchTargetsRequest) ([]AnalysisRunBatchTarget, *http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
-		localVarReturnValue  *Warehouse
+		localVarReturnValue  []AnalysisRunBatchTarget
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.GetWarehouse")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListAnalysisRunBatchTargets")
 	if err != nil {
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/warehouses/{warehouse}"
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets"
 	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"warehouse"+"}", url.PathEscape(parameterValueToString(r.warehouse, "warehouse")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"analysis-run-batch"+"}", url.PathEscape(parameterValueToString(r.analysisRunBatch, "analysisRunBatch")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiListAnalysisRunBatchesRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	stage *string
+	freightCollection *string
+	continue_ *string
+	limit *int32
+}
+
+// Only AnalysisRunBatches of this Stage
+func (r ApiListAnalysisRunBatchesRequest) Stage(stage string) ApiListAnalysisRunBatchesRequest {
+	r.stage = &stage
+	return r
+}
+
+// Only those of the FreightCollection with this ID; requires stage
+func (r ApiListAnalysisRunBatchesRequest) FreightCollection(freightCollection string) ApiListAnalysisRunBatchesRequest {
+	r.freightCollection = &freightCollection
+	return r
+}
+
+// Name of the last AnalysisRunBatch of the previous page
+func (r ApiListAnalysisRunBatchesRequest) Continue_(continue_ string) ApiListAnalysisRunBatchesRequest {
+	r.continue_ = &continue_
+	return r
+}
+
+// The page size, at most 500; 50 if omitted
+func (r ApiListAnalysisRunBatchesRequest) Limit(limit int32) ApiListAnalysisRunBatchesRequest {
+	r.limit = &limit
+	return r
+}
+
+func (r ApiListAnalysisRunBatchesRequest) Execute() ([]AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.ListAnalysisRunBatchesExecute(r)
+}
+
+/*
+ListAnalysisRunBatches List AnalysisRunBatches
+
+List a project's AnalysisRunBatches, one page at a time,
+each as it is stored. A Project or a Stage may have had any
+number of them, so a list is never more than one page, newest
+first: the Project's, or a Stage's, or a Stage's
+verifications of one FreightCollection, the first of which
+is the latest. A page as long as the limit may have another
+after it; pass the name of its last AnalysisRunBatch as
+continue to read on.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @return ApiListAnalysisRunBatchesRequest
+*/
+func (a *CoreAPIService) ListAnalysisRunBatches(ctx context.Context, project string) ApiListAnalysisRunBatchesRequest {
+	return ApiListAnalysisRunBatchesRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+	}
+}
+
+// Execute executes the request
+//  @return []AnalysisRunBatch
+func (a *CoreAPIService) ListAnalysisRunBatchesExecute(r ApiListAnalysisRunBatchesRequest) ([]AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  []AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListAnalysisRunBatches")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	if r.stage != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "stage", r.stage, "", "")
+	}
+	if r.freightCollection != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "freightCollection", r.freightCollection, "", "")
+	}
+	if r.continue_ != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "continue", r.continue_, "", "")
+	}
+	if r.limit != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "", "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -6209,295 +6498,6 @@ func (a *CoreAPIService) ListTargetsExecute(r ApiListTargetsRequest) (*TargetLis
 	}
 	if r.labelSelector != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "labelSelector", r.labelSelector, "", "")
-	}
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["BearerAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
-type ApiListVerificationRolloutTargetsRequest struct {
-	ctx context.Context
-	ApiService *CoreAPIService
-	project string
-	verificationRollout string
-}
-
-func (r ApiListVerificationRolloutTargetsRequest) Execute() ([]VerificationRolloutTarget, *http.Response, error) {
-	return r.ApiService.ListVerificationRolloutTargetsExecute(r)
-}
-
-/*
-ListVerificationRolloutTargets List a VerificationRollout's Targets
-
-List the Targets a VerificationRollout verifies, by name:
-each with the AnalysisRun verifying it, if one has been
-created, and that run's phase. The Targets are the ones the
-Stage governed when the VerificationRollout was created, and
-one that has since been deleted is still listed.
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @param project Project name
- @param verificationRollout VerificationRollout name
- @return ApiListVerificationRolloutTargetsRequest
-*/
-func (a *CoreAPIService) ListVerificationRolloutTargets(ctx context.Context, project string, verificationRollout string) ApiListVerificationRolloutTargetsRequest {
-	return ApiListVerificationRolloutTargetsRequest{
-		ApiService: a,
-		ctx: ctx,
-		project: project,
-		verificationRollout: verificationRollout,
-	}
-}
-
-// Execute executes the request
-//  @return []VerificationRolloutTarget
-func (a *CoreAPIService) ListVerificationRolloutTargetsExecute(r ApiListVerificationRolloutTargetsRequest) ([]VerificationRolloutTarget, *http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodGet
-		localVarPostBody     interface{}
-		formFiles            []formFile
-		localVarReturnValue  []VerificationRolloutTarget
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListVerificationRolloutTargets")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts/{verification-rollout}/targets"
-	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"verification-rollout"+"}", url.PathEscape(parameterValueToString(r.verificationRollout, "verificationRollout")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["BearerAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
-type ApiListVerificationRolloutsRequest struct {
-	ctx context.Context
-	ApiService *CoreAPIService
-	project string
-	stage *string
-	freightCollection *string
-	continue_ *string
-	limit *int32
-}
-
-// Only VerificationRollouts of this Stage
-func (r ApiListVerificationRolloutsRequest) Stage(stage string) ApiListVerificationRolloutsRequest {
-	r.stage = &stage
-	return r
-}
-
-// Only those of the FreightCollection with this ID; requires stage
-func (r ApiListVerificationRolloutsRequest) FreightCollection(freightCollection string) ApiListVerificationRolloutsRequest {
-	r.freightCollection = &freightCollection
-	return r
-}
-
-// Name of the last VerificationRollout of the previous page
-func (r ApiListVerificationRolloutsRequest) Continue_(continue_ string) ApiListVerificationRolloutsRequest {
-	r.continue_ = &continue_
-	return r
-}
-
-// The page size, at most 500; 50 if omitted
-func (r ApiListVerificationRolloutsRequest) Limit(limit int32) ApiListVerificationRolloutsRequest {
-	r.limit = &limit
-	return r
-}
-
-func (r ApiListVerificationRolloutsRequest) Execute() ([]VerificationRollout, *http.Response, error) {
-	return r.ApiService.ListVerificationRolloutsExecute(r)
-}
-
-/*
-ListVerificationRollouts List VerificationRollouts
-
-List a project's VerificationRollouts, one page at a time,
-each as it is stored. A Project or a Stage may have had any
-number of them, so a list is never more than one page, newest
-first: the Project's, or a Stage's, or a Stage's
-verifications of one FreightCollection, the first of which
-is the latest. A page as long as the limit may have another
-after it; pass the name of its last VerificationRollout as
-continue to read on.
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @param project Project name
- @return ApiListVerificationRolloutsRequest
-*/
-func (a *CoreAPIService) ListVerificationRollouts(ctx context.Context, project string) ApiListVerificationRolloutsRequest {
-	return ApiListVerificationRolloutsRequest{
-		ApiService: a,
-		ctx: ctx,
-		project: project,
-	}
-}
-
-// Execute executes the request
-//  @return []VerificationRollout
-func (a *CoreAPIService) ListVerificationRolloutsExecute(r ApiListVerificationRolloutsRequest) ([]VerificationRollout, *http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodGet
-		localVarPostBody     interface{}
-		formFiles            []formFile
-		localVarReturnValue  []VerificationRollout
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListVerificationRollouts")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/v1beta1/projects/{project}/verification-rollouts"
-	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	if r.stage != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "stage", r.stage, "", "")
-	}
-	if r.freightCollection != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "freightCollection", r.freightCollection, "", "")
-	}
-	if r.continue_ != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "continue", r.continue_, "", "")
-	}
-	if r.limit != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "", "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

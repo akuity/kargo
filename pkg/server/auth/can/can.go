@@ -90,12 +90,12 @@ func (v Verb) PromotionRollout(project, name string) Access {
 	return v.kargo("promotionrollouts", project, name)
 }
 
-// VerificationRollout returns the Verb on the named VerificationRollout in
-// the Project. VerificationRollouts live in the database rather than in
+// AnalysisRunBatch returns the Verb on the named AnalysisRunBatch in
+// the Project. AnalysisRunBatches live in the database rather than in
 // Kubernetes, but RBAC rules name them like any other Kargo resource. An
 // empty name addresses the Project's collection.
-func (v Verb) VerificationRollout(project, name string) Access {
-	return v.kargo("verificationrollouts", project, name)
+func (v Verb) AnalysisRunBatch(project, name string) Access {
+	return v.kargo("analysisrunbatches", project, name)
 }
 
 // Warehouse returns the Verb on the named Warehouse in the Project.

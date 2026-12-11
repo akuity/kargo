@@ -1,4 +1,4 @@
-package verificationrollouts
+package analysisrunbatches
 
 import (
 	"fmt"
@@ -22,10 +22,10 @@ import (
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
-// createVerificationRolloutRequest is the body of a request to create a
-// VerificationRollout. Which Targets it verifies and how fast are decided by
+// createAnalysisRunBatchRequest is the body of a request to create an
+// AnalysisRunBatch. Which Targets it verifies and how fast are decided by
 // the server, from the Stage.
-type createVerificationRolloutRequest struct {
+type createAnalysisRunBatchRequest struct {
 	// Stage is the name of the Stage whose Freight is to be verified.
 	Stage string `json:"stage"`
 	// FreightCollection is the ID of the FreightCollection to verify. It
@@ -37,33 +37,33 @@ type createVerificationRolloutRequest struct {
 	// RolloutsControllerInstanceID is the instance ID of the Argo Rollouts
 	// controller that is to execute the AnalysisRuns, if it has one.
 	RolloutsControllerInstanceID string `json:"rolloutsControllerInstanceID,omitempty"`
-} // @name CreateVerificationRolloutRequest
+} // @name CreateAnalysisRunBatchRequest
 
-// @id CreateVerificationRollout
-// @Summary Create a VerificationRollout
-// @Description Create a VerificationRollout, which verifies the Freight a
+// @id CreateAnalysisRunBatch
+// @Summary Create an AnalysisRunBatch
+// @Description Create an AnalysisRunBatch, which verifies the Freight a
 // @Description Stage holds on each of the Targets the Stage governs, with
-// @Description one AnalysisRun for each. VerificationRollouts are managed
+// @Description one AnalysisRun for each. AnalysisRunBatches are managed
 // @Description through this API rather than as Kubernetes resources, and
 // @Description are created by the controller of the Stage they verify.
 // @Description The Stage must select Targets, define a verification, and
 // @Description verify per Target; the FreightCollection must be the one the
 // @Description Stage holds. The Stage's selectors are resolved against the
-// @Description project's Targets as the VerificationRollout is created, and
+// @Description project's Targets as the AnalysisRunBatch is created, and
 // @Description its update strategy against how many that is; both are
 // @Description recorded for good. While the Stage governs no Targets the
 // @Description response is a 409. Creating one asks the Stage's older
-// @Description VerificationRollouts that have not finished to abort. A
-// @Description server that runs nothing to carry VerificationRollouts out
+// @Description AnalysisRunBatches that have not finished to abort. A
+// @Description server that runs nothing to carry AnalysisRunBatches out
 // @Description responds 501.
 // @Tags Core, Project-Level
 // @Security BearerAuth
 // @Accept json
 // @Produce json
 // @Param project path string true "Project name"
-// @Param body body createVerificationRolloutRequest true "Create request"
-// @Success 201 {object} database.VerificationRolloutRow "The VerificationRollout as stored"
-// @Router /v1beta1/projects/{project}/verification-rollouts [post]
+// @Param body body createAnalysisRunBatchRequest true "Create request"
+// @Success 201 {object} database.AnalysisRunBatchRow "The AnalysisRunBatch as stored"
+// @Router /v1beta1/projects/{project}/analysis-run-batches [post]
 func (h *Handler) create(c *gin.Context) {
 	req, ok := bindCreateRequest(c)
 	if !ok {
@@ -122,7 +122,7 @@ func (h *Handler) create(c *gin.Context) {
 	}
 	// The limits are the Stage's own, resolved against the Targets found
 	// just now and recorded with them.
-	maxConcurrent, maxFailures, err := api.VerificationRolloutLimits(stage, len(governed))
+	maxConcurrent, maxFailures, err := api.AnalysisRunBatchLimits(stage, len(governed))
 	if err != nil {
 		_ = c.Error(libhttp.Error(err, http.StatusBadRequest))
 		return
@@ -135,8 +135,8 @@ func (h *Handler) create(c *gin.Context) {
 		}
 	}
 
-	row := database.VerificationRolloutRow{
-		Name: api.GenerateVerificationRolloutName(stage.Name, req.FreightCollection),
+	row := database.AnalysisRunBatchRow{
+		Name: api.GenerateAnalysisRunBatchName(stage.Name, req.FreightCollection),
 		// The Stage read above, by its UID: the store refuses a mirrored
 		// row that is still an earlier Stage of the same name.
 		StageID:                      string(stage.UID),
@@ -157,12 +157,12 @@ func (h *Handler) create(c *gin.Context) {
 		_ = c.Error(storeError(err, row.Name))
 		return
 	}
-	// VerificationRollouts are not Kubernetes resources, so the Kubernetes
+	// AnalysisRunBatches are not Kubernetes resources, so the Kubernetes
 	// audit log never sees this.
 	logging.LoggerFromContext(ctx).Info(
-		"VerificationRollout created",
+		"AnalysisRunBatch created",
 		"project", project,
-		"verificationRollout", stored.Name,
+		"analysisRunBatch", stored.Name,
 		"stage", stage.Name,
 		"targets", len(targetIDs),
 		"actor", actor,
@@ -170,17 +170,17 @@ func (h *Handler) create(c *gin.Context) {
 	c.JSON(http.StatusCreated, stored)
 }
 
-// bindCreateRequest reads a request to create a VerificationRollout from the
+// bindCreateRequest reads a request to create an AnalysisRunBatch from the
 // request body and checks it. It reports false after recording the error,
 // in which case the handler must return.
-func bindCreateRequest(c *gin.Context) (createVerificationRolloutRequest, bool) {
-	var req createVerificationRolloutRequest
+func bindCreateRequest(c *gin.Context) (createAnalysisRunBatchRequest, bool) {
+	var req createAnalysisRunBatchRequest
 	if !request.BindJSON(c, &req) {
 		return req, false
 	}
 	if errs := validateCreateRequest(req); len(errs) > 0 {
 		_ = c.Error(apierrors.NewInvalid(
-			schema.GroupKind{Group: kargoapi.GroupVersion.Group, Kind: "VerificationRollout"},
+			schema.GroupKind{Group: kargoapi.GroupVersion.Group, Kind: "AnalysisRunBatch"},
 			"",
 			errs,
 		))
@@ -191,7 +191,7 @@ func bindCreateRequest(c *gin.Context) (createVerificationRolloutRequest, bool) 
 
 // validateCreateRequest checks that the request names a Stage and a
 // FreightCollection. The rest is optional and recorded as given.
-func validateCreateRequest(req createVerificationRolloutRequest) field.ErrorList {
+func validateCreateRequest(req createAnalysisRunBatchRequest) field.ErrorList {
 	var errs field.ErrorList
 	path := field.NewPath("stage")
 	if req.Stage == "" {
@@ -207,7 +207,7 @@ func validateCreateRequest(req createVerificationRolloutRequest) field.ErrorList
 	return errs
 }
 
-// checkStage confirms that the Stage is one a VerificationRollout can verify
+// checkStage confirms that the Stage is one an AnalysisRunBatch can verify
 // the FreightCollection with the given ID for. The error carries the status
 // the API answers with: a 400 for a Stage that never verifies this way, and
 // a 409 for one that does but does not hold that collection, which is at

@@ -6,9 +6,9 @@
  * OpenAPI spec version: v1alpha1
  */
 
-export type ListVerificationRolloutsParams = {
+export type ListAnalysisRunBatchesParams = {
   /**
-   * Only VerificationRollouts of this Stage
+   * Only AnalysisRunBatches of this Stage
    */
   stage?: string;
   /**
@@ -16,7 +16,7 @@ export type ListVerificationRolloutsParams = {
    */
   freightCollection?: string;
   /**
-   * Name of the last VerificationRollout of the previous page
+   * Name of the last AnalysisRunBatch of the previous page
    */
   continue?: string;
   /**

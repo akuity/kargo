@@ -338,13 +338,13 @@ func TestRenderIndexHTML(t *testing.T) {
 	}
 }
 
-func TestVerificationRolloutStores(t *testing.T) {
+func TestAnalysisRunBatchStores(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
 		name    string
 		enabled bool
 		db      *database.Queries
-		// served is whether VerificationRollouts can be read.
+		// served is whether AnalysisRunBatches can be read.
 		served bool
 		// created is whether the server creates them when asked to.
 		created bool
@@ -373,11 +373,11 @@ func TestVerificationRolloutStores(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			s := &server{
-				cfg: config.ServerConfig{VerificationRolloutsEnabled: testCase.enabled},
+				cfg: config.ServerConfig{AnalysisRunBatchesEnabled: testCase.enabled},
 				db:  testCase.db,
 			}
-			require.Equal(t, testCase.served, s.verificationRolloutStore() != nil)
-			require.Equal(t, testCase.created, s.verificationRolloutTargets() != nil)
+			require.Equal(t, testCase.served, s.analysisRunBatchStore() != nil)
+			require.Equal(t, testCase.created, s.analysisRunBatchTargets() != nil)
 		})
 	}
 }

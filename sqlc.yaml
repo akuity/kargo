@@ -19,8 +19,8 @@ sql:
         promotion_rollout: PromotionRolloutRow
         promotion_rollout_target: PromotionRolloutTargetRow
         promotion_rollout_freight: PromotionRolloutFreightRow
-        verification_rollout: VerificationRolloutRow
-        verification_rollout_target: VerificationRolloutTargetRow
+        analysis_run_batch: AnalysisRunBatchRow
+        analysis_run_batch_target: AnalysisRunBatchTargetRow
       overrides:
       # Labels are a string map and params an object of opaque JSON values,
       # both enforced by the schema. pgx encodes and decodes JSONB through
@@ -40,62 +40,62 @@ sql:
         go_type:
           import: encoding/json
           type: RawMessage
-      # VerificationRollouts have no API type of their own: the API server
+      # AnalysisRunBatches have no API type of their own: the API server
       # serves these rows as they are, so their columns say how they are
       # named in JSON.
-      - column: verification_rollouts.id
+      - column: analysis_run_batches.id
         go_struct_tag: json:"id"
-      - column: verification_rollouts.project_name
+      - column: analysis_run_batches.project_name
         go_struct_tag: json:"projectName"
-      - column: verification_rollouts.name
+      - column: analysis_run_batches.name
         go_struct_tag: json:"name"
-      - column: verification_rollouts.stage_id
+      - column: analysis_run_batches.stage_id
         go_struct_tag: json:"stageID"
-      - column: verification_rollouts.stage_name
+      - column: analysis_run_batches.stage_name
         go_struct_tag: json:"stageName"
-      - column: verification_rollouts.freight_collection_id
+      - column: analysis_run_batches.freight_collection_id
         go_struct_tag: json:"freightCollectionID"
-      - column: verification_rollouts.promotion_name
+      - column: analysis_run_batches.promotion_name
         go_struct_tag: json:"promotionName"
-      - column: verification_rollouts.rollouts_controller_instance_id
+      - column: analysis_run_batches.rollouts_controller_instance_id
         go_struct_tag: json:"rolloutsControllerInstanceID"
-      - column: verification_rollouts.max_concurrent
+      - column: analysis_run_batches.max_concurrent
         go_struct_tag: json:"maxConcurrent"
-      - column: verification_rollouts.max_failures
+      - column: analysis_run_batches.max_failures
         go_struct_tag: json:"maxFailures"
-      - column: verification_rollouts.created_by
+      - column: analysis_run_batches.created_by
         go_struct_tag: json:"createdBy"
-      - column: verification_rollouts.created_at
+      - column: analysis_run_batches.created_at
         go_struct_tag: json:"createdAt"
-      - column: verification_rollouts.updated_at
+      - column: analysis_run_batches.updated_at
         go_struct_tag: json:"updatedAt"
-      - column: verification_rollouts.status_phase
+      - column: analysis_run_batches.status_phase
         go_struct_tag: json:"statusPhase"
-      - column: verification_rollouts.status_message
+      - column: analysis_run_batches.status_message
         go_struct_tag: json:"statusMessage"
-      - column: verification_rollouts.status_started_at
+      - column: analysis_run_batches.status_started_at
         go_struct_tag: json:"statusStartedAt"
-      - column: verification_rollouts.status_finished_at
+      - column: analysis_run_batches.status_finished_at
         go_struct_tag: json:"statusFinishedAt"
-      - column: verification_rollouts.abort_requested_at
+      - column: analysis_run_batches.abort_requested_at
         go_struct_tag: json:"abortRequestedAt"
-      - column: verification_rollouts.abort_requested_by
+      - column: analysis_run_batches.abort_requested_by
         go_struct_tag: json:"abortRequestedBy"
-      - column: verification_rollout_targets.verification_rollout_id
-        go_struct_tag: json:"verificationRolloutID"
-      - column: verification_rollout_targets.target_name
+      - column: analysis_run_batch_targets.analysis_run_batch_id
+        go_struct_tag: json:"analysisRunBatchID"
+      - column: analysis_run_batch_targets.target_name
         go_struct_tag: json:"targetName"
-      - column: verification_rollout_targets.target_id
+      - column: analysis_run_batch_targets.target_id
         go_struct_tag: json:"targetID"
-      - column: verification_rollout_targets.analysis_run_name
+      - column: analysis_run_batch_targets.analysis_run_name
         go_struct_tag: json:"analysisRunName"
-      - column: verification_rollout_targets.phase
+      - column: analysis_run_batch_targets.phase
         go_struct_tag: json:"phase"
-      - column: verification_rollout_targets.message
+      - column: analysis_run_batch_targets.message
         go_struct_tag: json:"message"
-      - column: verification_rollout_targets.started_at
+      - column: analysis_run_batch_targets.started_at
         go_struct_tag: json:"startedAt"
-      - column: verification_rollout_targets.finished_at
+      - column: analysis_run_batch_targets.finished_at
         go_struct_tag: json:"finishedAt"
       - db_type: timestamptz
         go_type:

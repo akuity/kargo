@@ -14,11 +14,12 @@ import (
 	"encoding/json"
 )
 
-// checks if the VerificationRolloutTarget type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &VerificationRolloutTarget{}
+// checks if the AnalysisRunBatchTarget type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &AnalysisRunBatchTarget{}
 
-// VerificationRolloutTarget struct for VerificationRolloutTarget
-type VerificationRolloutTarget struct {
+// AnalysisRunBatchTarget struct for AnalysisRunBatchTarget
+type AnalysisRunBatchTarget struct {
+	AnalysisRunBatchID *string `json:"analysisRunBatchID,omitempty"`
 	AnalysisRunName *string `json:"analysisRunName,omitempty"`
 	FinishedAt *string `json:"finishedAt,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -26,28 +27,59 @@ type VerificationRolloutTarget struct {
 	StartedAt *string `json:"startedAt,omitempty"`
 	TargetID *string `json:"targetID,omitempty"`
 	TargetName *string `json:"targetName,omitempty"`
-	VerificationRolloutID *string `json:"verificationRolloutID,omitempty"`
 }
 
-// NewVerificationRolloutTarget instantiates a new VerificationRolloutTarget object
+// NewAnalysisRunBatchTarget instantiates a new AnalysisRunBatchTarget object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewVerificationRolloutTarget() *VerificationRolloutTarget {
-	this := VerificationRolloutTarget{}
+func NewAnalysisRunBatchTarget() *AnalysisRunBatchTarget {
+	this := AnalysisRunBatchTarget{}
 	return &this
 }
 
-// NewVerificationRolloutTargetWithDefaults instantiates a new VerificationRolloutTarget object
+// NewAnalysisRunBatchTargetWithDefaults instantiates a new AnalysisRunBatchTarget object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewVerificationRolloutTargetWithDefaults() *VerificationRolloutTarget {
-	this := VerificationRolloutTarget{}
+func NewAnalysisRunBatchTargetWithDefaults() *AnalysisRunBatchTarget {
+	this := AnalysisRunBatchTarget{}
 	return &this
+}
+
+// GetAnalysisRunBatchID returns the AnalysisRunBatchID field value if set, zero value otherwise.
+func (o *AnalysisRunBatchTarget) GetAnalysisRunBatchID() string {
+	if o == nil || IsNil(o.AnalysisRunBatchID) {
+		var ret string
+		return ret
+	}
+	return *o.AnalysisRunBatchID
+}
+
+// GetAnalysisRunBatchIDOk returns a tuple with the AnalysisRunBatchID field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AnalysisRunBatchTarget) GetAnalysisRunBatchIDOk() (*string, bool) {
+	if o == nil || IsNil(o.AnalysisRunBatchID) {
+		return nil, false
+	}
+	return o.AnalysisRunBatchID, true
+}
+
+// HasAnalysisRunBatchID returns a boolean if a field has been set.
+func (o *AnalysisRunBatchTarget) HasAnalysisRunBatchID() bool {
+	if o != nil && !IsNil(o.AnalysisRunBatchID) {
+		return true
+	}
+
+	return false
+}
+
+// SetAnalysisRunBatchID gets a reference to the given string and assigns it to the AnalysisRunBatchID field.
+func (o *AnalysisRunBatchTarget) SetAnalysisRunBatchID(v string) {
+	o.AnalysisRunBatchID = &v
 }
 
 // GetAnalysisRunName returns the AnalysisRunName field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetAnalysisRunName() string {
+func (o *AnalysisRunBatchTarget) GetAnalysisRunName() string {
 	if o == nil || IsNil(o.AnalysisRunName) {
 		var ret string
 		return ret
@@ -57,7 +89,7 @@ func (o *VerificationRolloutTarget) GetAnalysisRunName() string {
 
 // GetAnalysisRunNameOk returns a tuple with the AnalysisRunName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetAnalysisRunNameOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetAnalysisRunNameOk() (*string, bool) {
 	if o == nil || IsNil(o.AnalysisRunName) {
 		return nil, false
 	}
@@ -65,7 +97,7 @@ func (o *VerificationRolloutTarget) GetAnalysisRunNameOk() (*string, bool) {
 }
 
 // HasAnalysisRunName returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasAnalysisRunName() bool {
+func (o *AnalysisRunBatchTarget) HasAnalysisRunName() bool {
 	if o != nil && !IsNil(o.AnalysisRunName) {
 		return true
 	}
@@ -74,12 +106,12 @@ func (o *VerificationRolloutTarget) HasAnalysisRunName() bool {
 }
 
 // SetAnalysisRunName gets a reference to the given string and assigns it to the AnalysisRunName field.
-func (o *VerificationRolloutTarget) SetAnalysisRunName(v string) {
+func (o *AnalysisRunBatchTarget) SetAnalysisRunName(v string) {
 	o.AnalysisRunName = &v
 }
 
 // GetFinishedAt returns the FinishedAt field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetFinishedAt() string {
+func (o *AnalysisRunBatchTarget) GetFinishedAt() string {
 	if o == nil || IsNil(o.FinishedAt) {
 		var ret string
 		return ret
@@ -89,7 +121,7 @@ func (o *VerificationRolloutTarget) GetFinishedAt() string {
 
 // GetFinishedAtOk returns a tuple with the FinishedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetFinishedAtOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetFinishedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.FinishedAt) {
 		return nil, false
 	}
@@ -97,7 +129,7 @@ func (o *VerificationRolloutTarget) GetFinishedAtOk() (*string, bool) {
 }
 
 // HasFinishedAt returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasFinishedAt() bool {
+func (o *AnalysisRunBatchTarget) HasFinishedAt() bool {
 	if o != nil && !IsNil(o.FinishedAt) {
 		return true
 	}
@@ -106,12 +138,12 @@ func (o *VerificationRolloutTarget) HasFinishedAt() bool {
 }
 
 // SetFinishedAt gets a reference to the given string and assigns it to the FinishedAt field.
-func (o *VerificationRolloutTarget) SetFinishedAt(v string) {
+func (o *AnalysisRunBatchTarget) SetFinishedAt(v string) {
 	o.FinishedAt = &v
 }
 
 // GetMessage returns the Message field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetMessage() string {
+func (o *AnalysisRunBatchTarget) GetMessage() string {
 	if o == nil || IsNil(o.Message) {
 		var ret string
 		return ret
@@ -121,7 +153,7 @@ func (o *VerificationRolloutTarget) GetMessage() string {
 
 // GetMessageOk returns a tuple with the Message field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetMessageOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetMessageOk() (*string, bool) {
 	if o == nil || IsNil(o.Message) {
 		return nil, false
 	}
@@ -129,7 +161,7 @@ func (o *VerificationRolloutTarget) GetMessageOk() (*string, bool) {
 }
 
 // HasMessage returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasMessage() bool {
+func (o *AnalysisRunBatchTarget) HasMessage() bool {
 	if o != nil && !IsNil(o.Message) {
 		return true
 	}
@@ -138,12 +170,12 @@ func (o *VerificationRolloutTarget) HasMessage() bool {
 }
 
 // SetMessage gets a reference to the given string and assigns it to the Message field.
-func (o *VerificationRolloutTarget) SetMessage(v string) {
+func (o *AnalysisRunBatchTarget) SetMessage(v string) {
 	o.Message = &v
 }
 
 // GetPhase returns the Phase field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetPhase() string {
+func (o *AnalysisRunBatchTarget) GetPhase() string {
 	if o == nil || IsNil(o.Phase) {
 		var ret string
 		return ret
@@ -153,7 +185,7 @@ func (o *VerificationRolloutTarget) GetPhase() string {
 
 // GetPhaseOk returns a tuple with the Phase field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetPhaseOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetPhaseOk() (*string, bool) {
 	if o == nil || IsNil(o.Phase) {
 		return nil, false
 	}
@@ -161,7 +193,7 @@ func (o *VerificationRolloutTarget) GetPhaseOk() (*string, bool) {
 }
 
 // HasPhase returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasPhase() bool {
+func (o *AnalysisRunBatchTarget) HasPhase() bool {
 	if o != nil && !IsNil(o.Phase) {
 		return true
 	}
@@ -170,12 +202,12 @@ func (o *VerificationRolloutTarget) HasPhase() bool {
 }
 
 // SetPhase gets a reference to the given string and assigns it to the Phase field.
-func (o *VerificationRolloutTarget) SetPhase(v string) {
+func (o *AnalysisRunBatchTarget) SetPhase(v string) {
 	o.Phase = &v
 }
 
 // GetStartedAt returns the StartedAt field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetStartedAt() string {
+func (o *AnalysisRunBatchTarget) GetStartedAt() string {
 	if o == nil || IsNil(o.StartedAt) {
 		var ret string
 		return ret
@@ -185,7 +217,7 @@ func (o *VerificationRolloutTarget) GetStartedAt() string {
 
 // GetStartedAtOk returns a tuple with the StartedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetStartedAtOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetStartedAtOk() (*string, bool) {
 	if o == nil || IsNil(o.StartedAt) {
 		return nil, false
 	}
@@ -193,7 +225,7 @@ func (o *VerificationRolloutTarget) GetStartedAtOk() (*string, bool) {
 }
 
 // HasStartedAt returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasStartedAt() bool {
+func (o *AnalysisRunBatchTarget) HasStartedAt() bool {
 	if o != nil && !IsNil(o.StartedAt) {
 		return true
 	}
@@ -202,12 +234,12 @@ func (o *VerificationRolloutTarget) HasStartedAt() bool {
 }
 
 // SetStartedAt gets a reference to the given string and assigns it to the StartedAt field.
-func (o *VerificationRolloutTarget) SetStartedAt(v string) {
+func (o *AnalysisRunBatchTarget) SetStartedAt(v string) {
 	o.StartedAt = &v
 }
 
 // GetTargetID returns the TargetID field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetTargetID() string {
+func (o *AnalysisRunBatchTarget) GetTargetID() string {
 	if o == nil || IsNil(o.TargetID) {
 		var ret string
 		return ret
@@ -217,7 +249,7 @@ func (o *VerificationRolloutTarget) GetTargetID() string {
 
 // GetTargetIDOk returns a tuple with the TargetID field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetTargetIDOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetTargetIDOk() (*string, bool) {
 	if o == nil || IsNil(o.TargetID) {
 		return nil, false
 	}
@@ -225,7 +257,7 @@ func (o *VerificationRolloutTarget) GetTargetIDOk() (*string, bool) {
 }
 
 // HasTargetID returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasTargetID() bool {
+func (o *AnalysisRunBatchTarget) HasTargetID() bool {
 	if o != nil && !IsNil(o.TargetID) {
 		return true
 	}
@@ -234,12 +266,12 @@ func (o *VerificationRolloutTarget) HasTargetID() bool {
 }
 
 // SetTargetID gets a reference to the given string and assigns it to the TargetID field.
-func (o *VerificationRolloutTarget) SetTargetID(v string) {
+func (o *AnalysisRunBatchTarget) SetTargetID(v string) {
 	o.TargetID = &v
 }
 
 // GetTargetName returns the TargetName field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetTargetName() string {
+func (o *AnalysisRunBatchTarget) GetTargetName() string {
 	if o == nil || IsNil(o.TargetName) {
 		var ret string
 		return ret
@@ -249,7 +281,7 @@ func (o *VerificationRolloutTarget) GetTargetName() string {
 
 // GetTargetNameOk returns a tuple with the TargetName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetTargetNameOk() (*string, bool) {
+func (o *AnalysisRunBatchTarget) GetTargetNameOk() (*string, bool) {
 	if o == nil || IsNil(o.TargetName) {
 		return nil, false
 	}
@@ -257,7 +289,7 @@ func (o *VerificationRolloutTarget) GetTargetNameOk() (*string, bool) {
 }
 
 // HasTargetName returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasTargetName() bool {
+func (o *AnalysisRunBatchTarget) HasTargetName() bool {
 	if o != nil && !IsNil(o.TargetName) {
 		return true
 	}
@@ -266,43 +298,11 @@ func (o *VerificationRolloutTarget) HasTargetName() bool {
 }
 
 // SetTargetName gets a reference to the given string and assigns it to the TargetName field.
-func (o *VerificationRolloutTarget) SetTargetName(v string) {
+func (o *AnalysisRunBatchTarget) SetTargetName(v string) {
 	o.TargetName = &v
 }
 
-// GetVerificationRolloutID returns the VerificationRolloutID field value if set, zero value otherwise.
-func (o *VerificationRolloutTarget) GetVerificationRolloutID() string {
-	if o == nil || IsNil(o.VerificationRolloutID) {
-		var ret string
-		return ret
-	}
-	return *o.VerificationRolloutID
-}
-
-// GetVerificationRolloutIDOk returns a tuple with the VerificationRolloutID field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *VerificationRolloutTarget) GetVerificationRolloutIDOk() (*string, bool) {
-	if o == nil || IsNil(o.VerificationRolloutID) {
-		return nil, false
-	}
-	return o.VerificationRolloutID, true
-}
-
-// HasVerificationRolloutID returns a boolean if a field has been set.
-func (o *VerificationRolloutTarget) HasVerificationRolloutID() bool {
-	if o != nil && !IsNil(o.VerificationRolloutID) {
-		return true
-	}
-
-	return false
-}
-
-// SetVerificationRolloutID gets a reference to the given string and assigns it to the VerificationRolloutID field.
-func (o *VerificationRolloutTarget) SetVerificationRolloutID(v string) {
-	o.VerificationRolloutID = &v
-}
-
-func (o VerificationRolloutTarget) MarshalJSON() ([]byte, error) {
+func (o AnalysisRunBatchTarget) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -310,8 +310,11 @@ func (o VerificationRolloutTarget) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o VerificationRolloutTarget) ToMap() (map[string]interface{}, error) {
+func (o AnalysisRunBatchTarget) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.AnalysisRunBatchID) {
+		toSerialize["analysisRunBatchID"] = o.AnalysisRunBatchID
+	}
 	if !IsNil(o.AnalysisRunName) {
 		toSerialize["analysisRunName"] = o.AnalysisRunName
 	}
@@ -333,44 +336,41 @@ func (o VerificationRolloutTarget) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.TargetName) {
 		toSerialize["targetName"] = o.TargetName
 	}
-	if !IsNil(o.VerificationRolloutID) {
-		toSerialize["verificationRolloutID"] = o.VerificationRolloutID
-	}
 	return toSerialize, nil
 }
 
-type NullableVerificationRolloutTarget struct {
-	value *VerificationRolloutTarget
+type NullableAnalysisRunBatchTarget struct {
+	value *AnalysisRunBatchTarget
 	isSet bool
 }
 
-func (v NullableVerificationRolloutTarget) Get() *VerificationRolloutTarget {
+func (v NullableAnalysisRunBatchTarget) Get() *AnalysisRunBatchTarget {
 	return v.value
 }
 
-func (v *NullableVerificationRolloutTarget) Set(val *VerificationRolloutTarget) {
+func (v *NullableAnalysisRunBatchTarget) Set(val *AnalysisRunBatchTarget) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableVerificationRolloutTarget) IsSet() bool {
+func (v NullableAnalysisRunBatchTarget) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableVerificationRolloutTarget) Unset() {
+func (v *NullableAnalysisRunBatchTarget) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableVerificationRolloutTarget(val *VerificationRolloutTarget) *NullableVerificationRolloutTarget {
-	return &NullableVerificationRolloutTarget{value: val, isSet: true}
+func NewNullableAnalysisRunBatchTarget(val *AnalysisRunBatchTarget) *NullableAnalysisRunBatchTarget {
+	return &NullableAnalysisRunBatchTarget{value: val, isSet: true}
 }
 
-func (v NullableVerificationRolloutTarget) MarshalJSON() ([]byte, error) {
+func (v NullableAnalysisRunBatchTarget) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableVerificationRolloutTarget) UnmarshalJSON(src []byte) error {
+func (v *NullableAnalysisRunBatchTarget) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

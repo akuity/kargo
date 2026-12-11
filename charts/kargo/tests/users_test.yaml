@@ -92,7 +92,7 @@ tests:
               - update
               - watch
 
-  - it: grants admins read-only Target and VerificationRollout access
+  - it: grants admins read-only Target and AnalysisRunBatch access
     documentSelector:
       path: metadata.name
       value: kargo-admin
@@ -104,13 +104,13 @@ tests:
               - kargo.akuity.io
             resources:
               - targets
-              - verificationrollouts
+              - analysisrunbatches
             verbs:
               - get
               - list
               - watch
 
-  - it: grants viewers read-only PromotionRollout and VerificationRollout access
+  - it: grants viewers read-only PromotionRollout and AnalysisRunBatch access
     documentSelector:
       path: metadata.name
       value: kargo-viewer
@@ -131,7 +131,7 @@ tests:
               - promotiontasks
               - stages
               - targets
-              - verificationrollouts
+              - analysisrunbatches
               - warehouses
             verbs:
               - get

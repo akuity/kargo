@@ -15,6 +15,8 @@ configuration.go
 git_push.sh
 model_admin_login_response.go
 model_analysis_run_argument.go
+model_analysis_run_batch.go
+model_analysis_run_batch_target.go
 model_analysis_run_metadata.go
 model_analysis_run_reference.go
 model_analysis_template_reference.go
@@ -35,6 +37,7 @@ model_cluster_config_spec.go
 model_cluster_config_status.go
 model_cluster_promotion_task.go
 model_cluster_promotion_task_list.go
+model_create_analysis_run_batch_request.go
 model_create_api_token_request.go
 model_create_config_map_request.go
 model_create_generic_credentials_request.go
@@ -44,7 +47,6 @@ model_create_promotion_rollout_request.go
 model_create_repo_credentials_request.go
 model_create_resource_response.go
 model_create_resource_result.go
-model_create_verification_rollout_request.go
 model_current_stage.go
 model_deep_link.go
 model_delete_resource_response.go
@@ -360,8 +362,6 @@ model_v1alpha3_workload_pod_group_scheduling_constraints.go
 model_v1alpha3_workload_pod_group_scheduling_policy.go
 model_verification.go
 model_verification_info.go
-model_verification_rollout.go
-model_verification_rollout_target.go
 model_verified_stage.go
 model_version_info.go
 model_warehouse.go
