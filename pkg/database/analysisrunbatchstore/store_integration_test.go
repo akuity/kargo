@@ -1,0 +1,716 @@
+//go:build integration && db
+
+package analysisrunbatchstore
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/databasetest"
+	"github.com/akuity/kargo/pkg/database/targetstore"
+	"github.com/akuity/kargo/pkg/event/fake"
+	"github.com/akuity/kargo/pkg/reconciler/nats"
+)
+
+// forProject returns the events published about the Project's
+// AnalysisRunBatches, in order.
+func forProject(t *testing.T, sender *fake.Sender, project string) []published {
+	t.Helper()
+	var events []published
+	for _, e := range decodePublished(t, sender) {
+		if e.event.Key.Project == project {
+			events = append(events, e)
+		}
+	}
+	return events
+}
+
+// inUTC returns the row with its times in UTC: Postgres returns them in
+// time.Local and an event's JSON decodes them in UTC.
+func inUTC(row database.AnalysisRunBatchRow) database.AnalysisRunBatchRow {
+	row.CreatedAt = row.CreatedAt.UTC()
+	row.UpdatedAt = row.UpdatedAt.UTC()
+	for _, at := range []**time.Time{&row.StatusStartedAt, &row.StatusFinishedAt} {
+		if *at != nil {
+			utc := (*at).UTC()
+			*at = &utc
+		}
+	}
+	return row
+}
+
+func batchNames(rows []database.AnalysisRunBatchRow) []string {
+	names := make([]string, len(rows))
+	for i, row := range rows {
+		names[i] = row.Name
+	}
+	return names
+}
+
+func targetNames(rows []database.AnalysisRunBatchTargetRow) []string {
+	names := make([]string, len(rows))
+	for i, row := range rows {
+		names[i] = row.TargetName
+	}
+	return names
+}
+
+func TestStoreIntegration(t *testing.T) {
+	t.Parallel()
+	pool, _ := databasetest.IsolatedDatabase(t)
+	queries := database.New(pool)
+	events := newRecordingSender()
+	store := New(queries, nats.NewPublisherWithSender(events))
+	targets := targetstore.New(queries)
+	ctx := context.Background()
+
+	seedTargets := func(t *testing.T, project string, names ...string) map[string]uuid.UUID {
+		t.Helper()
+		ids := map[string]uuid.UUID{}
+		for _, name := range names {
+			target, err := targets.Create(ctx, project, database.TargetRow{
+				Name:          name,
+				TargetSetName: "fleet",
+			})
+			require.NoError(t, err)
+			ids[name] = target.ID
+		}
+		return ids
+	}
+	// seedStage records a Stage as the mirror would, under the given UID.
+	seedStage := func(t *testing.T, project, name, uid string) {
+		t.Helper()
+		require.NoError(t, queries.DeleteReplacedStage(ctx, database.DeleteReplacedStageParams{
+			ProjectName: project,
+			Name:        name,
+			ID:          uid,
+		}))
+		require.NoError(t, queries.UpsertStage(ctx, database.UpsertStageParams{
+			ID:          uid,
+			ProjectName: project,
+			Name:        name,
+			CreatedAt:   time.Now(),
+		}))
+	}
+	// Each case works in a Project of its own.
+	for _, project := range []string{
+		"create", "empty", "unique-a", "unique-b", "vanished",
+		"outlives", "list", "open", "update", "targets", "bad",
+	} {
+		for _, stage := range []string{"prod", "staging"} {
+			seedStage(t, project, stage, project+"/"+stage)
+		}
+	}
+	newBatch := func(stage, name string) database.AnalysisRunBatchRow {
+		return database.AnalysisRunBatchRow{
+			Name:                         name,
+			StageName:                    stage,
+			FreightCollectionID:          "collection-1",
+			PromotionName:                "prod.01A.def",
+			RolloutsControllerInstanceID: "shard-a",
+			MaxConcurrent:                2,
+			MaxFailures:                  1,
+			CreatedBy:                    "tester",
+		}
+	}
+	setPhase := func(t *testing.T, project, name, phase string) database.AnalysisRunBatchRow {
+		t.Helper()
+		row, err := store.UpdateStatus(
+			ctx,
+			project,
+			database.AnalysisRunBatchRow{Name: name, StatusPhase: phase},
+			nil,
+		)
+		require.NoError(t, err)
+		return row
+	}
+
+	testCases := []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{
+			name: "create returns the stored row and records its Targets by name",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "create", "us-west", "us-east")
+				batch, err := store.Create(
+					ctx,
+					"create",
+					newBatch("prod", "prod.01A.abc"),
+					[]uuid.UUID{ids["us-west"], ids["us-east"], ids["us-west"]},
+				)
+				require.NoError(t, err)
+				require.NotEqual(t, uuid.Nil, batch.ID)
+				require.Equal(t, "create", batch.ProjectName)
+				require.Equal(t, "prod.01A.abc", batch.Name)
+				require.Equal(t, "create/prod", batch.StageID)
+				require.Equal(t, "prod", batch.StageName)
+				require.Equal(t, "collection-1", batch.FreightCollectionID)
+				require.Equal(t, "prod.01A.def", batch.PromotionName)
+				require.Equal(t, "shard-a", batch.RolloutsControllerInstanceID)
+				require.EqualValues(t, 2, batch.MaxConcurrent)
+				require.EqualValues(t, 1, batch.MaxFailures)
+				require.Equal(t, "tester", batch.CreatedBy)
+				require.False(t, batch.CreatedAt.IsZero())
+				require.True(t, batch.CreatedAt.Equal(batch.UpdatedAt))
+				require.Equal(t, "Pending", batch.StatusPhase)
+				require.Empty(t, batch.StatusMessage)
+				require.Nil(t, batch.StatusStartedAt)
+				require.Nil(t, batch.StatusFinishedAt)
+
+				published := forProject(t, events, "create")
+				require.Len(t, published, 1)
+				require.Equal(
+					t,
+					"akuity.kargo.internal.analysis.run.batch.created",
+					published[0].subject,
+				)
+				require.Equal(t, nats.Created, published[0].event.Kind)
+				require.Equal(t, Key{Project: "create", Name: "prod.01A.abc"}, published[0].event.Key)
+				require.Equal(t, inUTC(batch), inUTC(*published[0].event.New))
+
+				fetched, err := store.Get(ctx, "create", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, batch, fetched)
+
+				// One row per Target, however often its id was given.
+				recorded, err := store.ListTargets(ctx, "create", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					[]database.AnalysisRunBatchTargetRow{
+						{
+							AnalysisRunBatchID: batch.ID,
+							TargetName:         "us-east",
+							TargetID:           new(ids["us-east"]),
+						},
+						{
+							AnalysisRunBatchID: batch.ID,
+							TargetName:         "us-west",
+							TargetID:           new(ids["us-west"]),
+						},
+					},
+					recorded,
+				)
+			},
+		},
+		{
+			name: "a Stage the mirror has not recorded yet is refused and nothing is written",
+			run: func(t *testing.T) {
+				_, err := store.Create(ctx, "unmirrored", newBatch("prod", "prod.01A.abc"), nil)
+				require.ErrorIs(t, err, database.ErrNotMirrored)
+				require.ErrorContains(t, err, `Stage "prod"`)
+				_, err = store.Get(ctx, "unmirrored", "prod.01A.abc")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				require.Empty(t, forProject(t, events, "unmirrored"))
+			},
+		},
+		{
+			name: "a mirrored row that is another Stage's is refused and nothing is written",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "stale", "us-east")
+				seedStage(t, "stale", "prod", "stale-old-uid")
+				_, err := store.Create(
+					ctx, "stale", newBatch("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
+				)
+				require.NoError(t, err)
+				// The Stage was deleted and created again, and the mirror
+				// still holds the old Stage's row.
+				recreated := newBatch("prod", "prod.01B.abc")
+				recreated.StageID = "stale-new-uid"
+				_, err = store.Create(ctx, "stale", recreated, []uuid.UUID{ids["us-east"]})
+				require.ErrorIs(t, err, database.ErrNotMirrored)
+				require.ErrorContains(t, err, `Stage "prod"`)
+				_, err = store.Get(ctx, "stale", "prod.01B.abc")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				require.Len(t, forProject(t, events, "stale"), 1)
+				// The UID of the Stage the row mirrors is accepted.
+				matching := newBatch("prod", "prod.01C.abc")
+				matching.StageID = "stale-old-uid"
+				created, err := store.Create(ctx, "stale", matching, []uuid.UUID{ids["us-east"]})
+				require.NoError(t, err)
+				require.Equal(t, "stale-old-uid", created.StageID)
+			},
+		},
+		{
+			name: "the newest is the one created last, whenever its transaction began",
+			run: func(t *testing.T) {
+				seedStage(t, "ordered", "prod", "ordered/prod")
+				tx, err := pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { _ = tx.Rollback(ctx) }()
+				// The transaction's clock stops here, before the first one
+				// exists.
+				_, err = tx.Exec(ctx, "SELECT CURRENT_TIMESTAMP")
+				require.NoError(t, err)
+				first, err := store.Create(ctx, "ordered", newBatch("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+				second, err := New(queries.WithTx(tx), nil).Create(
+					ctx, "ordered", newBatch("prod", "prod.01B.abc"), nil,
+				)
+				require.NoError(t, err)
+				require.NoError(t, tx.Commit(ctx))
+				require.True(t, second.CreatedAt.After(first.CreatedAt))
+				require.True(t, second.CreatedAt.Equal(second.UpdatedAt))
+				latest, err := store.List(ctx, "ordered", ListOptions{
+					Stage:             "prod",
+					FreightCollection: "collection-1",
+					Limit:             1,
+				})
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01B.abc"}, batchNames(latest))
+			},
+		},
+		{
+			name: "one created with no Targets has none",
+			run: func(t *testing.T) {
+				_, err := store.Create(ctx, "empty", newBatch("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+				recorded, err := store.ListTargets(ctx, "empty", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Empty(t, recorded)
+				// Nor does one that does not exist.
+				recorded, err = store.ListTargets(ctx, "empty", "missing")
+				require.NoError(t, err)
+				require.Empty(t, recorded)
+			},
+		},
+		{
+			name: "names are unique within a Project only",
+			run: func(t *testing.T) {
+				_, err := store.Create(ctx, "unique-a", newBatch("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+				_, err = store.Create(ctx, "unique-a", newBatch("staging", "prod.01A.abc"), nil)
+				require.ErrorIs(t, err, database.ErrAlreadyExists)
+				_, err = store.Create(ctx, "unique-b", newBatch("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "a Target that cannot be found fails the create and writes nothing",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "vanished", "us-east")
+				elsewhere := seedTargets(t, "vanished-elsewhere", "eu-west")
+				first, err := store.Create(ctx, "vanished", newBatch("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+				for _, missing := range []uuid.UUID{
+					// One that does not exist, and another Project's.
+					uuid.New(),
+					elsewhere["eu-west"],
+				} {
+					_, err = store.Create(
+						ctx,
+						"vanished",
+						newBatch("prod", "prod.01B.abc"),
+						[]uuid.UUID{ids["us-east"], missing},
+					)
+					require.ErrorIs(t, err, database.ErrConflict)
+					require.ErrorContains(t, err, "no longer exists in the Project")
+					_, err = store.Get(ctx, "vanished", "prod.01B.abc")
+					require.ErrorIs(t, err, database.ErrNotFound)
+				}
+				// The earlier one is untouched.
+				fetched, err := store.Get(ctx, "vanished", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, first, fetched)
+				require.Len(t, forProject(t, events, "vanished"), 1)
+			},
+		},
+		{
+			name: "one goes with its Stage, Targets and all",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "recreated", "us-east")
+				seedStage(t, "recreated", "prod", "old-uid")
+				created, err := store.Create(
+					ctx, "recreated", newBatch("prod", "prod.01A.abc"), []uuid.UUID{ids["us-east"]},
+				)
+				require.NoError(t, err)
+				require.Equal(t, "old-uid", created.StageID)
+				countTargets := func() int {
+					var count int
+					require.NoError(t, pool.QueryRow(ctx,
+						"SELECT count(*) FROM analysis_run_batch_targets WHERE target_id = $1",
+						ids["us-east"],
+					).Scan(&count))
+					return count
+				}
+				require.Equal(t, 1, countTargets())
+				// The new Stage's row replaces the old one.
+				seedStage(t, "recreated", "prod", "new-uid")
+				_, err = store.Get(ctx, "recreated", "prod.01A.abc")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				require.Zero(t, countTargets())
+				created, err = store.Create(
+					ctx, "recreated", newBatch("prod", "prod.01B.abc"), []uuid.UUID{ids["us-east"]},
+				)
+				require.NoError(t, err)
+				require.Equal(t, "new-uid", created.StageID)
+				// As does deleting the Stage's row.
+				require.NoError(t, queries.DeleteStageByName(ctx, database.DeleteStageByNameParams{
+					ProjectName: "recreated",
+					Name:        "prod",
+				}))
+				_, err = store.Get(ctx, "recreated", "prod.01B.abc")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				require.Zero(t, countTargets())
+			},
+		},
+		{
+			name: "a Target's row outlives the Target",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "outlives", "us-east", "us-west")
+				created, err := store.Create(
+					ctx,
+					"outlives",
+					newBatch("prod", "prod.01A.abc"),
+					[]uuid.UUID{ids["us-east"], ids["us-west"]},
+				)
+				require.NoError(t, err)
+				require.NoError(t, targets.Delete(ctx, "outlives", "us-west"))
+				recorded, err := store.ListTargets(ctx, "outlives", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, []string{"us-east", "us-west"}, targetNames(recorded))
+				require.Equal(t, new(ids["us-east"]), recorded[0].TargetID)
+				require.Nil(t, recorded[1].TargetID)
+				// It can still be written to.
+				_, err = store.UpdateStatus(
+					ctx,
+					"outlives",
+					created,
+					[]TargetStatus{{Name: "us-west", Phase: "Error", Message: "Target deleted"}},
+				)
+				require.NoError(t, err)
+				recorded, err = store.ListTargets(ctx, "outlives", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, "Error", recorded[1].Phase)
+			},
+		},
+		{
+			name: "a Stage's are listed newest first, a page at a time",
+			run: func(t *testing.T) {
+				create := func(stage, name, collection string) {
+					row := newBatch(stage, name)
+					row.FreightCollectionID = collection
+					_, err := store.Create(ctx, "list", row, nil)
+					require.NoError(t, err)
+				}
+				create("prod", "prod.01A.abc", "collection-1")
+				create("staging", "staging.01A.abc", "collection-1")
+				create("prod", "prod.01B.abc", "collection-2")
+				create("prod", "prod.01C.abc", "collection-1")
+
+				prod, err := store.List(ctx, "list", ListOptions{Stage: "prod"})
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					[]string{"prod.01C.abc", "prod.01B.abc", "prod.01A.abc"},
+					batchNames(prod),
+				)
+				// A page at a time, continued from where the last one ended.
+				page, err := store.List(ctx, "list", ListOptions{Stage: "prod", Limit: 2})
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01C.abc", "prod.01B.abc"}, batchNames(page))
+				before := CursorOf(page[1])
+				older, err := store.List(
+					ctx, "list", ListOptions{Stage: "prod", Before: &before, Limit: 2},
+				)
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01A.abc"}, batchNames(older))
+
+				// One FreightCollection's.
+				ofCollection, err := store.List(
+					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-1"},
+				)
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01C.abc", "prod.01A.abc"}, batchNames(ofCollection))
+				latest, err := store.List(
+					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-1", Limit: 1},
+				)
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01C.abc"}, batchNames(latest))
+				before = CursorOf(latest[0])
+				older, err = store.List(
+					ctx,
+					"list",
+					ListOptions{Stage: "prod", FreightCollection: "collection-1", Before: &before},
+				)
+				require.NoError(t, err)
+				require.Equal(t, []string{"prod.01A.abc"}, batchNames(older))
+				none, err := store.List(
+					ctx, "list", ListOptions{Stage: "prod", FreightCollection: "collection-3"},
+				)
+				require.NoError(t, err)
+				require.Empty(t, none)
+
+				// A Stage is required.
+				_, err = store.List(ctx, "list", ListOptions{})
+				require.ErrorContains(t, err, "takes a Stage")
+				_, err = store.List(ctx, "list", ListOptions{FreightCollection: "collection-1"})
+				require.ErrorContains(t, err, "takes a Stage")
+
+				// A Stage the mirror has not recorded.
+				none, err = store.List(ctx, "list", ListOptions{Stage: "unmirrored"})
+				require.NoError(t, err)
+				require.Empty(t, none)
+			},
+		},
+		{
+			name: "open ones are those not in a terminal phase",
+			run: func(t *testing.T) {
+				for _, name := range []string{"prod.01A.abc", "prod.01B.abc", "prod.01C.abc"} {
+					_, err := store.Create(ctx, "open", newBatch("prod", name), nil)
+					require.NoError(t, err)
+				}
+				setPhase(t, "open", "prod.01A.abc", "Running")
+				setPhase(t, "open", "prod.01B.abc", "Inconclusive")
+				_, err := store.Create(ctx, "open", newBatch("staging", "staging.01A.abc"), nil)
+				require.NoError(t, err)
+				keys, err := store.ListOpen(ctx)
+				require.NoError(t, err)
+				var open []Key
+				for _, key := range keys {
+					if key.Project == "open" {
+						open = append(open, key)
+					}
+				}
+				require.Equal(
+					t,
+					[]Key{
+						{Project: "open", Name: "prod.01A.abc"},
+						{Project: "open", Name: "prod.01C.abc"},
+						{Project: "open", Name: "staging.01A.abc"},
+					},
+					open,
+				)
+			},
+		},
+		{
+			name: "update status advances the version under its preconditions",
+			run: func(t *testing.T) {
+				created, err := store.Create(ctx, "update", newBatch("prod", "prod.01A.abc"), nil)
+				require.NoError(t, err)
+				now := time.Now().UTC().Truncate(time.Microsecond)
+				row := created
+				row.StatusPhase = "Running"
+				row.StatusMessage = "0 of 3 Targets verified"
+				row.StatusStartedAt = &now
+				updated, err := store.UpdateStatus(ctx, "update", row, nil)
+				require.NoError(t, err)
+				require.True(t, updated.UpdatedAt.After(created.UpdatedAt))
+				require.Equal(t, "Running", updated.StatusPhase)
+				require.Equal(t, "0 of 3 Targets verified", updated.StatusMessage)
+				require.True(t, updated.StatusStartedAt.Equal(now))
+				require.Nil(t, updated.StatusFinishedAt)
+				fetched, err := store.Get(ctx, "update", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, updated, fetched)
+
+				// The event carries the row before and after.
+				published := forProject(t, events, "update")
+				require.Len(t, published, 2)
+				require.Equal(t, nats.Created, published[0].event.Kind)
+				require.Equal(
+					t,
+					"akuity.kargo.internal.analysis.run.batch.updated",
+					published[1].subject,
+				)
+				require.Equal(t, nats.Updated, published[1].event.Kind)
+				require.Equal(t, Key{Project: "update", Name: "prod.01A.abc"}, published[1].event.Key)
+				require.Equal(t, inUTC(created), inUTC(*published[1].event.Old))
+				require.Equal(t, inUTC(updated), inUTC(*published[1].event.New))
+
+				// A stale version is refused, and nothing is announced.
+				_, err = store.UpdateStatus(ctx, "update", row, nil)
+				require.ErrorIs(t, err, database.ErrConflict)
+				require.ErrorContains(t, err, "modified")
+				require.Len(t, forProject(t, events, "update"), 2)
+
+				// A different id says it was replaced.
+				row = updated
+				row.ID = uuid.New()
+				_, err = store.UpdateStatus(ctx, "update", row, nil)
+				require.ErrorIs(t, err, database.ErrConflict)
+				require.ErrorContains(t, err, "recreated")
+
+				// Without preconditions the update is unconditional.
+				_, err = store.UpdateStatus(
+					ctx,
+					"update",
+					database.AnalysisRunBatchRow{Name: "prod.01A.abc", StatusPhase: "Failed"},
+					nil,
+				)
+				require.NoError(t, err)
+				published = forProject(t, events, "update")
+				require.Len(t, published, 3)
+				require.Equal(t, nats.Updated, published[2].event.Kind)
+				require.Equal(t, "Running", published[2].event.Old.StatusPhase)
+				require.Equal(t, "Failed", published[2].event.New.StatusPhase)
+
+				_, err = store.UpdateStatus(
+					ctx,
+					"update",
+					database.AnalysisRunBatchRow{Name: "missing", StatusPhase: "Failed"},
+					nil,
+				)
+				require.ErrorIs(t, err, database.ErrNotFound)
+
+				_, err = store.UpdateStatus(
+					ctx,
+					"update",
+					database.AnalysisRunBatchRow{Name: "prod.01A.abc", StatusPhase: "Bogus"},
+					nil,
+				)
+				require.ErrorIs(t, err, database.ErrInvalid)
+			},
+		},
+		{
+			name: "update status records the Targets given, with the status or not at all",
+			run: func(t *testing.T) {
+				ids := seedTargets(t, "targets", "eu-west", "us-east", "us-west")
+				created, err := store.Create(
+					ctx,
+					"targets",
+					newBatch("prod", "prod.01A.abc"),
+					[]uuid.UUID{ids["eu-west"], ids["us-east"], ids["us-west"]},
+				)
+				require.NoError(t, err)
+				// Another one of the same Targets, which must stay untouched.
+				_, err = store.Create(
+					ctx,
+					"targets",
+					newBatch("staging", "staging.01A.abc"),
+					[]uuid.UUID{ids["eu-west"], ids["us-east"], ids["us-west"]},
+				)
+				require.NoError(t, err)
+				list := func(name string) []database.AnalysisRunBatchTargetRow {
+					recorded, listErr := store.ListTargets(ctx, "targets", name)
+					require.NoError(t, listErr)
+					require.Equal(t, []string{"eu-west", "us-east", "us-west"}, targetNames(recorded))
+					return recorded
+				}
+				untouched := list("staging.01A.abc")
+
+				// Only the Targets given are written. ap-south is not one of
+				// its Targets and matches nothing.
+				row := created
+				row.StatusPhase = "Running"
+				running, err := store.UpdateStatus(ctx, "targets", row, []TargetStatus{
+					{Name: "eu-west", AnalysisRun: "prod.eu-west.1", Phase: "Pending"},
+					{Name: "us-east", Phase: "Error", Message: "no such template"},
+					{Name: "ap-south", AnalysisRun: "prod.ap-south.1", Phase: "Running"},
+				})
+				require.NoError(t, err)
+				first := list("prod.01A.abc")
+				euWest, usEast, usWest := first[0], first[1], first[2]
+				require.Equal(t, "prod.eu-west.1", euWest.AnalysisRunName)
+				require.Equal(t, "Pending", euWest.Phase)
+				// Started with its first AnalysisRun, finished with its
+				// first terminal phase.
+				require.NotNil(t, euWest.StartedAt)
+				require.Nil(t, euWest.FinishedAt)
+				require.Empty(t, usEast.AnalysisRunName)
+				require.Equal(t, "Error", usEast.Phase)
+				require.Equal(t, "no such template", usEast.Message)
+				require.Nil(t, usEast.StartedAt)
+				require.NotNil(t, usEast.FinishedAt)
+				require.Equal(
+					t,
+					database.AnalysisRunBatchTargetRow{
+						AnalysisRunBatchID: created.ID,
+						TargetName:         "us-west",
+						TargetID:           new(ids["us-west"]),
+					},
+					usWest,
+				)
+				require.Equal(t, untouched, list("staging.01A.abc"))
+
+				// A stale version writes neither the status nor any Target.
+				stale := created
+				stale.StatusPhase = "Failed"
+				_, err = store.UpdateStatus(ctx, "targets", stale, []TargetStatus{
+					{Name: "us-west", AnalysisRun: "prod.us-west.1", Phase: "Failed"},
+				})
+				require.ErrorIs(t, err, database.ErrConflict)
+				require.Equal(t, first, list("prod.01A.abc"))
+				fetched, err := store.Get(ctx, "targets", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, running, fetched)
+
+				// Times already recorded are kept.
+				finished, err := store.UpdateStatus(ctx, "targets", running, []TargetStatus{
+					{Name: "eu-west", AnalysisRun: "prod.eu-west.1", Phase: "Successful"},
+					{Name: "us-east", Phase: "Error", Message: "no such template"},
+				})
+				require.NoError(t, err)
+				require.True(t, finished.UpdatedAt.After(running.UpdatedAt))
+				second := list("prod.01A.abc")
+				require.Equal(t, "Successful", second[0].Phase)
+				require.True(t, second[0].StartedAt.Equal(*euWest.StartedAt))
+				require.NotNil(t, second[0].FinishedAt)
+				require.False(t, second[0].FinishedAt.Before(*second[0].StartedAt))
+				require.Equal(t, usEast, second[1])
+				require.Equal(t, usWest, second[2])
+
+				// A bad Target phase fails the whole write.
+				_, err = store.UpdateStatus(ctx, "targets", finished, []TargetStatus{
+					{Name: "us-west", Phase: "Bogus"},
+				})
+				require.ErrorIs(t, err, database.ErrInvalid)
+				fetched, err = store.Get(ctx, "targets", "prod.01A.abc")
+				require.NoError(t, err)
+				require.Equal(t, finished, fetched)
+			},
+		},
+		{
+			name: "the database rejects bad values",
+			run: func(t *testing.T) {
+				insert := func(name, collection, phase string, maxConcurrent, maxFailures int) error {
+					_, err := pool.Exec(ctx,
+						`INSERT INTO analysis_run_batches
+						 (project_name, name, stage_id, stage_name, freight_collection_id,
+						  status_phase, max_concurrent, max_failures)
+						 VALUES ('bad', $1, 'bad/prod', 'prod', $2, $3, $4, $5)`,
+						name, collection, phase, maxConcurrent, maxFailures,
+					)
+					return err
+				}
+				require.NoError(t, insert("ok", "collection-1", "Pending", 0, 0))
+				databasetest.RequirePGError(t, insert("ok", "collection-1", "Pending", 0, 0), "23505")
+				databasetest.RequirePGError(t, insert("a", "", "Pending", 0, 0), "23514")
+				databasetest.RequirePGError(t, insert("b", "collection-1", "Succeeded", 0, 0), "23514")
+				databasetest.RequirePGError(t, insert("c", "collection-1", "Pending", -1, 0), "23514")
+				databasetest.RequirePGError(t, insert("d", "collection-1", "Pending", 0, -1), "23514")
+				// The names must be those of the Stage the id belongs to.
+				_, err := pool.Exec(ctx,
+					`INSERT INTO analysis_run_batches
+					 (project_name, name, stage_id, stage_name, freight_collection_id)
+					 VALUES ('bad', 'e', 'bad/prod', 'staging', 'collection-1')`,
+				)
+				databasetest.RequirePGError(t, err, "23503")
+				// A Target's row names its Target.
+				_, err = pool.Exec(ctx,
+					`INSERT INTO analysis_run_batch_targets (analysis_run_batch_id, target_name)
+					 SELECT id, '' FROM analysis_run_batches
+					 WHERE project_name = 'bad' AND name = 'ok'`,
+				)
+				databasetest.RequirePGError(t, err, "23514")
+			},
+		},
+		{
+			name: "get reports a missing AnalysisRunBatch",
+			run: func(t *testing.T) {
+				_, err := store.Get(ctx, "create", "missing")
+				require.ErrorIs(t, err, database.ErrNotFound)
+				require.ErrorContains(t, err, `AnalysisRunBatch "missing" in Project "create"`)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, testCase.run)
+	}
+}

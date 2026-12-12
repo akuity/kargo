@@ -11,6 +11,37 @@ import (
 	"github.com/google/uuid"
 )
 
+type AnalysisRunBatchRow struct {
+	ID                           uuid.UUID
+	ProjectName                  string
+	Name                         string
+	StageID                      string
+	StageName                    string
+	FreightCollectionID          string
+	PromotionName                string
+	RolloutsControllerInstanceID string
+	MaxConcurrent                int64
+	MaxFailures                  int64
+	CreatedBy                    string
+	CreatedAt                    time.Time
+	UpdatedAt                    time.Time
+	StatusPhase                  string
+	StatusMessage                string
+	StatusStartedAt              *time.Time
+	StatusFinishedAt             *time.Time
+}
+
+type AnalysisRunBatchTargetRow struct {
+	AnalysisRunBatchID uuid.UUID
+	TargetName         string
+	TargetID           *uuid.UUID
+	AnalysisRunName    string
+	Phase              string
+	Message            string
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+}
+
 type ProjectRow struct {
 	ID        string
 	Name      string
