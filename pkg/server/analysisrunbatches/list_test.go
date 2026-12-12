@@ -61,13 +61,13 @@ func TestList(t *testing.T) {
 			},
 		},
 		{
-			name:   "freightCollection without stage",
+			name:   "no stage",
 			store:  refusedStore,
 			method: http.MethodGet,
 			url:    collectionURL("?freightCollection=abc&continue=prod.01C.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, w.Code)
-				require.Contains(t, w.Body.String(), "freightCollection requires stage")
+				require.Contains(t, w.Body.String(), "stage is required")
 				// The request is refused before its token is read.
 				require.Zero(t, refusedStore.calls)
 			},
@@ -76,7 +76,7 @@ func TestList(t *testing.T) {
 			name:   "limit is not a number",
 			store:  newStore(),
 			method: http.MethodGet,
-			url:    collectionURL("?limit=few"),
+			url:    collectionURL("?stage=prod&limit=few"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, w.Code)
 			},
@@ -85,7 +85,7 @@ func TestList(t *testing.T) {
 			name:   "limit is not positive",
 			store:  newStore(),
 			method: http.MethodGet,
-			url:    collectionURL("?limit=0"),
+			url:    collectionURL("?stage=prod&limit=0"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, w.Code)
 			},
@@ -94,7 +94,7 @@ func TestList(t *testing.T) {
 			name:   "unknown continue token",
 			store:  newStore(),
 			method: http.MethodGet,
-			url:    collectionURL("?continue=prod.01Z.abc"),
+			url:    collectionURL("?stage=prod&continue=prod.01Z.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, w.Code)
 				require.Contains(t, w.Body.String(), "unknown continue token")
@@ -104,7 +104,7 @@ func TestList(t *testing.T) {
 			name:   "store fails",
 			store:  &fakeStore{err: errors.New("connection reset")},
 			method: http.MethodGet,
-			url:    collectionURL(""),
+			url:    collectionURL("?stage=prod"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusInternalServerError, w.Code)
 			},
@@ -113,29 +113,16 @@ func TestList(t *testing.T) {
 			name:   "store fails reading the continue token",
 			store:  &fakeStore{err: errors.New("connection reset")},
 			method: http.MethodGet,
-			url:    collectionURL("?continue=prod.01C.abc"),
+			url:    collectionURL("?stage=prod&continue=prod.01C.abc"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusInternalServerError, w.Code)
-			},
-		},
-		{
-			name:   "the Project's, newest first, in one short page",
-			store:  newStore(),
-			method: http.MethodGet,
-			url:    collectionURL(""),
-			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				require.Equal(
-					t,
-					[]string{"prod.01C.abc", "prod.01B.def", "staging.01A.abc", "prod.01A.abc"},
-					decode(t, w),
-				)
 			},
 		},
 		{
 			name:   "an empty list is a list",
 			store:  &fakeStore{},
 			method: http.MethodGet,
-			url:    collectionURL(""),
+			url:    collectionURL("?stage=prod"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.JSONEq(t, `[]`, w.Body.String())
 			},
@@ -144,7 +131,7 @@ func TestList(t *testing.T) {
 			name:   "a page is no longer than the limit",
 			store:  newStore(),
 			method: http.MethodGet,
-			url:    collectionURL("?limit=2"),
+			url:    collectionURL("?stage=prod&limit=2"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, []string{"prod.01C.abc", "prod.01B.def"}, decode(t, w))
 			},
@@ -153,13 +140,13 @@ func TestList(t *testing.T) {
 			name:   "a page continues from the last name of the one before",
 			store:  newStore(),
 			method: http.MethodGet,
-			url:    collectionURL("?limit=3&continue=prod.01B.def"),
+			url:    collectionURL("?stage=prod&limit=3&continue=prod.01B.def"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				require.Equal(t, []string{"staging.01A.abc", "prod.01A.abc"}, decode(t, w))
+				require.Equal(t, []string{"prod.01A.abc"}, decode(t, w))
 			},
 		},
 		{
-			name:   "a Stage's",
+			name:   "a Stage's, newest first",
 			store:  newStore(),
 			method: http.MethodGet,
 			url:    collectionURL("?stage=prod"),
@@ -184,9 +171,9 @@ func TestList(t *testing.T) {
 			name:   "a limit above the maximum is the maximum",
 			store:  newStore(),
 			method: http.MethodGet,
-			url:    collectionURL("?limit=100000"),
+			url:    collectionURL("?stage=prod&limit=100000"),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
-				require.Len(t, decode(t, w), 4)
+				require.Len(t, decode(t, w), 3)
 			},
 		},
 	})

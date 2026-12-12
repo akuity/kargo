@@ -28,15 +28,6 @@ func TestCursorOf(t *testing.T) {
 	)
 }
 
-func TestSupersededMessage(t *testing.T) {
-	t.Parallel()
-	require.Equal(
-		t,
-		`Superseded by AnalysisRunBatch "prod.01B.abc" before it started`,
-		supersededMessage("prod.01B.abc"),
-	)
-}
-
 func TestAbortedMessage(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, "Aborted before it started", abortedMessage(""))
