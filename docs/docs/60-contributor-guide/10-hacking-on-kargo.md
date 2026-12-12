@@ -621,15 +621,15 @@ the rows as they are, with their columns named in camel case
 (`stageName`, `statusPhase`). It serves them under
 `/v1beta1/projects/{project}/analysis-run-batches`:
 
-- `GET` lists them newest first, a page at a time, optionally narrowed by
-  `stage`, and by `freightCollection` within a Stage. `continue` takes the
-  name of the last one of the previous page.
+- `GET` lists a Stage's (`stage`, required) newest first, a page at a time,
+  optionally narrowed by `freightCollection`. `continue` takes the name of
+  the last one of the previous page.
 - `GET .../{name}` serves one, and `GET .../{name}/targets` its Targets.
 - `POST` creates one for a Stage that verifies per Target and the
   FreightCollection it holds. A Stage that selects Targets verifies per
-  Target unless its `spec.targets.verification.runMode` is `PerStage`. The Targets are the ones the Stage governs at that moment and the
-  limits are the Stage's `spec.targets.updateStrategy`. Creating one marks
-  the Stage's older unfinished ones as abort-requested.
+  Target unless its `spec.targets.verification.runMode` is `PerStage`. The
+  Targets are the ones the Stage governs at that moment and the limits are
+  the Stage's `spec.targets.updateStrategy`.
 - `POST .../{name}/abort` asks one to stop. One that has not started ends at
   once, as `Aborted`; one that is running records the request in
   `abortRequestedAt` and `abortRequestedBy` for whatever carries it out to
