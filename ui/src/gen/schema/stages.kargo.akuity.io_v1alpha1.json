@@ -347,7 +347,7 @@
               "description": "Verification configures mode and pace of target promotion verifications",
               "properties": {
                 "runMode": {
-                  "description": "VerificationRunMode controls whether verifications run per-target or per-stage",
+                  "description": "VerificationRunMode controls whether the Stage's Freight is verified on\neach Target the Stage governs (PerTarget) or once for the whole Stage\n(PerStage). Defaults to PerTarget.",
                   "type": "string"
                 },
                 "updateStrategy": {
