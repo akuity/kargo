@@ -687,6 +687,37 @@ func (c *Client) CreateAnalysisRunBatch(
 	return row, nil
 }
 
+// AbortAnalysisRunBatch asks the API server to abort the named
+// AnalysisRunBatch and returns it as it then stands: Aborted if it had
+// not started, and otherwise as it was, with AbortRequestedAt set, for
+// whatever carries it out to stop. Asking again is not an error. IsNotFound
+// says there is no such AnalysisRunBatch, and IsConflict that it has
+// already finished; a caller that only wants it stopped can take either as
+// done.
+func (c *Client) AbortAnalysisRunBatch(
+	ctx context.Context,
+	project string,
+	name string,
+) (*database.AnalysisRunBatchRow, error) {
+	model, resp, err := c.api.CoreAPI.AbortAnalysisRunBatch(ctx, project, name).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error aborting AnalysisRunBatch %q in Project %q: %w",
+			name, project, ResponseError(err, resp),
+		)
+	}
+	row := &database.AnalysisRunBatchRow{}
+	if err = convert(model, row); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding AnalysisRunBatch %q in Project %q: %w", name, project, err,
+		)
+	}
+	return row, nil
+}
+
 // convert re-encodes a model of the generated client as the API type it was
 // generated from. The two agree on their JSON, which is the only form either
 // is ever exchanged in.
@@ -740,6 +771,20 @@ func IsRetryable(err error) bool {
 	return errors.As(err, &netErr) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, context.Canceled)
+}
+
+// IsNotFound reports whether err is the API server answering that what a
+// request names does not exist.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+}
+
+// IsConflict reports whether err is the API server refusing a request
+// because of the state of what it names.
+func IsConflict(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict
 }
 
 // IsForbidden reports whether err is the API server refusing a request for

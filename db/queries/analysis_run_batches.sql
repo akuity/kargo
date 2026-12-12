@@ -160,3 +160,36 @@ WITH batch AS (
         AND recorded.target_name = observed.target_name
 )
 SELECT * FROM batch;
+
+-- Records a request to abort an AnalysisRunBatch that has not finished and
+-- returns the row. One that has finished is left alone and no row is
+-- returned. The first request is kept.
+--
+-- A Pending one has created no AnalysisRuns, so it ends here as Aborted. A
+-- Running one keeps its status for the reconciler to end. Either way the
+-- version advances, so a status computed before the request cannot be
+-- written over it.
+-- name: AbortAnalysisRunBatch :one
+UPDATE analysis_run_batches SET
+    abort_requested_at = COALESCE(abort_requested_at, clock_timestamp()),
+    abort_requested_by = CASE
+        WHEN abort_requested_at IS NULL THEN sqlc.arg(requested_by)::text
+        ELSE abort_requested_by
+    END,
+    status_phase = CASE
+        WHEN status_phase = 'Pending' THEN 'Aborted'
+        ELSE status_phase
+    END,
+    status_message = CASE
+        WHEN status_phase = 'Pending' THEN sqlc.arg(status_message)::text
+        ELSE status_message
+    END,
+    status_finished_at = CASE
+        WHEN status_phase = 'Pending' THEN clock_timestamp()
+        ELSE status_finished_at
+    END,
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE project_name = sqlc.arg(project_name)
+    AND name = sqlc.arg(name)
+    AND status_phase IN ('Pending', 'Running')
+RETURNING *;

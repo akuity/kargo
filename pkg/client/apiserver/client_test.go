@@ -57,6 +57,7 @@ var (
 		CreateAnalysisRunBatch(
 			context.Context, string, string, string, AnalysisRunBatchCreateOptions,
 		) (*database.AnalysisRunBatchRow, error)
+		AbortAnalysisRunBatch(context.Context, string, string) (*database.AnalysisRunBatchRow, error)
 	} = (*Client)(nil)
 )
 
@@ -1024,6 +1025,26 @@ func newAnalysisRunBatchServer(
 		}
 		writeJSON(w, http.StatusOK, rows)
 	})
+	mux.HandleFunc("POST "+collection+"/{name}/abort", func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		batch := find(r.PathValue("name"))
+		if batch == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		if phase := kargoapi.VerificationPhase(batch.StatusPhase); phase.IsTerminal() {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "the AnalysisRunBatch has already finished as " + batch.StatusPhase,
+			})
+			return
+		}
+		requestedAt := time.Unix(1700000000, 0).UTC()
+		batch.AbortRequestedAt = &requestedAt
+		batch.AbortRequestedBy = "shard-eu"
+		writeJSON(w, http.StatusOK, batch)
+	})
 	mux.HandleFunc("POST "+collection, func(w http.ResponseWriter, r *http.Request) {
 		if !known(w, r) {
 			return
@@ -1261,6 +1282,41 @@ func TestClientAnalysisRunBatches(t *testing.T) {
 		)
 		require.True(t, IsRetryable(err))
 	})
+
+	t.Run("aborts an AnalysisRunBatch", func(t *testing.T) {
+		row, err := c.AbortAnalysisRunBatch(t.Context(), "demo", "prod.01B.abc1234")
+		require.NoError(t, err)
+		require.Equal(t, "prod.01B.abc1234", row.Name)
+		require.Equal(t, string(kargoapi.VerificationPhaseRunning), row.StatusPhase)
+		require.NotNil(t, row.AbortRequestedAt)
+		require.Equal(t, int64(1700000000), row.AbortRequestedAt.Unix())
+		require.Equal(t, "shard-eu", row.AbortRequestedBy)
+	})
+
+	t.Run("aborting one that does not exist is not found", func(t *testing.T) {
+		_, err := c.AbortAnalysisRunBatch(t.Context(), "demo", "prod.01Z.abc1234")
+		require.ErrorContains(
+			t, err, `error aborting AnalysisRunBatch "prod.01Z.abc1234" in Project "demo"`,
+		)
+		require.True(t, IsNotFound(err))
+		require.False(t, IsConflict(err))
+		require.False(t, IsRetryable(err))
+	})
+
+	t.Run("aborting one that has finished is a conflict", func(t *testing.T) {
+		_, err := c.AbortAnalysisRunBatch(t.Context(), "demo", "staging.01A.abc1234")
+		require.ErrorContains(t, err, "has already finished as Successful")
+		require.True(t, IsConflict(err))
+		require.False(t, IsNotFound(err))
+		require.False(t, IsRetryable(err))
+	})
+
+	t.Run("a failed abort can be retried", func(t *testing.T) {
+		_, err := c.AbortAnalysisRunBatch(t.Context(), "broken", "prod.01B.abc1234")
+		require.True(t, IsRetryable(err))
+		require.False(t, IsNotFound(err))
+		require.False(t, IsConflict(err))
+	})
 }
 
 func TestIsRetryable(t *testing.T) {
@@ -1370,6 +1426,39 @@ func TestIsForbidden(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, testCase.expected, IsForbidden(testCase.err))
+		})
+	}
+}
+
+func TestIsNotFoundAndIsConflict(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name     string
+		err      error
+		notFound bool
+		conflict bool
+	}{
+		{name: "nil"},
+		{name: "not an API error", err: errors.New("connection refused")},
+		{name: "another status", err: &APIError{StatusCode: http.StatusForbidden}},
+		{name: "not found", err: &APIError{StatusCode: http.StatusNotFound}, notFound: true},
+		{name: "conflict", err: &APIError{StatusCode: http.StatusConflict}, conflict: true},
+		{
+			name:     "wrapped not found",
+			err:      errors.Join(errors.New("outer"), &APIError{StatusCode: http.StatusNotFound}),
+			notFound: true,
+		},
+		{
+			name:     "wrapped conflict",
+			err:      errors.Join(errors.New("outer"), &APIError{StatusCode: http.StatusConflict}),
+			conflict: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, testCase.notFound, IsNotFound(testCase.err))
+			require.Equal(t, testCase.conflict, IsConflict(testCase.err))
 		})
 	}
 }

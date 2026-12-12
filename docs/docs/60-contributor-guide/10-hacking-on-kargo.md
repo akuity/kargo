@@ -629,6 +629,10 @@ the rows as they are, with their columns named in camel case
   (`spec.targets.verification.runMode: PerTarget`) and the FreightCollection
   it holds. The Targets are the ones the Stage governs at that moment and the
   limits are the Stage's `spec.targets.updateStrategy`.
+- `POST .../{name}/abort` asks one to stop. One that has not started ends at
+  once, as `Aborted`; one that is running records the request in
+  `abortRequestedAt` and `abortRequestedBy` for whatever carries it out to
+  act on. One that has finished answers `409 Conflict`.
 
 Nothing in this repository carries an AnalysisRunBatch out, so `POST`
 answers `501 Not Implemented` unless the server is built with

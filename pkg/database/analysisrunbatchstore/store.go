@@ -94,6 +94,7 @@ type Store interface {
 		database.AnalysisRunBatchRow,
 		[]TargetStatus,
 	) (database.AnalysisRunBatchRow, error)
+	Abort(context.Context, string, string, string) (database.AnalysisRunBatchRow, error)
 }
 
 type store struct {
@@ -343,6 +344,75 @@ func statusArgs(
 		args.TargetMessages[i] = target.Message
 	}
 	return args
+}
+
+// Abort records a request to abort the named AnalysisRunBatch and returns
+// the row as stored. A Pending one ends at once, as Aborted. A Running one
+// only records the request, for the reconciler to act on. A repeated request
+// keeps the first and is not an error.
+//
+// It returns database.ErrNotFound when there is no such AnalysisRunBatch and
+// database.ErrConflict when it has already finished.
+func (s *store) Abort(
+	ctx context.Context,
+	project string,
+	name string,
+	requestedBy string,
+) (database.AnalysisRunBatchRow, error) {
+	// The Updated event carries the row as it was, so that is read first.
+	var old *database.AnalysisRunBatchRow
+	if s.events != nil {
+		current, err := s.Get(ctx, project, name)
+		if err != nil {
+			return database.AnalysisRunBatchRow{}, err
+		}
+		old = &current
+	}
+	row, err := s.queries.AbortAnalysisRunBatch(ctx, database.AbortAnalysisRunBatchParams{
+		RequestedBy:   requestedBy,
+		StatusMessage: abortedMessage(requestedBy),
+		ProjectName:   project,
+		Name:          name,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.abortMissed(ctx, project, name)
+	}
+	if err != nil {
+		return database.AnalysisRunBatchRow{}, batchError(err, project, name)
+	}
+	// A repeated request changes nothing, so it is not announced.
+	if old != nil && old.AbortRequestedAt == nil {
+		s.publishUpdated(ctx, *old, row)
+	}
+	return row, nil
+}
+
+// abortedMessage is the status message of an AnalysisRunBatch aborted while
+// Pending.
+func abortedMessage(requestedBy string) string {
+	if requestedBy == "" {
+		return "Aborted before it started"
+	}
+	return fmt.Sprintf("Aborted by %s before it started", requestedBy)
+}
+
+// abortMissed explains an abort that matched no row: the AnalysisRunBatch
+// does not exist, or it has already finished.
+func (s *store) abortMissed(ctx context.Context, project, name string) error {
+	current, err := s.queries.GetAnalysisRunBatch(ctx, database.GetAnalysisRunBatchParams{
+		ProjectName: project,
+		Name:        name,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return database.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(
+		"%w: the AnalysisRunBatch has already finished as %s",
+		database.ErrConflict, current.StatusPhase,
+	)
 }
 
 // updateMissed explains an update that matched no row: the AnalysisRunBatch

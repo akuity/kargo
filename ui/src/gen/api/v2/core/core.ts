@@ -919,6 +919,113 @@ export function useGetAnalysisRunBatch<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export type abortAnalysisRunBatchResponse200 = {
+  data: AnalysisRunBatch;
+  status: 200;
+};
+
+export type abortAnalysisRunBatchResponseSuccess = abortAnalysisRunBatchResponse200 & {
+  headers: Headers;
+};
+export type abortAnalysisRunBatchResponse = abortAnalysisRunBatchResponseSuccess;
+
+export const getAbortAnalysisRunBatchUrl = (project: string, analysisRunBatch: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}/abort`;
+};
+
+/**
+ * Abort an AnalysisRunBatch by name. A Pending one has created
+ * no AnalysisRuns, so it ends at once, as Aborted. A Running one
+ * is asked to stop: it creates no more AnalysisRuns, those still
+ * running are terminated, and it ends as Aborted once they have
+ * stopped. Until then the request is served as its
+ * abortRequestedAt and abortRequestedBy. Asking again changes
+ * nothing. One that has already finished cannot be aborted,
+ * and the response is a 409. The response is the
+ * AnalysisRunBatch as it now stands.
+ * @summary Abort an AnalysisRunBatch
+ */
+export const abortAnalysisRunBatch = async (
+  project: string,
+  analysisRunBatch: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<abortAnalysisRunBatchResponse> => {
+  return customFetch<abortAnalysisRunBatchResponse>(
+    getAbortAnalysisRunBatchUrl(project, analysisRunBatch),
+    {
+      ...options,
+      method: 'POST'
+    }
+  );
+};
+
+export const getAbortAnalysisRunBatchMutationKey = () => ['abortAnalysisRunBatch'] as const;
+
+export const getAbortAnalysisRunBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+    TError,
+    AbortAnalysisRunBatchMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+  TError,
+  AbortAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAbortAnalysisRunBatchMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+    AbortAnalysisRunBatchMutationVariables
+  > = (props) => {
+    const { project, analysisRunBatch } = props ?? {};
+
+    return abortAnalysisRunBatch(project, analysisRunBatch, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AbortAnalysisRunBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof abortAnalysisRunBatch>>
+>;
+
+export type AbortAnalysisRunBatchMutationError = ErrorType<unknown>;
+export type AbortAnalysisRunBatchMutationVariables = { project: string; analysisRunBatch: string };
+
+/**
+ * @summary Abort an AnalysisRunBatch
+ */
+export const useAbortAnalysisRunBatch = <TError = ErrorType<unknown>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+      TError,
+      AbortAnalysisRunBatchMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof abortAnalysisRunBatch>>,
+  TError,
+  AbortAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  return useMutation(getAbortAnalysisRunBatchMutationOptions(options), queryClient);
+};
 export type listAnalysisRunBatchTargetsResponse200 = {
   data: AnalysisRunBatchTarget[];
   status: 200;
