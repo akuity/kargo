@@ -8,6 +8,8 @@
 
 export * from './adminLoginResponse';
 export * from './analysisRunArgument';
+export * from './analysisRunBatch';
+export * from './analysisRunBatchTarget';
 export * from './analysisRunMetadata';
 export * from './analysisRunMetadataAnnotations';
 export * from './analysisRunMetadataLabels';
@@ -31,6 +33,7 @@ export * from './clusterConfigSpec';
 export * from './clusterConfigStatus';
 export * from './clusterPromotionTask';
 export * from './clusterPromotionTaskList';
+export * from './createAnalysisRunBatchRequest';
 export * from './createAPITokenRequest';
 export * from './createConfigMapRequest';
 export * from './createConfigMapRequestData';
@@ -105,6 +108,7 @@ export * from './imageStageMapStages';
 export * from './indexSelector';
 export * from './indexSelectorRequirement';
 export * from './inflatedPromotionTask';
+export * from './listAnalysisRunBatchesParams';
 export * from './listImages200';
 export * from './listProjectAPITokensParams';
 export * from './listProjectsParams';

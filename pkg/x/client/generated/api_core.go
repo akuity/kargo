@@ -378,6 +378,147 @@ func (a *CoreAPIService) ApproveFreightExecute(r ApiApproveFreightRequest) (*htt
 	return localVarHTTPResponse, nil
 }
 
+type ApiCreateAnalysisRunBatchRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	body *CreateAnalysisRunBatchRequest
+}
+
+// Create request
+func (r ApiCreateAnalysisRunBatchRequest) Body(body CreateAnalysisRunBatchRequest) ApiCreateAnalysisRunBatchRequest {
+	r.body = &body
+	return r
+}
+
+func (r ApiCreateAnalysisRunBatchRequest) Execute() (*AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.CreateAnalysisRunBatchExecute(r)
+}
+
+/*
+CreateAnalysisRunBatch Create an AnalysisRunBatch
+
+Create an AnalysisRunBatch, which verifies the Freight a
+Stage holds on each of the Targets the Stage governs, with
+one AnalysisRun for each. AnalysisRunBatches are managed
+through this API rather than as Kubernetes resources, and
+are created by the controller of the Stage they verify.
+The Stage must select Targets, define a verification, and
+verify per Target; the FreightCollection must be the one the
+Stage holds. The Stage's selectors are resolved against the
+project's Targets as the AnalysisRunBatch is created, and
+its update strategy against how many that is; both are
+recorded for good. While the Stage governs no Targets the
+response is a 409. A server that runs nothing to carry
+AnalysisRunBatches out responds 501.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @return ApiCreateAnalysisRunBatchRequest
+*/
+func (a *CoreAPIService) CreateAnalysisRunBatch(ctx context.Context, project string) ApiCreateAnalysisRunBatchRequest {
+	return ApiCreateAnalysisRunBatchRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+	}
+}
+
+// Execute executes the request
+//  @return AnalysisRunBatch
+func (a *CoreAPIService) CreateAnalysisRunBatchExecute(r ApiCreateAnalysisRunBatchRequest) (*AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  *AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.CreateAnalysisRunBatch")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.body == nil {
+		return localVarReturnValue, nil, reportError("body is required and must be specified")
+	}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.body
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiCreateProjectConfigMapRequest struct {
 	ctx context.Context
 	ApiService *CoreAPIService
@@ -2015,6 +2156,131 @@ func (a *CoreAPIService) DeleteWarehouseExecute(r ApiDeleteWarehouseRequest) (*h
 	}
 
 	return localVarHTTPResponse, nil
+}
+
+type ApiGetAnalysisRunBatchRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	analysisRunBatch string
+}
+
+func (r ApiGetAnalysisRunBatchRequest) Execute() (*AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.GetAnalysisRunBatchExecute(r)
+}
+
+/*
+GetAnalysisRunBatch Retrieve an AnalysisRunBatch
+
+Retrieve an AnalysisRunBatch by name: the verification of
+the Freight a Stage holds, rolled out across the Stage's
+Targets as one AnalysisRun for each. It is served as it is
+stored. Its status summarizes those AnalysisRuns; where each
+Target stands is listed separately.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @param analysisRunBatch AnalysisRunBatch name
+ @return ApiGetAnalysisRunBatchRequest
+*/
+func (a *CoreAPIService) GetAnalysisRunBatch(ctx context.Context, project string, analysisRunBatch string) ApiGetAnalysisRunBatchRequest {
+	return ApiGetAnalysisRunBatchRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+		analysisRunBatch: analysisRunBatch,
+	}
+}
+
+// Execute executes the request
+//  @return AnalysisRunBatch
+func (a *CoreAPIService) GetAnalysisRunBatchExecute(r ApiGetAnalysisRunBatchRequest) (*AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  *AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.GetAnalysisRunBatch")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"analysis-run-batch"+"}", url.PathEscape(parameterValueToString(r.analysisRunBatch, "analysisRunBatch")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
 type ApiGetClusterPromotionTaskRequest struct {
@@ -4017,6 +4283,292 @@ func (a *CoreAPIService) GetWarehouseExecute(r ApiGetWarehouseRequest) (*Warehou
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiListAnalysisRunBatchTargetsRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	analysisRunBatch string
+}
+
+func (r ApiListAnalysisRunBatchTargetsRequest) Execute() ([]AnalysisRunBatchTarget, *http.Response, error) {
+	return r.ApiService.ListAnalysisRunBatchTargetsExecute(r)
+}
+
+/*
+ListAnalysisRunBatchTargets List an AnalysisRunBatch's Targets
+
+List the Targets an AnalysisRunBatch verifies, by name:
+each with the AnalysisRun verifying it, if one has been
+created, and that run's phase. The Targets are the ones the
+Stage governed when the AnalysisRunBatch was created, and
+one that has since been deleted is still listed.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @param analysisRunBatch AnalysisRunBatch name
+ @return ApiListAnalysisRunBatchTargetsRequest
+*/
+func (a *CoreAPIService) ListAnalysisRunBatchTargets(ctx context.Context, project string, analysisRunBatch string) ApiListAnalysisRunBatchTargetsRequest {
+	return ApiListAnalysisRunBatchTargetsRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+		analysisRunBatch: analysisRunBatch,
+	}
+}
+
+// Execute executes the request
+//  @return []AnalysisRunBatchTarget
+func (a *CoreAPIService) ListAnalysisRunBatchTargetsExecute(r ApiListAnalysisRunBatchTargetsRequest) ([]AnalysisRunBatchTarget, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  []AnalysisRunBatchTarget
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListAnalysisRunBatchTargets")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"analysis-run-batch"+"}", url.PathEscape(parameterValueToString(r.analysisRunBatch, "analysisRunBatch")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["BearerAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiListAnalysisRunBatchesRequest struct {
+	ctx context.Context
+	ApiService *CoreAPIService
+	project string
+	stage *string
+	freightCollection *string
+	continue_ *string
+	limit *int32
+}
+
+// The Stage whose AnalysisRunBatches to list
+func (r ApiListAnalysisRunBatchesRequest) Stage(stage string) ApiListAnalysisRunBatchesRequest {
+	r.stage = &stage
+	return r
+}
+
+// Only those of the FreightCollection with this ID
+func (r ApiListAnalysisRunBatchesRequest) FreightCollection(freightCollection string) ApiListAnalysisRunBatchesRequest {
+	r.freightCollection = &freightCollection
+	return r
+}
+
+// Name of the last AnalysisRunBatch of the previous page
+func (r ApiListAnalysisRunBatchesRequest) Continue_(continue_ string) ApiListAnalysisRunBatchesRequest {
+	r.continue_ = &continue_
+	return r
+}
+
+// The page size, at most 500; 50 if omitted
+func (r ApiListAnalysisRunBatchesRequest) Limit(limit int32) ApiListAnalysisRunBatchesRequest {
+	r.limit = &limit
+	return r
+}
+
+func (r ApiListAnalysisRunBatchesRequest) Execute() ([]AnalysisRunBatch, *http.Response, error) {
+	return r.ApiService.ListAnalysisRunBatchesExecute(r)
+}
+
+/*
+ListAnalysisRunBatches List AnalysisRunBatches
+
+List a Stage's AnalysisRunBatches, newest first, one page
+at a time. A page as long as the limit may have another
+after it; pass the name of its last AnalysisRunBatch as
+continue to read on.
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @param project Project name
+ @return ApiListAnalysisRunBatchesRequest
+*/
+func (a *CoreAPIService) ListAnalysisRunBatches(ctx context.Context, project string) ApiListAnalysisRunBatchesRequest {
+	return ApiListAnalysisRunBatchesRequest{
+		ApiService: a,
+		ctx: ctx,
+		project: project,
+	}
+}
+
+// Execute executes the request
+//  @return []AnalysisRunBatch
+func (a *CoreAPIService) ListAnalysisRunBatchesExecute(r ApiListAnalysisRunBatchesRequest) ([]AnalysisRunBatch, *http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+		localVarReturnValue  []AnalysisRunBatch
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "CoreAPIService.ListAnalysisRunBatches")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/v1beta1/projects/{project}/analysis-run-batches"
+	localVarPath = strings.Replace(localVarPath, "{"+"project"+"}", url.PathEscape(parameterValueToString(r.project, "project")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.stage == nil {
+		return localVarReturnValue, nil, reportError("stage is required and must be specified")
+	}
+
+	parameterAddToHeaderOrQuery(localVarQueryParams, "stage", r.stage, "", "")
+	if r.freightCollection != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "freightCollection", r.freightCollection, "", "")
+	}
+	if r.continue_ != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "continue", r.continue_, "", "")
+	}
+	if r.limit != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "", "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 

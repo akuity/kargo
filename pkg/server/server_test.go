@@ -337,3 +337,47 @@ func TestRenderIndexHTML(t *testing.T) {
 		})
 	}
 }
+
+func TestAnalysisRunBatchStores(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name    string
+		enabled bool
+		db      *database.Queries
+		// served is whether AnalysisRunBatches can be read.
+		served bool
+		// created is whether the server creates them when asked to.
+		created bool
+	}{
+		{
+			name: "without a database",
+		},
+		{
+			name:    "enabled without a database",
+			enabled: true,
+		},
+		{
+			name:   "with a database they are served but not created",
+			db:     database.New(nil),
+			served: true,
+		},
+		{
+			name:    "enabled with a database they are created too",
+			enabled: true,
+			db:      database.New(nil),
+			served:  true,
+			created: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			s := &server{
+				cfg: config.ServerConfig{AnalysisRunBatchesEnabled: testCase.enabled},
+				db:  testCase.db,
+			}
+			require.Equal(t, testCase.served, s.analysisRunBatchStore() != nil)
+			require.Equal(t, testCase.created, s.analysisRunBatchTargets() != nil)
+		})
+	}
+}

@@ -67,3 +67,7 @@ replace github.com/akuity/kargo/api/stubs/rollouts/v1alpha1.AnalysisPhase string
 replace k8s.io/apimachinery/pkg/api/resource.Quantity string
 replace k8s.io/apimachinery/pkg/apis/meta/v1.MicroTime string
 replace k8s.io/apimachinery/pkg/util/intstr.IntOrString object
+
+// The API server serves some database rows as they are. A row id is a UUID,
+// which is a byte array to swag but a string in JSON.
+replace github.com/google/uuid.UUID string

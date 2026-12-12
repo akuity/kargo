@@ -45,6 +45,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
 )
 
@@ -529,6 +530,161 @@ func (c *Client) CreatePromotionRollout(
 		)
 	}
 	return rollout, nil
+}
+
+// AnalysisRunBatchListOptions selects one page of a Stage's
+// AnalysisRunBatches, newest first, as the API's query parameters do. Stage
+// is required. A page as long as Limit may have another after it, read by
+// passing the name of its last AnalysisRunBatch as Continue.
+type AnalysisRunBatchListOptions struct {
+	Stage             string
+	FreightCollection string
+	Continue          string
+	Limit             int32
+}
+
+// AnalysisRunBatchCreateOptions is what an AnalysisRunBatch may be
+// created with besides its Stage and FreightCollection, as the API's request
+// body has it. Promotion names what last put the Freight in the Stage, and
+// is recorded as a note. RolloutsControllerInstanceID is the instance ID of
+// the Argo Rollouts controller that is to execute the AnalysisRuns, if it
+// has one.
+type AnalysisRunBatchCreateOptions struct {
+	Promotion                    string
+	RolloutsControllerInstanceID string
+}
+
+// ListAnalysisRunBatches returns one page of a Stage's AnalysisRunBatches,
+// as the API server serves them: the rows the database holds.
+func (c *Client) ListAnalysisRunBatches(
+	ctx context.Context,
+	project string,
+	opts AnalysisRunBatchListOptions,
+) ([]database.AnalysisRunBatchRow, error) {
+	req := c.api.CoreAPI.ListAnalysisRunBatches(ctx, project).Stage(opts.Stage)
+	if opts.FreightCollection != "" {
+		req = req.FreightCollection(opts.FreightCollection)
+	}
+	if opts.Continue != "" {
+		req = req.Continue_(opts.Continue)
+	}
+	if opts.Limit > 0 {
+		req = req.Limit(opts.Limit)
+	}
+	models, resp, err := req.Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error listing AnalysisRunBatches in Project %q: %w", project, ResponseError(err, resp),
+		)
+	}
+	rows := []database.AnalysisRunBatchRow{}
+	if err = convert(models, &rows); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding AnalysisRunBatches in Project %q: %w", project, err,
+		)
+	}
+	return rows, nil
+}
+
+// GetAnalysisRunBatch returns the named AnalysisRunBatch, or nil if
+// there is no such AnalysisRunBatch.
+func (c *Client) GetAnalysisRunBatch(
+	ctx context.Context,
+	project string,
+	name string,
+) (*database.AnalysisRunBatchRow, error) {
+	model, resp, err := c.api.CoreAPI.GetAnalysisRunBatch(ctx, project, name).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, fmt.Errorf(
+			"error getting AnalysisRunBatch %q in Project %q: %w",
+			name, project, ResponseError(err, resp),
+		)
+	}
+	row := &database.AnalysisRunBatchRow{}
+	if err = convert(model, row); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding AnalysisRunBatch %q in Project %q: %w", name, project, err,
+		)
+	}
+	return row, nil
+}
+
+// ListAnalysisRunBatchTargets returns the Targets the named
+// AnalysisRunBatch verifies, by name, each with the AnalysisRun verifying
+// it, if one has been created, and that run's phase.
+func (c *Client) ListAnalysisRunBatchTargets(
+	ctx context.Context,
+	project string,
+	name string,
+) ([]database.AnalysisRunBatchTargetRow, error) {
+	models, resp, err := c.api.CoreAPI.ListAnalysisRunBatchTargets(ctx, project, name).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error listing the Targets of AnalysisRunBatch %q in Project %q: %w",
+			name, project, ResponseError(err, resp),
+		)
+	}
+	rows := []database.AnalysisRunBatchTargetRow{}
+	if err = convert(models, &rows); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding the Targets of AnalysisRunBatch %q in Project %q: %w",
+			name, project, err,
+		)
+	}
+	return rows, nil
+}
+
+// CreateAnalysisRunBatch asks the API server to verify the
+// FreightCollection the Stage holds on each Target the Stage governs now,
+// and returns the AnalysisRunBatch it created. The API server resolves
+// the Targets and the limits, and refuses a FreightCollection other than
+// the one the Stage holds.
+func (c *Client) CreateAnalysisRunBatch(
+	ctx context.Context,
+	project string,
+	stage string,
+	freightCollection string,
+	opts AnalysisRunBatchCreateOptions,
+) (*database.AnalysisRunBatchRow, error) {
+	body := kargogen.CreateAnalysisRunBatchRequest{
+		Stage:             &stage,
+		FreightCollection: &freightCollection,
+	}
+	if opts.Promotion != "" {
+		body.Promotion = &opts.Promotion
+	}
+	if opts.RolloutsControllerInstanceID != "" {
+		body.RolloutsControllerInstanceID = &opts.RolloutsControllerInstanceID
+	}
+	model, resp, err := c.api.CoreAPI.CreateAnalysisRunBatch(ctx, project).Body(body).Execute()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"error creating AnalysisRunBatch for Stage %q in Project %q: %w",
+			stage, project, ResponseError(err, resp),
+		)
+	}
+	row := &database.AnalysisRunBatchRow{}
+	if err = convert(model, row); err != nil {
+		return nil, fmt.Errorf(
+			"error decoding AnalysisRunBatch for Stage %q in Project %q: %w", stage, project, err,
+		)
+	}
+	return row, nil
 }
 
 // convert re-encodes a model of the generated client as the API type it was

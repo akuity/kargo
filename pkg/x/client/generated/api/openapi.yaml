@@ -184,6 +184,169 @@ paths:
       summary: Retrieve a Project resource
       tags:
       - Core
+  /v1beta1/projects/{project}/analysis-run-batches:
+    get:
+      description: |-
+        List a Stage's AnalysisRunBatches, newest first, one page
+        at a time. A page as long as the limit may have another
+        after it; pass the name of its last AnalysisRunBatch as
+        continue to read on.
+      operationId: ListAnalysisRunBatches
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: The Stage whose AnalysisRunBatches to list
+        in: query
+        name: stage
+        required: true
+        schema:
+          type: string
+      - description: Only those of the FreightCollection with this ID
+        in: query
+        name: freightCollection
+        schema:
+          type: string
+      - description: Name of the last AnalysisRunBatch of the previous page
+        in: query
+        name: continue
+        schema:
+          type: string
+      - description: "The page size, at most 500; 50 if omitted"
+        in: query
+        name: limit
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/AnalysisRunBatch"
+                type: array
+          description: A page of AnalysisRunBatches
+      security:
+      - BearerAuth: []
+      summary: List AnalysisRunBatches
+      tags:
+      - Core
+    post:
+      description: |-
+        Create an AnalysisRunBatch, which verifies the Freight a
+        Stage holds on each of the Targets the Stage governs, with
+        one AnalysisRun for each. AnalysisRunBatches are managed
+        through this API rather than as Kubernetes resources, and
+        are created by the controller of the Stage they verify.
+        The Stage must select Targets, define a verification, and
+        verify per Target; the FreightCollection must be the one the
+        Stage holds. The Stage's selectors are resolved against the
+        project's Targets as the AnalysisRunBatch is created, and
+        its update strategy against how many that is; both are
+        recorded for good. While the Stage governs no Targets the
+        response is a 409. A server that runs nothing to carry
+        AnalysisRunBatches out responds 501.
+      operationId: CreateAnalysisRunBatch
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnalysisRunBatchRequest"
+        description: Create request
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRunBatch"
+          description: The AnalysisRunBatch as stored
+      security:
+      - BearerAuth: []
+      summary: Create an AnalysisRunBatch
+      tags:
+      - Core
+      x-codegen-request-body-name: body
+  /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}:
+    get:
+      description: |-
+        Retrieve an AnalysisRunBatch by name: the verification of
+        the Freight a Stage holds, rolled out across the Stage's
+        Targets as one AnalysisRun for each. It is served as it is
+        stored. Its status summarizes those AnalysisRuns; where each
+        Target stands is listed separately.
+      operationId: GetAnalysisRunBatch
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: AnalysisRunBatch name
+        in: path
+        name: analysis-run-batch
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRunBatch"
+          description: AnalysisRunBatch
+      security:
+      - BearerAuth: []
+      summary: Retrieve an AnalysisRunBatch
+      tags:
+      - Core
+  /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets:
+    get:
+      description: |-
+        List the Targets an AnalysisRunBatch verifies, by name:
+        each with the AnalysisRun verifying it, if one has been
+        created, and that run's phase. The Targets are the ones the
+        Stage governed when the AnalysisRunBatch was created, and
+        one that has since been deleted is still listed.
+      operationId: ListAnalysisRunBatchTargets
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: AnalysisRunBatch name
+        in: path
+        name: analysis-run-batch
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/AnalysisRunBatchTarget"
+                type: array
+          description: The AnalysisRunBatch's Targets
+      security:
+      - BearerAuth: []
+      summary: List an AnalysisRunBatch's Targets
+      tags:
+      - Core
   /v1beta1/projects/{project}/analysis-runs/{analysis-run}:
     get:
       description: Retrieve an AnalysisRun resource from a project's namespace.
@@ -3977,6 +4140,32 @@ components:
         name: name
       properties:
         name:
+          type: string
+      type: object
+    CreateAnalysisRunBatchRequest:
+      example:
+        freightCollection: freightCollection
+        promotion: promotion
+        rolloutsControllerInstanceID: rolloutsControllerInstanceID
+        stage: stage
+      properties:
+        freightCollection:
+          description: |-
+            FreightCollection is the ID of the FreightCollection to verify. It
+            must be the one the Stage holds.
+          type: string
+        promotion:
+          description: |-
+            Promotion optionally names the Promotion or PromotionRollout that last
+            put the Freight in the Stage. It is recorded as a note.
+          type: string
+        rolloutsControllerInstanceID:
+          description: |-
+            RolloutsControllerInstanceID is the instance ID of the Argo Rollouts
+            controller that is to execute the AnalysisRuns, if it has one.
+          type: string
+        stage:
+          description: Stage is the name of the Stage whose Freight is to be verified.
           type: string
       type: object
     CreateConfigMapRequest:
@@ -16745,6 +16934,89 @@ components:
           type: string
         url:
           description: URL includes the full address of the receiver's webhook endpoint.
+          type: string
+      type: object
+    AnalysisRunBatch:
+      example:
+        createdAt: createdAt
+        createdBy: createdBy
+        freightCollectionID: freightCollectionID
+        id: id
+        maxConcurrent: 0
+        maxFailures: 6
+        name: name
+        projectName: projectName
+        promotionName: promotionName
+        rolloutsControllerInstanceID: rolloutsControllerInstanceID
+        stageID: stageID
+        stageName: stageName
+        statusFinishedAt: statusFinishedAt
+        statusMessage: statusMessage
+        statusPhase: statusPhase
+        statusStartedAt: statusStartedAt
+        updatedAt: updatedAt
+      properties:
+        createdAt:
+          type: string
+        createdBy:
+          type: string
+        freightCollectionID:
+          type: string
+        id:
+          type: string
+        maxConcurrent:
+          type: integer
+        maxFailures:
+          type: integer
+        name:
+          type: string
+        projectName:
+          type: string
+        promotionName:
+          type: string
+        rolloutsControllerInstanceID:
+          type: string
+        stageID:
+          type: string
+        stageName:
+          type: string
+        statusFinishedAt:
+          type: string
+        statusMessage:
+          type: string
+        statusPhase:
+          type: string
+        statusStartedAt:
+          type: string
+        updatedAt:
+          type: string
+      type: object
+    AnalysisRunBatchTarget:
+      example:
+        analysisRunBatchID: analysisRunBatchID
+        analysisRunName: analysisRunName
+        finishedAt: finishedAt
+        message: message
+        phase: phase
+        startedAt: startedAt
+        targetID: targetID
+        targetName: targetName
+      properties:
+        analysisRunBatchID:
+          type: string
+        analysisRunName:
+          type: string
+        finishedAt:
+          type: string
+        message:
+          type: string
+        phase:
+          type: string
+        startedAt:
+          type: string
+        targetID:
+          type: string
+        targetName:
           type: string
       type: object
     V1Event:

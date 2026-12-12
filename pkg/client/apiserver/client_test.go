@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -28,6 +30,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/promotion"
 )
 
@@ -42,6 +45,18 @@ var (
 		CreatePromotionRollout(
 			context.Context, string, string, string, PromotionRolloutCreateOptions,
 		) (*kargoapi.PromotionRollout, error)
+	} = (*Client)(nil)
+	_ interface {
+		ListAnalysisRunBatches(
+			context.Context, string, AnalysisRunBatchListOptions,
+		) ([]database.AnalysisRunBatchRow, error)
+		GetAnalysisRunBatch(context.Context, string, string) (*database.AnalysisRunBatchRow, error)
+		ListAnalysisRunBatchTargets(
+			context.Context, string, string,
+		) ([]database.AnalysisRunBatchTargetRow, error)
+		CreateAnalysisRunBatch(
+			context.Context, string, string, string, AnalysisRunBatchCreateOptions,
+		) (*database.AnalysisRunBatchRow, error)
 	} = (*Client)(nil)
 )
 
@@ -925,6 +940,325 @@ func TestClient(t *testing.T) {
 		_, err = impatient.ListTargets(t.Context(), "slow")
 		require.Error(t, err)
 		require.Less(t, time.Since(start), 5*time.Second)
+		require.True(t, IsRetryable(err))
+	})
+}
+
+// newAnalysisRunBatchServer serves the "demo" Project's
+// AnalysisRunBatches, and the Targets of each by its name, the way the API
+// server does: as the rows the database holds. It records the query string
+// and body of the last request. The "broken" Project answers as a gateway in
+// the API server's place would.
+func newAnalysisRunBatchServer(
+	t *testing.T,
+	batches []database.AnalysisRunBatchRow,
+	targets map[string][]database.AnalysisRunBatchTargetRow,
+	last *lastRequest,
+) *httptest.Server {
+	t.Helper()
+	writeJSON := func(w http.ResponseWriter, status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	// known records the request and reports whether its Project is one the
+	// handler may answer for; if not, it has been answered.
+	known := func(w http.ResponseWriter, r *http.Request) bool {
+		last.query = r.URL.RawQuery
+		switch r.PathValue("project") {
+		case "demo":
+			return true
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("<html>gateway sad</html>"))
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+		}
+		return false
+	}
+	find := func(name string) *database.AnalysisRunBatchRow {
+		for _, batch := range batches {
+			if batch.Name == name {
+				return &batch
+			}
+		}
+		return nil
+	}
+	const collection = "/v1beta1/projects/{project}/analysis-run-batches"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		// Never nil: the API server serves an empty list as [].
+		rows := []database.AnalysisRunBatchRow{}
+		for _, batch := range batches {
+			if stage := r.URL.Query().Get("stage"); stage == "" || batch.StageName == stage {
+				rows = append(rows, batch)
+			}
+		}
+		writeJSON(w, http.StatusOK, rows)
+	})
+	mux.HandleFunc("GET "+collection+"/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		batch := find(r.PathValue("name"))
+		if batch == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, batch)
+	})
+	mux.HandleFunc("GET "+collection+"/{name}/targets", func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		if find(r.PathValue("name")) == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		rows := targets[r.PathValue("name")]
+		if rows == nil {
+			rows = []database.AnalysisRunBatchTargetRow{}
+		}
+		writeJSON(w, http.StatusOK, rows)
+	})
+	mux.HandleFunc("POST "+collection, func(w http.ResponseWriter, r *http.Request) {
+		if !known(w, r) {
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		last.body = string(body)
+		var req struct {
+			Stage                        string `json:"stage"`
+			FreightCollection            string `json:"freightCollection"`
+			Promotion                    string `json:"promotion"`
+			RolloutsControllerInstanceID string `json:"rolloutsControllerInstanceID"`
+		}
+		if err = json.Unmarshal(body, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if req.FreightCollection == "stale" {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "FreightCollection \"stale\" is not the one Stage \"prod\" holds",
+			})
+			return
+		}
+		writeJSON(w, http.StatusCreated, database.AnalysisRunBatchRow{
+			ID:                           uuid.MustParse("0193a6b0-0000-7000-8000-0000000000aa"),
+			ProjectName:                  r.PathValue("project"),
+			Name:                         req.Stage + ".01X.abc",
+			StageName:                    req.Stage,
+			FreightCollectionID:          req.FreightCollection,
+			PromotionName:                req.Promotion,
+			RolloutsControllerInstanceID: req.RolloutsControllerInstanceID,
+			StatusPhase:                  string(kargoapi.VerificationPhasePending),
+		})
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestClientAnalysisRunBatches(t *testing.T) {
+	t.Parallel()
+	// Times survive the trip as instants; UTC keeps them comparable as
+	// values too.
+	started := time.Date(2026, 12, 8, 19, 0, 0, 123456000, time.UTC)
+	targetID := uuid.MustParse("0193a6b0-0000-7000-8000-0000000000b1")
+	prod := database.AnalysisRunBatchRow{
+		ID:                  uuid.MustParse("0193a6b0-0000-7000-8000-0000000000a1"),
+		ProjectName:         "demo",
+		Name:                "prod.01B.abc1234",
+		StageID:             "4f6c2e3a-stage-uid",
+		StageName:           "prod",
+		FreightCollectionID: "abc1234def",
+		PromotionName:       "prod.01A.fff",
+		MaxConcurrent:       2,
+		MaxFailures:         1,
+		CreatedBy:           "shard-eu",
+		CreatedAt:           started.Add(-time.Minute),
+		UpdatedAt:           started,
+		StatusPhase:         string(kargoapi.VerificationPhaseRunning),
+		StatusStartedAt:     &started,
+	}
+	staging := database.AnalysisRunBatchRow{
+		ID:                  uuid.MustParse("0193a6b0-0000-7000-8000-0000000000a2"),
+		ProjectName:         "demo",
+		Name:                "staging.01A.abc1234",
+		StageName:           "staging",
+		FreightCollectionID: "abc1234def",
+		CreatedAt:           started.Add(-time.Hour),
+		UpdatedAt:           started.Add(-time.Hour),
+		StatusPhase:         string(kargoapi.VerificationPhaseSuccessful),
+	}
+	prodTargets := []database.AnalysisRunBatchTargetRow{
+		{
+			AnalysisRunBatchID: prod.ID,
+			TargetName:         "us-east",
+			TargetID:           &targetID,
+			AnalysisRunName:    "prod.us-east.1",
+			Phase:              string(kargoapi.VerificationPhaseSuccessful),
+			StartedAt:          &started,
+		},
+		{AnalysisRunBatchID: prod.ID, TargetName: "us-west"},
+	}
+	var last lastRequest
+	server := newAnalysisRunBatchServer(
+		t,
+		[]database.AnalysisRunBatchRow{prod, staging},
+		map[string][]database.AnalysisRunBatchTargetRow{prod.Name: prodTargets},
+		&last,
+	)
+	cp := newControlPlane(t, http.StatusOK)
+	c, err := NewClient(t.Context(), validConfig(server.URL), cp.config())
+	require.NoError(t, err)
+
+	// The subtests share the record of the last request, so they run one
+	// after another.
+	t.Run("lists a Stage's AnalysisRunBatches", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatches(
+			t.Context(), "demo", AnalysisRunBatchListOptions{Stage: "prod"},
+		)
+		require.NoError(t, err)
+		// Every column survives the trip through the generated client.
+		require.Equal(t, []database.AnalysisRunBatchRow{prod}, rows)
+		// Only the options given are sent.
+		require.Equal(t, "stage=prod", last.query)
+	})
+
+	t.Run("passes the options on", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatches(t.Context(), "demo", AnalysisRunBatchListOptions{
+			Stage:             "prod",
+			FreightCollection: "abc1234def",
+			Continue:          "prod.01C.abc1234",
+			Limit:             1,
+		})
+		require.NoError(t, err)
+		require.Equal(
+			t,
+			"continue=prod.01C.abc1234&freightCollection=abc1234def&limit=1&stage=prod",
+			last.query,
+		)
+		require.Len(t, rows, 1)
+	})
+
+	t.Run("list error carries the server's explanation", func(t *testing.T) {
+		_, err := c.ListAnalysisRunBatches(
+			t.Context(), "missing", AnalysisRunBatchListOptions{Stage: "prod"},
+		)
+		require.ErrorContains(t, err, `error listing AnalysisRunBatches in Project "missing"`)
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
+		require.Equal(t, "project not found", apiErr.Message)
+	})
+
+	t.Run("gets an AnalysisRunBatch", func(t *testing.T) {
+		row, err := c.GetAnalysisRunBatch(t.Context(), "demo", "prod.01B.abc1234")
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		require.Equal(t, prod, *row)
+	})
+
+	t.Run("an AnalysisRunBatch that does not exist is nil", func(t *testing.T) {
+		row, err := c.GetAnalysisRunBatch(t.Context(), "demo", "prod.01Z.abc1234")
+		require.NoError(t, err)
+		require.Nil(t, row)
+	})
+
+	t.Run("a failed get can be retried", func(t *testing.T) {
+		_, err := c.GetAnalysisRunBatch(t.Context(), "broken", "prod.01B.abc1234")
+		require.ErrorContains(
+			t, err, `error getting AnalysisRunBatch "prod.01B.abc1234" in Project "broken"`,
+		)
+		require.True(t, IsRetryable(err))
+	})
+
+	t.Run("lists an AnalysisRunBatch's Targets", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatchTargets(t.Context(), "demo", "prod.01B.abc1234")
+		require.NoError(t, err)
+		require.Equal(t, prodTargets, rows)
+	})
+
+	t.Run("one with no Targets has none", func(t *testing.T) {
+		rows, err := c.ListAnalysisRunBatchTargets(t.Context(), "demo", "staging.01A.abc1234")
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	})
+
+	t.Run("the Targets of one that does not exist are an error", func(t *testing.T) {
+		_, err := c.ListAnalysisRunBatchTargets(t.Context(), "demo", "prod.01Z.abc1234")
+		require.ErrorContains(
+			t,
+			err,
+			`error listing the Targets of AnalysisRunBatch "prod.01Z.abc1234" in Project "demo"`,
+		)
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
+	})
+
+	t.Run("creates an AnalysisRunBatch for a Stage's FreightCollection", func(t *testing.T) {
+		row, err := c.CreateAnalysisRunBatch(
+			t.Context(), "demo", "prod", "abc1234def", AnalysisRunBatchCreateOptions{},
+		)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"stage":"prod","freightCollection":"abc1234def"}`, last.body)
+		require.Equal(t, "demo", row.ProjectName)
+		require.Equal(t, "prod.01X.abc", row.Name)
+		require.Equal(t, "prod", row.StageName)
+		require.Equal(t, "abc1234def", row.FreightCollectionID)
+		require.Equal(t, string(kargoapi.VerificationPhasePending), row.StatusPhase)
+	})
+
+	t.Run("sends what the options add", func(t *testing.T) {
+		row, err := c.CreateAnalysisRunBatch(
+			t.Context(), "demo", "prod", "abc1234def",
+			AnalysisRunBatchCreateOptions{
+				Promotion:                    "prod.01A.fff",
+				RolloutsControllerInstanceID: "shard-a",
+			},
+		)
+		require.NoError(t, err)
+		require.JSONEq(
+			t,
+			`{
+				"stage": "prod",
+				"freightCollection": "abc1234def",
+				"promotion": "prod.01A.fff",
+				"rolloutsControllerInstanceID": "shard-a"
+			}`,
+			last.body,
+		)
+		require.Equal(t, "prod.01A.fff", row.PromotionName)
+		require.Equal(t, "shard-a", row.RolloutsControllerInstanceID)
+	})
+
+	t.Run("a refused create says why and is not retried", func(t *testing.T) {
+		_, err := c.CreateAnalysisRunBatch(
+			t.Context(), "demo", "prod", "stale", AnalysisRunBatchCreateOptions{},
+		)
+		require.ErrorContains(
+			t, err, `error creating AnalysisRunBatch for Stage "prod" in Project "demo"`,
+		)
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		require.Contains(t, apiErr.Message, "is not the one Stage")
+		require.False(t, IsRetryable(err))
+	})
+
+	t.Run("a failed create can be retried", func(t *testing.T) {
+		_, err := c.CreateAnalysisRunBatch(
+			t.Context(), "broken", "prod", "abc1234def", AnalysisRunBatchCreateOptions{},
+		)
 		require.True(t, IsRetryable(err))
 	})
 }

@@ -953,6 +953,15 @@ func (r *reconciler) ensureDefaultUserRoles(
 					Resources: []string{"promotionrollouts"},
 					Verbs:     []string{"get", "list", "watch"},
 				},
+				{ // Read-only access to AnalysisRunBatches
+					// The controller of a Stage creates one to verify the
+					// Stage's Freight on each of its Targets, with
+					// permissions of its own. A user reads one to see what
+					// the verification of each Target found.
+					APIGroups: []string{kargoapi.GroupVersion.Group},
+					Resources: []string{"analysisrunbatches"},
+					Verbs:     []string{"get", "list", "watch"},
+				},
 				{ // Promote permission on all stages
 					APIGroups: []string{kargoapi.GroupVersion.Group},
 					Resources: []string{"stages"},
@@ -1004,6 +1013,7 @@ func (r *reconciler) ensureDefaultUserRoles(
 						"promotions",
 						"stages",
 						"targets",
+						"analysisrunbatches",
 						"warehouses",
 					},
 					Verbs: []string{"get", "list", "watch"},
@@ -1042,6 +1052,7 @@ func (r *reconciler) ensureDefaultUserRoles(
 						"promotionrollouts",
 						"stages",
 						"targets",
+						"analysisrunbatches",
 						"warehouses",
 					},
 					Verbs: []string{"get", "list", "watch"},

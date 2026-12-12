@@ -25,6 +25,7 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/analysisrunbatchstore"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
 	"github.com/akuity/kargo/pkg/database/targetstore"
@@ -37,6 +38,7 @@ import (
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/rbac"
+	"github.com/akuity/kargo/pkg/server/targets"
 )
 
 //go:embed all:ui
@@ -468,6 +470,28 @@ func (s *server) rolloutStore() promotionrolloutstore.Store {
 		return nil
 	}
 	return promotionrolloutstore.New(s.db, s.events)
+}
+
+// analysisRunBatchStore returns the store for AnalysisRunBatches, or nil
+// when the server runs without a database.
+func (s *server) analysisRunBatchStore() analysisrunbatchstore.Store {
+	if s.db == nil {
+		return nil
+	}
+	return analysisrunbatchstore.New(s.db, s.events)
+}
+
+// analysisRunBatchTargets returns where the Targets an AnalysisRunBatch
+// verifies are read from when one is created, or nil when the server does not
+// create them: it runs without a database, or has not been told that anything
+// carries AnalysisRunBatches out; see the AnalysisRunBatchesEnabled
+// option.
+func (s *server) analysisRunBatchTargets() targets.Lister {
+	store := s.targetStore()
+	if store == nil || !s.cfg.AnalysisRunBatchesEnabled {
+		return nil
+	}
+	return store
 }
 
 // targetStatusStore returns the store that reads what is on record about
