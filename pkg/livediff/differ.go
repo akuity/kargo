@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -52,6 +53,12 @@ type SourceRef struct {
 	RepoURL  string `json:"repoURL"`
 	Path     string `json:"path"`
 	Revision string `json:"revision"`
+	// Promoted is true if Revision is the revision the last Promotion
+	// recorded for this source. If it is false, the last Promotion recorded no
+	// revision for the source, and Revision is the one the Application
+	// currently syncs to, so the comparison is with the Application's current
+	// source rather than with the promoted Freight.
+	Promoted bool `json:"promoted"`
 } // @name LiveDiffSource
 
 // Request describes an Argo CD Application to compare.
@@ -86,28 +93,39 @@ type Checkout func(
 ) (dir string, cleanup func(), err error)
 
 type differ struct {
-	// argocdClient reads Argo CD Applications.
+	// argocdClient reads Argo CD Applications and Argo CD's configuration.
 	argocdClient client.Client
+	// argocdNamespace is the namespace Argo CD runs in.
+	argocdNamespace string
 	// liveClient reads live resources from the cluster Applications deploy
 	// to.
 	liveClient client.Client
 	checkout   Checkout
+	cache      *manifestCache
 }
 
-// NewDiffer returns a Differ that reads Applications with argocdClient, live
-// resources with liveClient, and desired state with checkout.
+// NewDiffer returns a Differ that reads Applications, and Argo CD's
+// configuration in argocdNamespace, with argocdClient, live resources with
+// liveClient, and desired state with checkout.
 //
 // Only Applications whose destination is the cluster liveClient reaches
 // (Argo CD's "in-cluster") are supported.
+//
+// liveClient may read any resource. The Differ only returns the live state of
+// a resource if the Application tracks it, so that what an Application's
+// repository names cannot be used to read other resources.
 func NewDiffer(
 	argocdClient client.Client,
+	argocdNamespace string,
 	liveClient client.Client,
 	checkout Checkout,
 ) Differ {
 	return &differ{
-		argocdClient: argocdClient,
-		liveClient:   liveClient,
-		checkout:     checkout,
+		argocdClient:    argocdClient,
+		argocdNamespace: argocdNamespace,
+		liveClient:      liveClient,
+		checkout:        checkout,
+		cache:           newManifestCache(manifestCacheSize),
 	}
 }
 
@@ -148,7 +166,13 @@ func (d *differ) Diff(ctx context.Context, req Request) (ApplicationDiff, error)
 		return res, nil
 	}
 
+	tracker, err := d.newTracker(ctx, app)
+	if err != nil {
+		return res, err
+	}
+
 	var errs []error
+	var notCompared []string
 	for _, src := range sources {
 		res.Sources = append(res.Sources, src)
 		desired, loadErr := d.loadDesired(ctx, req.Stage.Namespace, src)
@@ -157,13 +181,23 @@ func (d *differ) Diff(ctx context.Context, req Request) (ApplicationDiff, error)
 			continue
 		}
 		for _, obj := range desired {
-			diff, cmpErr := d.compareWithLive(ctx, obj, destNamespace)
-			if cmpErr != nil {
+			diff, compared, cmpErr := d.compareWithLive(ctx, obj, destNamespace, tracker)
+			switch {
+			case cmpErr != nil:
 				errs = append(errs, cmpErr)
-				continue
+			case !compared:
+				notCompared = append(notCompared, describe(obj))
+			default:
+				res.Resources = append(res.Resources, diff)
 			}
-			res.Resources = append(res.Resources, diff)
 		}
+	}
+	if len(notCompared) > 0 {
+		errs = append(errs, fmt.Errorf(
+			"not compared, because they are outside the Application's destination "+
+				"namespace or are not tracked by the Application: %s",
+			strings.Join(notCompared, ", "),
+		))
 	}
 	if err = errors.Join(errs...); err != nil {
 		res.Error = err.Error()
@@ -200,82 +234,29 @@ func checkAuthorized(app *unstructured.Unstructured, stage types.NamespacedName)
 // inClusterDestination returns the destination namespace of the Application
 // if its destination is the cluster Argo CD runs in, and an error otherwise.
 func inClusterDestination(app *unstructured.Unstructured) (string, error) {
-	server, _, _ := unstructured.NestedString(app.Object, "spec", "destination", "server")
-	name, _, _ := unstructured.NestedString(app.Object, "spec", "destination", "name")
-	if server != inClusterServer && name != inClusterName {
-		dest := server
-		if dest == "" {
-			dest = name
-		}
+	server, err := nestedString(app.Object, "spec", "destination", "server")
+	if err != nil {
+		return "", err
+	}
+	name, err := nestedString(app.Object, "spec", "destination", "name")
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case server != "" && name != "":
+		// Argo CD rejects this too. Which of the two would apply is unclear,
+		// so neither is assumed.
+		return "", errors.New(
+			"the Argo CD Application's destination sets both a server and a name",
+		)
+	case server == inClusterServer, server == "" && name == inClusterName:
+	default:
 		return "", fmt.Errorf(
 			"destination cluster %q is not supported; only %q is supported",
-			dest, inClusterName,
+			server+name, inClusterName,
 		)
 	}
-	ns, _, _ := unstructured.NestedString(app.Object, "spec", "destination", "namespace")
-	return ns, nil
-}
-
-// gitSources returns the Git directory sources of the Application, each with
-// the revision whose content is the desired state.
-func gitSources(app *unstructured.Unstructured, desiredRevisions []string) ([]SourceRef, error) {
-	var rawSources []any
-	if src, ok, _ := unstructured.NestedMap(app.Object, "spec", "source"); ok {
-		rawSources = []any{src}
-	} else if srcs, ok, _ := unstructured.NestedSlice(app.Object, "spec", "sources"); ok {
-		rawSources = srcs
-	}
-	if len(rawSources) == 0 {
-		return nil, errors.New("the Argo CD Application has no sources")
-	}
-
-	syncRevisions, _, _ := unstructured.NestedStringSlice(app.Object, "status", "sync", "revisions")
-	if syncRev, ok, _ := unstructured.NestedString(app.Object, "status", "sync", "revision"); ok {
-		syncRevisions = append([]string{syncRev}, syncRevisions...)
-	}
-
-	var sources []SourceRef
-	for i, raw := range rawSources {
-		src, _ := raw.(map[string]any)
-		repoURL, _, _ := unstructured.NestedString(src, "repoURL")
-		if chart, _, _ := unstructured.NestedString(src, "chart"); chart != "" {
-			return nil, fmt.Errorf(
-				"source %q is a Helm chart; only Git directory sources are supported",
-				repoURL,
-			)
-		}
-		path, _, _ := unstructured.NestedString(src, "path")
-		if path == "" {
-			// A source without a path (e.g. one that only provides Helm values
-			// files to another source) contributes no manifests of its own.
-			continue
-		}
-		var revision string
-		switch {
-		case i < len(desiredRevisions) && desiredRevisions[i] != "":
-			revision = desiredRevisions[i]
-		case len(rawSources) == 1 && len(syncRevisions) > 0:
-			revision = syncRevisions[0]
-		case len(rawSources) > 1 && i+1 < len(syncRevisions):
-			// syncRevisions[0] is status.sync.revision, which is unset for
-			// multi-source Applications; per-source revisions follow it.
-			revision = syncRevisions[i+1]
-		default:
-			revision, _, _ = unstructured.NestedString(src, "targetRevision")
-		}
-		if revision == "" {
-			revision = "HEAD"
-		}
-		sources = append(sources, SourceRef{
-			RepoURL:  repoURL,
-			Path:     path,
-			Revision: revision,
-		})
-	}
-	if len(sources) == 0 {
-		return nil, errors.New("the Argo CD Application has no Git directory sources")
-	}
-	return sources, nil
+	return nestedString(app.Object, "spec", "destination", "namespace")
 }
 
 func (d *differ) loadDesired(
@@ -283,6 +264,9 @@ func (d *differ) loadDesired(
 	project string,
 	src SourceRef,
 ) ([]*unstructured.Unstructured, error) {
+	if objs, ok := d.cache.get(src); ok {
+		return objs, nil
+	}
 	dir, cleanup, err := d.checkout(ctx, project, src.RepoURL, src.Revision)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -300,27 +284,43 @@ func (d *differ) loadDesired(
 			"error loading manifests from %q at %q: %w", src.Path, src.RepoURL, err,
 		)
 	}
+	d.cache.put(src, objs)
 	return objs, nil
 }
 
 // compareWithLive fetches the live counterpart of a desired object and
 // compares the two. The desired object's namespace defaults to the
 // Application's destination namespace if the resource is namespaced.
+//
+// The live object is read on the API server's own authority, so its state is
+// only returned if the Application tracks it. A live object that does not
+// exist is only reported as missing if it belongs in the Application's
+// destination namespace. Otherwise, compared is false, whether or not the
+// object exists, so that the result reveals nothing about resources the
+// Application does not manage.
 func (d *differ) compareWithLive(
 	ctx context.Context,
 	desired *unstructured.Unstructured,
 	destNamespace string,
-) (ResourceDiff, error) {
+	tracker *tracker,
+) (ResourceDiff, bool, error) {
 	gvk := desired.GroupVersionKind()
 	namespaced, err := d.liveClient.IsObjectNamespaced(desired)
 	if err != nil {
-		return ResourceDiff{}, fmt.Errorf(
+		return ResourceDiff{}, false, fmt.Errorf(
 			"error determining scope of %s %q: %w", gvk.Kind, desired.GetName(), err,
 		)
 	}
-	if namespaced && desired.GetNamespace() == "" {
+	if !namespaced {
+		desired.SetNamespace("")
+	} else if desired.GetNamespace() == "" {
 		desired.SetNamespace(destNamespace)
 	}
+	if namespaced && desired.GetNamespace() == "" {
+		// Neither the manifest nor the Application says where it goes
+		return ResourceDiff{}, false, nil
+	}
+	inDestination := namespaced && desired.GetNamespace() == destNamespace
 
 	live := &unstructured.Unstructured{}
 	live.SetGroupVersionKind(gvk)
@@ -330,13 +330,29 @@ func (d *differ) compareWithLive(
 		live,
 	); err != nil {
 		if !apierrors.IsNotFound(err) {
-			return ResourceDiff{}, fmt.Errorf(
+			return ResourceDiff{}, false, fmt.Errorf(
 				"error getting live %s %q: %w", gvk.Kind, desired.GetName(), err,
 			)
 		}
+		if !inDestination {
+			return ResourceDiff{}, false, nil
+		}
 		live = nil
 	}
-	return Compare(desired, live)
+	if live != nil && !tracker.tracks(live) {
+		return ResourceDiff{}, false, nil
+	}
+	diff, err := Compare(desired, live)
+	return diff, err == nil, err
+}
+
+// describe identifies obj by kind, namespace and name, all of which come from
+// the desired state.
+func describe(obj *unstructured.Unstructured) string {
+	if ns := obj.GetNamespace(); ns != "" {
+		return fmt.Sprintf("%s %s/%s", obj.GetKind(), ns, obj.GetName())
+	}
+	return fmt.Sprintf("%s %s", obj.GetKind(), obj.GetName())
 }
 
 // resolvePath resolves path, relative to the root of a repository checked out
@@ -355,8 +371,21 @@ func resolvePath(dir string, path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("error resolving path %q: %w", path, err)
 	}
-	if r, err := filepath.Rel(root, resolved); err != nil || !filepath.IsLocal(r) && r != "." {
+	r, relErr := filepath.Rel(root, resolved)
+	if relErr != nil || !filepath.IsLocal(r) && r != "." {
 		return "", fmt.Errorf("path %q is outside the repository", path)
 	}
 	return resolved, nil
+}
+
+// nestedString returns the string at fields of obj, or "" if there is none.
+// It returns an error if there is a value that is not a string.
+func nestedString(obj map[string]any, fields ...string) (string, error) {
+	s, _, err := unstructured.NestedString(obj, fields...)
+	if err != nil {
+		return "", fmt.Errorf(
+			"the Argo CD Application's %s is malformed: %w", strings.Join(fields, "."), err,
+		)
+	}
+	return s, nil
 }

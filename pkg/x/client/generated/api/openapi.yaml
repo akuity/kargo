@@ -4329,9 +4329,11 @@ components:
             version: version
           sources:
           - path: path
+            promoted: true
             repoURL: repoURL
             revision: revision
           - path: path
+            promoted: true
             repoURL: repoURL
             revision: revision
         - error: error
@@ -4356,13 +4358,16 @@ components:
             version: version
           sources:
           - path: path
+            promoted: true
             repoURL: repoURL
             revision: revision
           - path: path
+            promoted: true
             repoURL: repoURL
             revision: revision
         freight: freight
         promotion: promotion
+        reason: reason
         summary: "{}"
       properties:
         applications:
@@ -4379,6 +4384,11 @@ components:
           type: string
         promotion:
           description: Promotion is the name of the Promotion that promoted the Freight.
+          type: string
+        reason:
+          description: |-
+            Reason, if not empty, explains why no comparison was made, e.g. because
+            the last Promotion did not succeed.
           type: string
         summary:
           allOf:
@@ -4587,9 +4597,11 @@ components:
           version: version
         sources:
         - path: path
+          promoted: true
           repoURL: repoURL
           revision: revision
         - path: path
+          promoted: true
           repoURL: repoURL
           revision: revision
       properties:
@@ -4659,11 +4671,20 @@ components:
     LiveDiffSource:
       example:
         path: path
+        promoted: true
         repoURL: repoURL
         revision: revision
       properties:
         path:
           type: string
+        promoted:
+          description: |-
+            Promoted is true if Revision is the revision the last Promotion
+            recorded for this source. If it is false, the last Promotion recorded no
+            revision for the source, and Revision is the one the Application
+            currently syncs to, so the comparison is with the Application's current
+            source rather than with the promoted Freight.
+          type: boolean
         repoURL:
           type: string
         revision:

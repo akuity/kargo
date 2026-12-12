@@ -21,6 +21,11 @@ export interface GetStageLiveDiffResponse {
   freight?: string;
   /** Promotion is the name of the Promotion that promoted the Freight. */
   promotion?: string;
+  /**
+   * Reason, if not empty, explains why no comparison was made, e.g. because
+   * the last Promotion did not succeed.
+   */
+  reason?: string;
   /** Summary counts the compared resources by status. */
   summary?: LiveDiffSummary;
 }

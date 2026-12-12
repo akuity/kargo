@@ -130,6 +130,121 @@ func TestCompare(t *testing.T) {
 				require.NotContains(t, res.Live, "extra")
 			},
 		},
+		{
+			name: "missing secret does not reveal its data through annotations",
+			desired: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "Secret",
+				"metadata": map[string]any{
+					"name": "s",
+					"annotations": map[string]any{
+						"kubectl.kubernetes.io/last-applied-configuration": `{"stringData":{"k":"s3cr3t"}}`,
+					},
+				},
+				"stringData": map[string]any{"k": "s3cr3t"},
+			},
+			assert: func(t *testing.T, res ResourceDiff, err error) {
+				require.NoError(t, err)
+				require.Equal(t, ResourceStatusMissing, res.Status)
+				require.NotContains(t, res.Desired, "s3cr3t")
+				require.Contains(t, res.Desired, "kubectl.kubernetes.io/last-applied-configuration")
+			},
+		},
+		{
+			name: "existing secret does not reveal its data through metadata",
+			desired: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "Secret",
+				"metadata":   map[string]any{"name": "s"},
+				"data":       map[string]any{"k": "eA=="},
+			},
+			live: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "Secret",
+				"metadata": map[string]any{
+					"name": "s",
+					"annotations": map[string]any{
+						"kubectl.kubernetes.io/last-applied-configuration": `{"data":{"k":"eA=="}}`,
+					},
+					"managedFields": []any{map[string]any{
+						"manager":    "kubectl-client-side-apply",
+						"operation":  "Update",
+						"fieldsType": "FieldsV1",
+						"fieldsV1": map[string]any{
+							"f:metadata": map[string]any{
+								"f:annotations": map[string]any{
+									".": map[string]any{},
+									"f:kubectl.kubernetes.io/last-applied-configuration": map[string]any{},
+								},
+							},
+						},
+					}},
+				},
+				"data": map[string]any{"k": "eA=="},
+			},
+			assert: func(t *testing.T, res ResourceDiff, err error) {
+				require.NoError(t, err)
+				require.Equal(t, ResourceStatusDrifted, res.Status)
+				require.NotContains(t, res.Live, "eA==")
+				require.Contains(t, res.Live, "last-applied-configuration: <redacted>")
+				require.NotContains(t, res.Live, "managedFields")
+			},
+		},
+		{
+			name: "large integers keep their precision",
+			desired: map[string]any{
+				"apiVersion": "example.com/v1",
+				"kind":       "Counter",
+				"metadata":   map[string]any{"name": "c"},
+				"spec":       map[string]any{"value": int64(9007199254740992), "ratio": 1.0},
+			},
+			live: map[string]any{
+				"apiVersion": "example.com/v1",
+				"kind":       "Counter",
+				"metadata":   map[string]any{"name": "c"},
+				"spec":       map[string]any{"value": int64(9007199254740993), "ratio": int64(1)},
+			},
+			assert: func(t *testing.T, res ResourceDiff, err error) {
+				require.NoError(t, err)
+				require.Equal(t, ResourceStatusDrifted, res.Status)
+				require.Contains(t, res.Desired, "value: 9007199254740992")
+				require.Contains(t, res.Live, "value: 9007199254740993")
+				// 1.0 and 1 are the same number
+				require.Contains(t, res.Live, "ratio: 1\n")
+				require.Contains(t, res.Desired, "ratio: 1\n")
+			},
+		},
+		{
+			name: "reordered environment variables",
+			desired: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "Pod",
+				"metadata":   map[string]any{"name": "p"},
+				"spec": map[string]any{"containers": []any{map[string]any{
+					"name": "app",
+					"env": []any{
+						map[string]any{"name": "A", "value": "x"},
+						map[string]any{"name": "B", "value": "$(A)"},
+					},
+				}}},
+			},
+			live: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "Pod",
+				"metadata":   map[string]any{"name": "p"},
+				"spec": map[string]any{"containers": []any{map[string]any{
+					"name": "app",
+					"env": []any{
+						map[string]any{"name": "B", "value": "$(A)"},
+						map[string]any{"name": "A", "value": "x"},
+					},
+				}}},
+			},
+			assert: func(t *testing.T, res ResourceDiff, err error) {
+				require.NoError(t, err)
+				require.Equal(t, ResourceStatusDrifted, res.Status)
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -24,6 +24,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
+	libargocd "github.com/akuity/kargo/pkg/argocd"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
@@ -216,6 +217,7 @@ func NewServer(
 	if cfg.LiveDiffEnabled {
 		s.liveDiffer = livediff.NewDiffer(
 			kubeClient.InternalClient(),
+			libargocd.Namespace(),
 			kubeClient.InternalClient(),
 			livediff.NewGitCheckout(nil),
 		)

@@ -30,6 +30,11 @@ export const queryClient = new QueryClient({
       if (query.meta?.silent404 && error instanceof ApiError && error.isNotFound()) {
         return;
       }
+      // Allow queries to opt out of 501 notifications, for optional features
+      // an operator has not enabled; the query's own UI explains that.
+      if (query.meta?.silent501 && error instanceof ApiError && error.is(501)) {
+        return;
+      }
       // Allow queries read on a timer to report a failure once rather than on
       // every tick. The next failure after a successful read is reported anew.
       if (query.meta?.notifyErrorOnce) {

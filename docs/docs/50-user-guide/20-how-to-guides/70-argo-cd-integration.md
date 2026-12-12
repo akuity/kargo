@@ -161,8 +161,23 @@ from the resource's
 [managed fields](https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management),
 as fields owned by a manager other than Argo CD.
 
-The values of `Secret`s are never shown. They are replaced with placeholders
-that only indicate whether the desired and live values match.
+Kargo only shows the live state of resources that the `Application` tracks
+(Argo CD marks them with its tracking annotation or label). A resource that the
+desired state names but the `Application` does not track, such as one in
+another namespace, is listed as not compared, without revealing whether it
+exists. A resource that does not exist is reported as `Missing` only if it
+belongs in the `Application`'s destination namespace.
+
+The values of `Secret`s are never shown, nor are their annotations. They are
+replaced with placeholders that only indicate whether the desired and live
+values match.
+
+Nothing is compared if the `Stage`'s last `Promotion` did not succeed, since
+it may not have updated every `Application`. The tab then says so, and a
+successful `Promotion` makes the comparison possible again. If the last
+`Promotion` recorded no revision for one of an `Application`'s sources, that
+source is compared at the revision the `Application` currently syncs to, and
+the tab marks it as such.
 
 The same comparison appears when promoting. Before a promotion is confirmed,
 the <hlt>Promote</hlt> drawer notes whether the target `Stage` still matches
@@ -182,8 +197,9 @@ view the `Stage`, and only for `Application`s that
 [authorize](#authorizing-updates) that `Stage`.
 
 Currently, only `Application`s whose destination is the cluster that Argo CD
-runs in (`in-cluster`) are supported, Helm chart sources and unrendered
-Kustomizations are not supported, and Git repositories are read without
-credentials.
+runs in (`in-cluster`) are supported. Helm charts, unrendered Kustomizations,
+plugins, and directory options (`recurse`, `include`, `exclude` and `jsonnet`)
+are not supported, and neither are `Stage`s with targets. Git repositories are
+read without credentials.
 
 :::

@@ -1,9 +1,12 @@
 package server
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -21,7 +24,15 @@ import (
 // updated and the revisions it updated them to.
 const argocdUpdateHealthCheck = "argocd-update"
 
+// liveDiffTimeout bounds how long a comparison may take. Comparing clones
+// repositories, which must not hold a request (and the clones) open without
+// bound. Applications not compared in time are reported as such.
+const liveDiffTimeout = 2 * time.Minute
+
 type getStageLiveDiffResponse struct {
+	// Reason, if not empty, explains why no comparison was made, e.g. because
+	// the last Promotion did not succeed.
+	Reason string `json:"reason,omitempty"`
 	// Freight is the name of the Freight whose desired state was compared. It
 	// is empty if the Stage has not been promoted to.
 	Freight string `json:"freight,omitempty"`
@@ -90,6 +101,13 @@ func (s *server) getStageLiveDiff(c *gin.Context) {
 	}
 
 	res := getStageLiveDiffResponse{Applications: []livediff.ApplicationDiff{}}
+	if stage.IsTargetAware() {
+		// A target-aware Stage promotes through PromotionRollouts and does not
+		// record a last Promotion.
+		res.Reason = "Live diff does not support Stages with targets."
+		c.JSON(http.StatusOK, res)
+		return
+	}
 	lastPromo := stage.Status.LastPromotion
 	if lastPromo == nil {
 		c.JSON(http.StatusOK, res)
@@ -99,13 +117,34 @@ func (s *server) getStageLiveDiff(c *gin.Context) {
 	if lastPromo.Freight != nil {
 		res.Freight = lastPromo.Freight.Name
 	}
+	// LastPromotion is the last Promotion to finish, whether or not it
+	// succeeded. One that failed or was aborted may not have updated every
+	// Application, or any, so what it recorded is not a desired state to
+	// compare with.
+	if phase := promotionPhase(lastPromo); phase != kargoapi.PromotionPhaseSucceeded {
+		res.Reason = fmt.Sprintf(
+			"The last Promotion, %s, did not succeed (%s), so there is no promoted "+
+				"state to compare with. Promote again to compare.",
+			lastPromo.Name, cmp.Or(string(phase), "unknown phase"),
+		)
+		c.JSON(http.StatusOK, res)
+		return
+	}
 
+	ctx, cancel := context.WithTimeout(ctx, liveDiffTimeout)
+	defer cancel()
 	stageKey := types.NamespacedName{Namespace: project, Name: stageName}
 	for _, req := range liveDiffRequests(stageKey, lastPromo.GetHealthChecks()) {
 		appDiff, err := s.liveDiffer.Diff(ctx, req)
 		if err != nil {
-			_ = c.Error(err)
-			return
+			// Report the error for this Application only, and keep what was
+			// compared for the others.
+			appDiff = livediff.ApplicationDiff{
+				Name:      req.Application.Name,
+				Namespace: req.Application.Namespace,
+				Error:     err.Error(),
+				Resources: []livediff.ResourceDiff{},
+			}
 		}
 		res.Applications = append(res.Applications, appDiff)
 	}
@@ -141,6 +180,13 @@ func liveDiffRequests(
 		}
 	}
 	return reqs
+}
+
+func promotionPhase(ref *kargoapi.PromotionReference) kargoapi.PromotionPhase {
+	if ref.Status == nil {
+		return ""
+	}
+	return ref.Status.Phase
 }
 
 func summarizeLiveDiff(apps []livediff.ApplicationDiff) liveDiffSummary {

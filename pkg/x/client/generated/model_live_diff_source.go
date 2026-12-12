@@ -20,6 +20,8 @@ var _ MappedNullable = &LiveDiffSource{}
 // LiveDiffSource struct for LiveDiffSource
 type LiveDiffSource struct {
 	Path *string `json:"path,omitempty"`
+	// Promoted is true if Revision is the revision the last Promotion recorded for this source. If it is false, the last Promotion recorded no revision for the source, and Revision is the one the Application currently syncs to, so the comparison is with the Application's current source rather than with the promoted Freight.
+	Promoted *bool `json:"promoted,omitempty"`
 	RepoURL *string `json:"repoURL,omitempty"`
 	Revision *string `json:"revision,omitempty"`
 }
@@ -71,6 +73,38 @@ func (o *LiveDiffSource) HasPath() bool {
 // SetPath gets a reference to the given string and assigns it to the Path field.
 func (o *LiveDiffSource) SetPath(v string) {
 	o.Path = &v
+}
+
+// GetPromoted returns the Promoted field value if set, zero value otherwise.
+func (o *LiveDiffSource) GetPromoted() bool {
+	if o == nil || IsNil(o.Promoted) {
+		var ret bool
+		return ret
+	}
+	return *o.Promoted
+}
+
+// GetPromotedOk returns a tuple with the Promoted field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LiveDiffSource) GetPromotedOk() (*bool, bool) {
+	if o == nil || IsNil(o.Promoted) {
+		return nil, false
+	}
+	return o.Promoted, true
+}
+
+// HasPromoted returns a boolean if a field has been set.
+func (o *LiveDiffSource) HasPromoted() bool {
+	if o != nil && !IsNil(o.Promoted) {
+		return true
+	}
+
+	return false
+}
+
+// SetPromoted gets a reference to the given bool and assigns it to the Promoted field.
+func (o *LiveDiffSource) SetPromoted(v bool) {
+	o.Promoted = &v
 }
 
 // GetRepoURL returns the RepoURL field value if set, zero value otherwise.
@@ -149,6 +183,9 @@ func (o LiveDiffSource) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Path) {
 		toSerialize["path"] = o.Path
+	}
+	if !IsNil(o.Promoted) {
+		toSerialize["promoted"] = o.Promoted
 	}
 	if !IsNil(o.RepoURL) {
 		toSerialize["repoURL"] = o.RepoURL

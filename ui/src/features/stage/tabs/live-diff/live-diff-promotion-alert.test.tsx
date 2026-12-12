@@ -75,7 +75,20 @@ describe('LiveDiffPromotionAlert', () => {
       applications: [{ name: 'app', error: 'destination cluster is not supported' }],
       summary: { total: 0 }
     });
+    expect(text).toContain('test could not be fully compared with its current Freight');
+    expect(text).not.toContain('drifted');
     expect(text).toContain('1 Application not compared');
     expect(text).toContain('app: destination cluster is not supported');
+  });
+
+  test('explains why a Stage was not compared', () => {
+    const text = render({
+      promotion: 'p2',
+      reason: 'The last Promotion, p2, did not succeed (Failed).',
+      applications: [],
+      summary: { total: 0 }
+    });
+    expect(text).toContain('test was not compared with its live state');
+    expect(text).toContain('did not succeed (Failed)');
   });
 });

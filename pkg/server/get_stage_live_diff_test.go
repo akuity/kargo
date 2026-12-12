@@ -50,6 +50,7 @@ func Test_server_getStageLiveDiff(t *testing.T) {
 		Name:    "promo-1",
 		Freight: &kargoapi.FreightReference{Name: "freight-1"},
 		Status: &kargoapi.PromotionStatus{
+			Phase: kargoapi.PromotionPhaseSucceeded,
 			HealthChecks: []kargoapi.HealthCheckStep{
 				{
 					Uses:   "some-other-check",
@@ -65,6 +66,12 @@ func Test_server_getStageLiveDiff(t *testing.T) {
 			},
 		},
 	}
+	failed := promoted.DeepCopy()
+	failed.Name = "promo-2"
+	failed.Status.Phase = kargoapi.PromotionPhaseFailed
+	targetAware := newStage(promoted)
+	targetAware.Spec.Targets = &kargoapi.StageTargets{}
+
 	url := "/v1beta1/projects/" + testProject.Name + "/stages/fake-stage/live-diff"
 	enabled := &config.ServerConfig{LiveDiffEnabled: true}
 
@@ -117,15 +124,64 @@ func Test_server_getStageLiveDiff(t *testing.T) {
 				},
 			},
 			{
-				name:          "differ error",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, newStage(promoted)),
-				serverSetup: func(_ *testing.T, s *server) {
+				name:          "target-aware stage",
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, targetAware),
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusOK, w.Code)
+					var resp getStageLiveDiffResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+					require.Contains(t, resp.Reason, "targets")
+					require.Empty(t, resp.Applications)
+				},
+			},
+			{
+				name:          "last promotion did not succeed",
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, newStage(failed)),
+				serverSetup: func(t *testing.T, s *server) {
 					s.liveDiffer = &fakeDiffer{fn: func(livediff.Request) (livediff.ApplicationDiff, error) {
-						return livediff.ApplicationDiff{}, errors.New("boom")
+						t.Fatal("a failed Promotion must not be compared")
+						return livediff.ApplicationDiff{}, nil
 					}}
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusInternalServerError, w.Code)
+					require.Equal(t, http.StatusOK, w.Code)
+					var resp getStageLiveDiffResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+					require.Equal(t, "promo-2", resp.Promotion)
+					require.Contains(t, resp.Reason, "did not succeed (Failed)")
+					require.Empty(t, resp.Applications)
+				},
+			},
+			{
+				name:          "differ error affects only its application",
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, newStage(promoted)),
+				serverSetup: func(_ *testing.T, s *server) {
+					s.liveDiffer = &fakeDiffer{fn: func(req livediff.Request) (livediff.ApplicationDiff, error) {
+						if req.Application.Name == "app-1" {
+							return livediff.ApplicationDiff{}, errors.New("boom")
+						}
+						return livediff.ApplicationDiff{
+							Name:      req.Application.Name,
+							Namespace: req.Application.Namespace,
+							Resources: []livediff.ResourceDiff{
+								{Name: "a", Status: livediff.ResourceStatusDrifted},
+							},
+						}, nil
+					}}
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusOK, w.Code)
+					var resp getStageLiveDiffResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+					require.Len(t, resp.Applications, 2)
+					require.Equal(t, "app-1", resp.Applications[0].Name)
+					require.Equal(t, "boom", resp.Applications[0].Error)
+					require.Empty(t, resp.Applications[1].Error)
+					require.Equal(t, liveDiffSummary{
+						Total:   1,
+						Drifted: 1,
+						Errors:  1,
+					}, resp.Summary)
 				},
 			},
 			{
@@ -140,6 +196,10 @@ func Test_server_getStageLiveDiff(t *testing.T) {
 					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 					require.Equal(t, "freight-1", resp.Freight)
 					require.Equal(t, "promo-1", resp.Promotion)
+					require.Empty(t, resp.Reason)
+					// An Application that could not be compared is reported, and
+					// the request still succeeds.
+					require.Equal(t, "not supported", resp.Applications[1].Error)
 					require.Len(t, resp.Applications, 2)
 					require.Equal(t, liveDiffSummary{
 						Total:   3,

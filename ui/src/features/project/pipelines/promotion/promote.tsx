@@ -109,7 +109,7 @@ export const Promote = (props: PromoteProps) => {
   };
 
   // Opens the drawer's Live Diff tab, which TabsWithUrl reads from the URL.
-  const showLiveDiff = () => {
+  const openLiveDiff = () => {
     const params = new URLSearchParams(location.search);
     params.set('tab', LIVE_DIFF_TAB);
     navigate({ search: params.toString() });
@@ -118,6 +118,10 @@ export const Promote = (props: PromoteProps) => {
   // a closed promotion window forbids promotion of this Stage. Downstream
   // promotions target other Stages, each gated by its own window.
   const windowClosed = !isDownstreamPromotion && isPromotionWindowClosed(props.stage);
+
+  // Live Diff compares with the Stage's last Promotion, which neither a
+  // downstream promotion nor a target-aware Stage has.
+  const showLiveDiff = !isDownstreamPromotion && !isStageTargetAware(props.stage);
 
   let promotingTo = stageName || '';
 
@@ -151,14 +155,12 @@ export const Promote = (props: PromoteProps) => {
       }
     >
       <div className='-mt-4'>
-        {!isDownstreamPromotion && (
-          <LiveDiffPromotionAlert stage={props.stage} onViewDiff={showLiveDiff} />
-        )}
+        {showLiveDiff && <LiveDiffPromotionAlert stage={props.stage} onViewDiff={openLiveDiff} />}
         <FreightDetails
           freight={props.freight}
           comparison={{ currentFreight: currentFreightOnStage }}
           additionalTabs={[
-            ...(isDownstreamPromotion
+            ...(!showLiveDiff
               ? []
               : [
                   {

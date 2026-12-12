@@ -25,6 +25,8 @@ type GetStageLiveDiffResponse struct {
 	Freight *string `json:"freight,omitempty"`
 	// Promotion is the name of the Promotion that promoted the Freight.
 	Promotion *string `json:"promotion,omitempty"`
+	// Reason, if not empty, explains why no comparison was made, e.g. because the last Promotion did not succeed.
+	Reason *string `json:"reason,omitempty"`
 	// Summary counts the compared resources by status.
 	Summary *LiveDiffSummary `json:"summary,omitempty"`
 }
@@ -142,6 +144,38 @@ func (o *GetStageLiveDiffResponse) SetPromotion(v string) {
 	o.Promotion = &v
 }
 
+// GetReason returns the Reason field value if set, zero value otherwise.
+func (o *GetStageLiveDiffResponse) GetReason() string {
+	if o == nil || IsNil(o.Reason) {
+		var ret string
+		return ret
+	}
+	return *o.Reason
+}
+
+// GetReasonOk returns a tuple with the Reason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GetStageLiveDiffResponse) GetReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.Reason) {
+		return nil, false
+	}
+	return o.Reason, true
+}
+
+// HasReason returns a boolean if a field has been set.
+func (o *GetStageLiveDiffResponse) HasReason() bool {
+	if o != nil && !IsNil(o.Reason) {
+		return true
+	}
+
+	return false
+}
+
+// SetReason gets a reference to the given string and assigns it to the Reason field.
+func (o *GetStageLiveDiffResponse) SetReason(v string) {
+	o.Reason = &v
+}
+
 // GetSummary returns the Summary field value if set, zero value otherwise.
 func (o *GetStageLiveDiffResponse) GetSummary() LiveDiffSummary {
 	if o == nil || IsNil(o.Summary) {
@@ -192,6 +226,9 @@ func (o GetStageLiveDiffResponse) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Promotion) {
 		toSerialize["promotion"] = o.Promotion
+	}
+	if !IsNil(o.Reason) {
+		toSerialize["reason"] = o.Reason
 	}
 	if !IsNil(o.Summary) {
 		toSerialize["summary"] = o.Summary

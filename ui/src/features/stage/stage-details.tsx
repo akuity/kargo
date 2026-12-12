@@ -243,12 +243,18 @@ export const StageDetails = ({ stage }: { stage: Stage }) => {
                     />
                   )
                 },
-                {
-                  key: TabsTypes.LIVE_DIFF,
-                  label: 'Live Diff',
-                  icon: <FontAwesomeIcon icon={faCodeCompare} />,
-                  children: <StageLiveDiff stage={stage} />
-                },
+                // Live Diff compares with the Stage's last Promotion, which a
+                // target-aware Stage does not record.
+                ...(targetAware
+                  ? []
+                  : [
+                      {
+                        key: TabsTypes.LIVE_DIFF,
+                        label: 'Live Diff',
+                        icon: <FontAwesomeIcon icon={faCodeCompare} />,
+                        children: <StageLiveDiff stage={stage} />
+                      }
+                    ]),
                 {
                   key: TabsTypes.LIVE_MANIFEST,
                   label: 'Live Manifest',

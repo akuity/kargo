@@ -1,9 +1,11 @@
 package livediff
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
@@ -98,6 +100,10 @@ func Compare(desired, live *unstructured.Unstructured) (ResourceDiff, error) {
 		projected = map[string]any{}
 	}
 	addForeign(projected, desiredObj, liveObj, foreignFields(live.GetManagedFields()))
+	// A controller can own status through a regular update when a custom
+	// resource has no status subresource. Status is never part of the desired
+	// state, so it must not come back in through foreign fields.
+	delete(projected, "status")
 
 	if gvk.Kind == kindSecret && gvk.Group == "" {
 		redactSecret(desiredObj, projected)
@@ -118,17 +124,84 @@ func Compare(desired, live *unstructured.Unstructured) (ResourceDiff, error) {
 
 // normalize deep-copies obj by round-tripping it through JSON. This gives
 // desired objects (parsed from YAML) and live objects (decoded by the API
-// machinery) a common representation, e.g. all numbers become float64.
+// machinery) a common representation of numbers (see decodeJSONObject).
 func normalize(obj map[string]any) (map[string]any, error) {
 	data, err := json.Marshal(obj)
 	if err != nil {
 		return nil, err
 	}
+	return decodeJSONObject(data)
+}
+
+// decodeJSONObject decodes a JSON object without losing the precision of its
+// numbers. Integers become int64 and all other numbers float64, so that the
+// same number gets the same representation whichever decoder produced it
+// (e.g. 1 and 1.0 are equal, but 2^53 and 2^53+1 are not). A JSON null
+// decodes to a nil map.
+func decodeJSONObject(data []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
 	var out map[string]any
-	if err = json.Unmarshal(data, &out); err != nil {
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	if err := canonicalizeNumbers(out); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// canonicalizeNumbers replaces, in place, every json.Number within v with an
+// int64 if it is an integer that fits one, and with a float64 otherwise.
+func canonicalizeNumbers(v any) error {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, e := range t {
+			n, ok := e.(json.Number)
+			if !ok {
+				if err := canonicalizeNumbers(e); err != nil {
+					return err
+				}
+				continue
+			}
+			c, err := canonicalNumber(n)
+			if err != nil {
+				return err
+			}
+			t[k] = c
+		}
+	case []any:
+		for i, e := range t {
+			n, ok := e.(json.Number)
+			if !ok {
+				if err := canonicalizeNumbers(e); err != nil {
+					return err
+				}
+				continue
+			}
+			c, err := canonicalNumber(n)
+			if err != nil {
+				return err
+			}
+			t[i] = c
+		}
+	}
+	return nil
+}
+
+func canonicalNumber(n json.Number) (any, error) {
+	if i, err := n.Int64(); err == nil {
+		return i, nil
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return nil, fmt.Errorf("invalid number %q: %w", n, err)
+	}
+	if f == math.Trunc(f) && f >= math.MinInt64 && f < math.MaxInt64 {
+		// e.g. 1.0, which is the integer 1
+		return int64(f), nil
+	}
+	return f, nil
 }
 
 // cleanDesired removes fields from a desired object that are never meaningful
@@ -158,6 +231,14 @@ func cleanDesired(obj map[string]any) {
 	}
 }
 
+// orderSensitiveLists names the lists, keyed by name, whose order changes
+// behavior. In a container's env, a variable can only refer to variables
+// defined before it, so reordering it is a change even if every element is
+// unchanged.
+var orderSensitiveLists = map[string]struct{}{
+	"env": {},
+}
+
 // project returns the parts of live that correspond to the parts of desired.
 // Maps are reduced to the keys desired sets. Lists are compared element-wise:
 // by "name" if every desired element is a map with a name, by index otherwise.
@@ -165,6 +246,11 @@ func cleanDesired(obj map[string]any) {
 // that additions (e.g. a manually added environment variable) are visible.
 // Scalars are returned as they are.
 func project(desired, live any) any {
+	return projectField("", desired, live)
+}
+
+// projectField is project for the value of the field named field.
+func projectField(field string, desired, live any) any {
 	switch d := desired.(type) {
 	case map[string]any:
 		l, ok := live.(map[string]any)
@@ -174,7 +260,7 @@ func project(desired, live any) any {
 		out := make(map[string]any, len(d))
 		for k, dv := range d {
 			if lv, exists := l[k]; exists {
-				out[k] = project(dv, lv)
+				out[k] = projectField(k, dv, lv)
 			}
 		}
 		return out
@@ -184,6 +270,9 @@ func project(desired, live any) any {
 			return live
 		}
 		if names, ok := elementNames(d); ok {
+			if _, ordered := orderSensitiveLists[field]; ordered {
+				return projectNamedListInLiveOrder(d, names, l)
+			}
 			return projectNamedList(d, names, l)
 		}
 		out := make([]any, len(l))
@@ -255,17 +344,75 @@ func projectNamedList(desired []any, names []string, live []any) []any {
 	return append(out, unnamed...)
 }
 
+// projectNamedListInLiveOrder is projectNamedList for a list whose order
+// matters: elements are matched by name, but keep their live order, so that a
+// reordering shows up as a difference.
+func projectNamedListInLiveOrder(desired []any, names []string, live []any) []any {
+	desiredByName := make(map[string]any, len(names))
+	for i, n := range names {
+		desiredByName[n] = desired[i]
+	}
+	out := make([]any, 0, len(live))
+	for _, lv := range live {
+		if m, ok := lv.(map[string]any); ok {
+			if n, ok := m["name"].(string); ok {
+				if dv, isDesired := desiredByName[n]; isDesired {
+					out = append(out, project(dv, lv))
+					continue
+				}
+			}
+		}
+		out = append(out, lv)
+	}
+	return out
+}
+
+// secretMetadataFields are the metadata fields of a Secret that are returned.
+// Anything else (e.g. managedFields) could carry a copy of its data.
+var secretMetadataFields = map[string]struct{}{
+	"name":        {},
+	"namespace":   {},
+	"labels":      {},
+	"annotations": {},
+}
+
 // redactSecret replaces the values in the data of a desired Secret and of the
 // corresponding live Secret (which may be nil) with placeholders. Matching
 // values get identical placeholders; differing ones get distinct placeholders,
 // so that a diff shows which keys differ without revealing any value (or even
 // a hash of one, which could be brute-forced for low-entropy values).
+//
+// Annotation values are redacted the same way, since an annotation such as
+// kubectl's last-applied-configuration can hold a copy of the data, and
+// metadata is reduced to secretMetadataFields.
 func redactSecret(desired, live map[string]any) {
-	dd, _ := desired["data"].(map[string]any)
 	var ld map[string]any
 	if live != nil {
 		ld, _ = live["data"].(map[string]any)
 	}
+	dd, _ := desired["data"].(map[string]any)
+	redactValues(dd, ld)
+
+	dm, _ := desired["metadata"].(map[string]any)
+	var lm map[string]any
+	if live != nil {
+		lm, _ = live["metadata"].(map[string]any)
+	}
+	for _, md := range []map[string]any{dm, lm} {
+		for k := range md {
+			if _, keep := secretMetadataFields[k]; !keep {
+				delete(md, k)
+			}
+		}
+	}
+	da, _ := dm["annotations"].(map[string]any)
+	la, _ := lm["annotations"].(map[string]any)
+	redactValues(da, la)
+}
+
+// redactValues replaces the values of desired and live (which may be nil)
+// with placeholders that only tell whether the values of a key match.
+func redactValues(dd, ld map[string]any) {
 	for k, dv := range dd {
 		lv, inLive := ld[k]
 		switch {

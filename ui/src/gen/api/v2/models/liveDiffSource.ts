@@ -8,6 +8,14 @@
 
 export interface LiveDiffSource {
   path?: string;
+  /**
+   * Promoted is true if Revision is the revision the last Promotion
+   * recorded for this source. If it is false, the last Promotion recorded no
+   * revision for the source, and Revision is the one the Application
+   * currently syncs to, so the comparison is with the Application's current
+   * source rather than with the promoted Freight.
+   */
+  promoted?: boolean;
   repoURL?: string;
   revision?: string;
 }

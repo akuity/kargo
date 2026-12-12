@@ -67,6 +67,46 @@ func TestLoadManifests(t *testing.T) {
 				require.ErrorContains(t, err, "Kustomizations are not supported")
 			},
 		},
+		{
+			name: "helm chart is not supported",
+			files: map[string]string{
+				"Chart.yaml":  "apiVersion: v2\nname: app\nversion: 1.0.0\n",
+				"values.yaml": "replicas: 1\n",
+			},
+			assert: func(t *testing.T, _ []*unstructured.Unstructured, err error) {
+				require.ErrorContains(t, err, "Helm charts are not supported")
+			},
+		},
+		{
+			name: "named resource with items is not flattened",
+			files: map[string]string{
+				"cr.yaml": "apiVersion: example.com/v1\nkind: Basket\nmetadata:\n" +
+					"  name: empty\nitems: []\n",
+			},
+			assert: func(t *testing.T, objs []*unstructured.Unstructured, err error) {
+				require.NoError(t, err)
+				require.Len(t, objs, 1)
+				require.Equal(t, "empty", objs[0].GetName())
+			},
+		},
+		{
+			name: "integers keep their precision",
+			files: map[string]string{
+				"cr.yaml": "apiVersion: example.com/v1\nkind: Counter\nmetadata:\n" +
+					"  name: big\nspec:\n  value: 9007199254740993\n  ratio: 0.5\n",
+				"cr.json": `{"apiVersion":"example.com/v1","kind":"Counter",` +
+					`"metadata":{"name":"json"},"spec":{"value":9007199254740993}}`,
+			},
+			assert: func(t *testing.T, objs []*unstructured.Unstructured, err error) {
+				require.NoError(t, err)
+				require.Len(t, objs, 2)
+				for _, obj := range objs {
+					v, _, err := unstructured.NestedInt64(obj.Object, "spec", "value")
+					require.NoError(t, err)
+					require.Equal(t, int64(9007199254740993), v)
+				}
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

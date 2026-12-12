@@ -128,3 +128,71 @@ func TestCompare_foreignFields(t *testing.T) {
 		})
 	}
 }
+
+func TestCompare_foreignFieldsInListsKeyedByOtherFields(t *testing.T) {
+	// A container's ports are keyed by containerPort and protocol, and the
+	// port in Git has no name.
+	pod := func(port map[string]any) map[string]any {
+		return map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Pod",
+			"metadata":   map[string]any{"name": "app", "namespace": "ns"},
+			"spec": map[string]any{
+				"containers": []any{map[string]any{
+					"name":  "app",
+					"ports": []any{port},
+				}},
+			},
+		}
+	}
+	desired := &unstructured.Unstructured{Object: pod(map[string]any{
+		"containerPort": int64(8080),
+	})}
+	live := &unstructured.Unstructured{Object: pod(map[string]any{
+		"containerPort": int64(8080),
+		"protocol":      "TCP",
+		"hostPort":      int64(80),
+	})}
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{{
+		Manager:    "kubectl-edit",
+		Operation:  metav1.ManagedFieldsOperationUpdate,
+		FieldsType: "FieldsV1",
+		FieldsV1: metav1.NewFieldsV1(
+			`{"f:spec":{"f:containers":{"k:{\"name\":\"app\"}":{"f:ports":` +
+				`{"k:{\"containerPort\":8080,\"protocol\":\"TCP\"}":{"f:hostPort":{}}}}}}}`,
+		),
+	}})
+
+	res, err := Compare(desired, live)
+	require.NoError(t, err)
+	require.Equal(t, ResourceStatusDrifted, res.Status)
+	require.Contains(t, res.Live, "hostPort: 80")
+	// Defaulted, not set by anyone
+	require.NotContains(t, res.Live, "protocol")
+}
+
+func TestCompare_statusOwnedThroughUpdate(t *testing.T) {
+	// A custom resource without a status subresource: a controller sets
+	// status with a regular update.
+	obj := func() map[string]any {
+		return map[string]any{
+			"apiVersion": "example.com/v1",
+			"kind":       "Widget",
+			"metadata":   map[string]any{"name": "w", "namespace": "ns"},
+			"spec":       map[string]any{"size": int64(1)},
+		}
+	}
+	live := &unstructured.Unstructured{Object: obj()}
+	live.Object["status"] = map[string]any{"ready": true}
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{{
+		Manager:    "widget-controller",
+		Operation:  metav1.ManagedFieldsOperationUpdate,
+		FieldsType: "FieldsV1",
+		FieldsV1:   metav1.NewFieldsV1(`{"f:status":{".":{},"f:ready":{}}}`),
+	}})
+
+	res, err := Compare(&unstructured.Unstructured{Object: obj()}, live)
+	require.NoError(t, err)
+	require.Equal(t, ResourceStatusSynced, res.Status)
+	require.NotContains(t, res.Live, "status")
+}

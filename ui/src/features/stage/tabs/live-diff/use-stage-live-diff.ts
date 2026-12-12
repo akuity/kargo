@@ -12,7 +12,10 @@ export const useStageLiveDiff = (project: string, stage: string) => {
       // result rather than comparing on every render or window focus.
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      retry: false
+      retry: false,
+      // The feature is off by default, and the Promote drawer queries it
+      // anyway. Callers explain a 501 themselves (or stay quiet).
+      meta: { silent501: true }
     }
   });
 

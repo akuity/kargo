@@ -55,24 +55,40 @@ export const StageLiveDiff = ({ stage }: { stage: Stage }) => {
     return <Skeleton active />;
   }
 
-  if (query.error) {
+  if (notEnabled) {
     return (
       <Alert
-        type={notEnabled ? 'info' : 'error'}
+        type='info'
         showIcon
-        title={notEnabled ? 'Live diff is not enabled' : 'Unable to compare with live state'}
+        title='Live diff is not enabled'
         description={
-          notEnabled ? (
-            <>
-              An operator can enable it by setting <code>api.liveDiff.enabled=true</code> in
-              Kargo&apos;s Helm chart.
-            </>
-          ) : (
-            String(query.error.message)
-          )
+          <>
+            An operator can enable it by setting <code>api.liveDiff.enabled=true</code> in
+            Kargo&apos;s Helm chart.
+          </>
         }
       />
     );
+  }
+
+  if (query.error) {
+    return (
+      <Alert
+        type='error'
+        showIcon
+        title='Unable to compare with live state'
+        description={String(query.error.message)}
+        action={
+          <Button size='small' loading={query.isFetching} onClick={() => query.refetch()}>
+            Retry
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (data?.reason) {
+    return <Alert type='info' showIcon title='Nothing to compare' description={data.reason} />;
   }
 
   if (!data?.freight) {
@@ -176,6 +192,11 @@ const ApplicationLiveDiff = ({
           <Typography.Text type='secondary' className='text-xs'>
             Desired state: {src.repoURL} <code>{src.path}</code> @{' '}
             <code>{shortRevision(src.revision)}</code>
+            {!src.promoted && (
+              <Tag className='ml-2' color='gold'>
+                current Application revision, not the promoted one
+              </Tag>
+            )}
           </Typography.Text>
         </div>
       ))}

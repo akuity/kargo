@@ -50,6 +50,18 @@ export const LiveDiffPromotionAlert = ({ stage, onViewDiff }: LiveDiffPromotionA
     );
   }
 
+  if (data?.reason) {
+    return (
+      <Alert
+        className='mb-4'
+        type='info'
+        showIcon
+        title={`${stageName} was not compared with its live state`}
+        description={data.reason}
+      />
+    );
+  }
+
   if (!data?.freight || applications.length === 0) {
     return null;
   }
@@ -74,7 +86,11 @@ export const LiveDiffPromotionAlert = ({ stage, onViewDiff }: LiveDiffPromotionA
       showIcon
       title={
         <Flex gap={8} align='center' wrap>
-          <span>{stageName} has drifted from its current Freight</span>
+          <span>
+            {differing > 0
+              ? `${stageName} has drifted from its current Freight`
+              : `${stageName} could not be fully compared with its current Freight`}
+          </span>
           {drifted > 0 && <Tag color='orange'>{drifted} drifted</Tag>}
           {missing > 0 && <Tag color='red'>{missing} missing</Tag>}
           {appErrors.length > 0 && (

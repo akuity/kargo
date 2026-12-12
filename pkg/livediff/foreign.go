@@ -92,9 +92,41 @@ func addForeignValue(projected, desired, live any, owned *fieldpath.Set) any {
 		if !pok || !dok {
 			return projected
 		}
-		desiredByName := namedElements(d)
-		for i, pe := range p {
-			pm, ok := pe.(map[string]any)
+		keys := elementKeys(owned)
+		if len(keys) == 0 {
+			return projected
+		}
+		for _, pair := range pairElements(p, d, l) {
+			pe, ok := matchElement(keys, pair.live)
+			if !ok {
+				continue
+			}
+			addForeign(pair.projected, pair.desired, pair.live, owned.WithPrefix(pe))
+		}
+		return p
+	default:
+		return projected
+	}
+}
+
+// elementPair holds the projected, desired and live versions of one element
+// of a list of maps.
+type elementPair struct {
+	projected map[string]any
+	desired   map[string]any
+	live      map[string]any
+}
+
+// pairElements pairs the elements of a projected list with their desired and
+// live counterparts, the way project produced the projected list: by name if
+// every desired element has one, by index otherwise.
+func pairElements(projected, desired, live []any) []elementPair {
+	var pairs []elementPair
+	if _, named := elementNames(desired); named {
+		desiredByName := namedElements(desired)
+		liveByName := namedElements(live)
+		for _, e := range projected {
+			pm, ok := e.(map[string]any)
 			if !ok {
 				continue
 			}
@@ -102,18 +134,22 @@ func addForeignValue(projected, desired, live any, owned *fieldpath.Set) any {
 			if !ok {
 				continue
 			}
-			lm := liveElementByName(l, name)
-			dm := desiredByName[name]
-			if lm == nil || dm == nil {
-				continue
+			lm, dm := liveByName[name], desiredByName[name]
+			if lm != nil && dm != nil {
+				pairs = append(pairs, elementPair{projected: pm, desired: dm, live: lm})
 			}
-			addForeign(pm, dm, lm, owned.WithPrefix(namePathElement(name)))
-			p[i] = pm
 		}
-		return p
-	default:
-		return projected
+		return pairs
 	}
+	for i := 0; i < len(projected) && i < len(desired) && i < len(live); i++ {
+		pm, pok := projected[i].(map[string]any)
+		dm, dok := desired[i].(map[string]any)
+		lm, lok := live[i].(map[string]any)
+		if pok && dok && lok {
+			pairs = append(pairs, elementPair{projected: pm, desired: dm, live: lm})
+		}
+	}
+	return pairs
 }
 
 // ownedSubset returns the parts of v that owned covers.
@@ -133,18 +169,15 @@ func ownedSubset(v any, owned *fieldpath.Set) any {
 		}
 		return out
 	case []any:
+		keys := elementKeys(owned)
 		var out []any
 		for _, e := range t {
 			m, ok := e.(map[string]any)
 			if !ok {
+				// A list of scalars, owned as a whole or by value
 				return v
 			}
-			name, ok := m["name"].(string)
-			if !ok {
-				return v
-			}
-			pe := namePathElement(name)
-			if owned.Has(fieldpath.Path{pe}) || !owned.WithPrefix(pe).Empty() {
+			if _, ok := matchElement(keys, m); ok {
 				out = append(out, e)
 			}
 		}
@@ -154,12 +187,45 @@ func ownedSubset(v any, owned *fieldpath.Set) any {
 	}
 }
 
-// namePathElement returns the path element that identifies the element of an
-// associative list keyed by name.
-func namePathElement(name string) fieldpath.PathElement {
-	return fieldpath.PathElement{
-		Key: &value.FieldList{{Name: "name", Value: value.NewValueInterface(name)}},
+// elementKeys returns the path elements, at the top level of owned, that
+// identify elements of an associative list by their key fields, e.g.
+// k:{"name":"foo"} or k:{"containerPort":8080,"protocol":"TCP"}.
+func elementKeys(owned *fieldpath.Set) []fieldpath.PathElement {
+	var keys []fieldpath.PathElement
+	seen := map[string]struct{}{}
+	owned.Iterate(func(p fieldpath.Path) {
+		if len(p) == 0 || p[0].Key == nil {
+			return
+		}
+		s := p[0].String()
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		keys = append(keys, p[0])
+	})
+	return keys
+}
+
+// matchElement returns the path element among keys whose key fields all have
+// the same value in elem. Lists are keyed by whatever fields their schema
+// names, so this works for lists keyed by name as well as, for example, a
+// container's ports, which are keyed by containerPort and protocol.
+func matchElement(keys []fieldpath.PathElement, elem map[string]any) (fieldpath.PathElement, bool) {
+	for _, pe := range keys {
+		matches := true
+		for _, f := range *pe.Key {
+			v, ok := elem[f.Name]
+			if !ok || !value.Equals(value.NewValueInterface(v), f.Value) {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			return pe, true
+		}
 	}
+	return fieldpath.PathElement{}, false
 }
 
 func namedElements(list []any) map[string]map[string]any {
@@ -172,13 +238,4 @@ func namedElements(list []any) map[string]map[string]any {
 		}
 	}
 	return out
-}
-
-func liveElementByName(list []any, name string) map[string]any {
-	for _, e := range list {
-		if m, ok := e.(map[string]any); ok && m["name"] == name {
-			return m
-		}
-	}
-	return nil
 }
