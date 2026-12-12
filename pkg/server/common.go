@@ -96,6 +96,11 @@ var (
 		http.StatusNotImplemented,
 	)
 
+	errLiveDiffDisabled = libhttp.ErrorStr(
+		"live diff is not enabled",
+		http.StatusNotImplemented,
+	)
+
 	errEmptySecret = libhttp.ErrorStr(
 		"cannot have empty secret",
 		http.StatusBadRequest,

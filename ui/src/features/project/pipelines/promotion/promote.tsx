@@ -3,13 +3,15 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Drawer, Flex, Tooltip } from 'antd';
 import classNames from 'classnames';
 import { useMemo } from 'react';
-import { generatePath, useNavigate } from 'react-router-dom';
+import { generatePath, useLocation, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
 import { useExtensionsContext } from '@ui/extensions/extensions-context';
 import { ModalComponentProps } from '@ui/features/common/modal/modal-context';
 import { getCurrentFreightForComparison } from '@ui/features/common/utils';
 import { IAction, useActionContext } from '@ui/features/project/pipelines/context/action-context';
+import { StageLiveDiff } from '@ui/features/stage/tabs/live-diff/live-diff';
+import { LiveDiffPromotionAlert } from '@ui/features/stage/tabs/live-diff/live-diff-promotion-alert';
 import { usePromoteDownstream, usePromoteToStage } from '@ui/gen/api/v2/core/core';
 import { Freight, Stage } from '@ui/gen/api/v2/models';
 
@@ -21,6 +23,8 @@ import styles from './promote.module.less';
 import { isPromotionWindowClosed, promotionWindowClosedMessage } from './promotion-window';
 import { useNavigatePromotion } from './use-navigate-promotion';
 
+const LIVE_DIFF_TAB = 'live-diff';
+
 type PromoteProps = ModalComponentProps & {
   stage: Stage;
   freight: Freight;
@@ -29,6 +33,7 @@ type PromoteProps = ModalComponentProps & {
 export const Promote = (props: PromoteProps) => {
   const actionContext = useActionContext();
   const navigate = useNavigate();
+  const location = useLocation();
   const navigatePromotion = useNavigatePromotion();
   const { promoteTabs } = useExtensionsContext();
 
@@ -103,9 +108,20 @@ export const Promote = (props: PromoteProps) => {
     promoteActionMutation.mutate(payload);
   };
 
+  // Opens the drawer's Live Diff tab, which TabsWithUrl reads from the URL.
+  const openLiveDiff = () => {
+    const params = new URLSearchParams(location.search);
+    params.set('tab', LIVE_DIFF_TAB);
+    navigate({ search: params.toString() });
+  };
+
   // a closed promotion window forbids promotion of this Stage. Downstream
   // promotions target other Stages, each gated by its own window.
   const windowClosed = !isDownstreamPromotion && isPromotionWindowClosed(props.stage);
+
+  // Live Diff compares with the Stage's last Promotion, which neither a
+  // downstream promotion nor a target-aware Stage has.
+  const showLiveDiff = !isDownstreamPromotion && !isStageTargetAware(props.stage);
 
   let promotingTo = stageName || '';
 
@@ -139,15 +155,27 @@ export const Promote = (props: PromoteProps) => {
       }
     >
       <div className='-mt-4'>
+        {showLiveDiff && <LiveDiffPromotionAlert stage={props.stage} onViewDiff={openLiveDiff} />}
         <FreightDetails
           freight={props.freight}
           comparison={{ currentFreight: currentFreightOnStage }}
-          additionalTabs={promoteTabs.map((data, index) => ({
-            children: <data.component freight={props.freight} stage={props.stage} />,
-            key: String(data.label + index),
-            label: data.label,
-            icon: data.icon
-          }))}
+          additionalTabs={[
+            ...(!showLiveDiff
+              ? []
+              : [
+                  {
+                    key: LIVE_DIFF_TAB,
+                    label: 'Live Diff',
+                    children: <StageLiveDiff stage={props.stage} />
+                  }
+                ]),
+            ...promoteTabs.map((data, index) => ({
+              children: <data.component freight={props.freight} stage={props.stage} />,
+              key: String(data.label + index),
+              label: data.label,
+              icon: data.icon
+            }))
+          ]}
         />
       </div>
     </Drawer>

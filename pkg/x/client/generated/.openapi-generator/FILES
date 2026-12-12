@@ -70,6 +70,7 @@ model_get_config_response.go
 model_get_controller_heartbeats_response.go
 model_get_freight_links_response.go
 model_get_stage_links_response.go
+model_get_stage_live_diff_response.go
 model_git_client_config.go
 model_git_commit.go
 model_git_discovery_refs.go
@@ -91,6 +92,11 @@ model_index_selector.go
 model_index_selector_requirement.go
 model_inflated_promotion_task.go
 model_list_projects_response.go
+model_live_diff_application.go
+model_live_diff_resource.go
+model_live_diff_resource_status.go
+model_live_diff_source.go
+model_live_diff_summary.go
 model_oidc_config.go
 model_patch_config_map_request.go
 model_patch_generic_credentials_request.go

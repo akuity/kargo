@@ -101,6 +101,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**GetSharedConfigMap**](docs/CoreAPI.md#getsharedconfigmap) | **Get** /v1beta1/shared/configmaps/{configmap} | Retrieve a shared ConfigMap
 *CoreAPI* | [**GetStage**](docs/CoreAPI.md#getstage) | **Get** /v1beta1/projects/{project}/stages/{stage} | Retrieve a Stage
 *CoreAPI* | [**GetStageLinks**](docs/CoreAPI.md#getstagelinks) | **Get** /v1beta1/projects/{project}/stages/{stage}/links | Retrieve deep links for a Stage resource
+*CoreAPI* | [**GetStageLiveDiff**](docs/CoreAPI.md#getstagelivediff) | **Get** /v1beta1/projects/{project}/stages/{stage}/live-diff | Compare a Stage&#39;s promoted state with the live cluster state
 *CoreAPI* | [**GetSystemConfigMap**](docs/CoreAPI.md#getsystemconfigmap) | **Get** /v1beta1/system/configmaps/{configmap} | Retrieve a system-level ConfigMap
 *CoreAPI* | [**GetTarget**](docs/CoreAPI.md#gettarget) | **Get** /v1beta1/projects/{project}/targets/{target-name} | Retrieve a Target
 *CoreAPI* | [**GetTargetStatusSummary**](docs/CoreAPI.md#gettargetstatussummary) | **Get** /v1beta1/projects/{project}/target-statuses/summary | Summarize Target statuses
@@ -264,6 +265,7 @@ Class | Method | HTTP request | Description
  - [GetControllerHeartbeatsResponse](docs/GetControllerHeartbeatsResponse.md)
  - [GetFreightLinksResponse](docs/GetFreightLinksResponse.md)
  - [GetStageLinksResponse](docs/GetStageLinksResponse.md)
+ - [GetStageLiveDiffResponse](docs/GetStageLiveDiffResponse.md)
  - [GitClientConfig](docs/GitClientConfig.md)
  - [GitCommit](docs/GitCommit.md)
  - [GitDiscoveryRefs](docs/GitDiscoveryRefs.md)
@@ -285,6 +287,11 @@ Class | Method | HTTP request | Description
  - [IndexSelectorRequirement](docs/IndexSelectorRequirement.md)
  - [InflatedPromotionTask](docs/InflatedPromotionTask.md)
  - [ListProjectsResponse](docs/ListProjectsResponse.md)
+ - [LiveDiffApplication](docs/LiveDiffApplication.md)
+ - [LiveDiffResource](docs/LiveDiffResource.md)
+ - [LiveDiffResourceStatus](docs/LiveDiffResourceStatus.md)
+ - [LiveDiffSource](docs/LiveDiffSource.md)
+ - [LiveDiffSummary](docs/LiveDiffSummary.md)
  - [OIDCConfig](docs/OIDCConfig.md)
  - [PatchConfigMapRequest](docs/PatchConfigMapRequest.md)
  - [PatchGenericCredentialsRequest](docs/PatchGenericCredentialsRequest.md)

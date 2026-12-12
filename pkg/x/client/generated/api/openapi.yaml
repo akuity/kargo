@@ -1974,6 +1974,39 @@ paths:
       summary: Retrieve deep links for a Stage resource
       tags:
       - Core
+  /v1beta1/projects/{project}/stages/{stage}/live-diff:
+    get:
+      description: |-
+        Compare the desired state of the resources managed by the
+        Argo CD Applications that the Stage's last Promotion updated,
+        as found in Git at the promoted revision, with the live state
+        of those resources, to reveal drift such as manual edits.
+      operationId: GetStageLiveDiff
+      parameters:
+      - description: Project name
+        in: path
+        name: project
+        required: true
+        schema:
+          type: string
+      - description: Stage name
+        in: path
+        name: stage
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetStageLiveDiffResponse"
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: Compare a Stage's promoted state with the live cluster state
+      tags:
+      - Core
   /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts:
     post:
       description: |-
@@ -4271,6 +4304,98 @@ components:
             $ref: "#/components/schemas/ResolvedLink"
           type: array
       type: object
+    GetStageLiveDiffResponse:
+      example:
+        applications:
+        - error: error
+          name: name
+          namespace: namespace
+          resources:
+          - desired: desired
+            group: group
+            kind: kind
+            live: live
+            name: name
+            namespace: namespace
+            status: Synced
+            version: version
+          - desired: desired
+            group: group
+            kind: kind
+            live: live
+            name: name
+            namespace: namespace
+            status: Synced
+            version: version
+          sources:
+          - path: path
+            promoted: true
+            repoURL: repoURL
+            revision: revision
+          - path: path
+            promoted: true
+            repoURL: repoURL
+            revision: revision
+        - error: error
+          name: name
+          namespace: namespace
+          resources:
+          - desired: desired
+            group: group
+            kind: kind
+            live: live
+            name: name
+            namespace: namespace
+            status: Synced
+            version: version
+          - desired: desired
+            group: group
+            kind: kind
+            live: live
+            name: name
+            namespace: namespace
+            status: Synced
+            version: version
+          sources:
+          - path: path
+            promoted: true
+            repoURL: repoURL
+            revision: revision
+          - path: path
+            promoted: true
+            repoURL: repoURL
+            revision: revision
+        freight: freight
+        promotion: promotion
+        reason: reason
+        summary: "{}"
+      properties:
+        applications:
+          description: |-
+            Applications holds one comparison per Argo CD Application the last
+            Promotion updated.
+          items:
+            $ref: "#/components/schemas/LiveDiffApplication"
+          type: array
+        freight:
+          description: |-
+            Freight is the name of the Freight whose desired state was compared. It
+            is empty if the Stage has not been promoted to.
+          type: string
+        promotion:
+          description: Promotion is the name of the Promotion that promoted the Freight.
+          type: string
+        reason:
+          description: |-
+            Reason, if not empty, explains why no comparison was made, e.g. because
+            the last Promotion did not succeed.
+          type: string
+        summary:
+          allOf:
+          - $ref: "#/components/schemas/LiveDiffSummary"
+          description: Summary counts the compared resources by status.
+          type: object
+      type: object
     GrantRequest:
       example:
         resourceDetails:
@@ -4445,6 +4570,137 @@ components:
           items:
             $ref: "#/components/schemas/Project"
           type: array
+        total:
+          type: integer
+      type: object
+    LiveDiffApplication:
+      example:
+        error: error
+        name: name
+        namespace: namespace
+        resources:
+        - desired: desired
+          group: group
+          kind: kind
+          live: live
+          name: name
+          namespace: namespace
+          status: Synced
+          version: version
+        - desired: desired
+          group: group
+          kind: kind
+          live: live
+          name: name
+          namespace: namespace
+          status: Synced
+          version: version
+        sources:
+        - path: path
+          promoted: true
+          repoURL: repoURL
+          revision: revision
+        - path: path
+          promoted: true
+          repoURL: repoURL
+          revision: revision
+      properties:
+        error:
+          description: |-
+            Error, if not empty, explains why the comparison could not be made, or
+            could only be partly made.
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        resources:
+          items:
+            $ref: "#/components/schemas/LiveDiffResource"
+          type: array
+        sources:
+          description: Sources describes the sources the desired state was read from.
+          items:
+            $ref: "#/components/schemas/LiveDiffSource"
+          type: array
+      type: object
+    LiveDiffResource:
+      example:
+        desired: desired
+        group: group
+        kind: kind
+        live: live
+        name: name
+        namespace: namespace
+        status: Synced
+        version: version
+      properties:
+        desired:
+          description: "Desired is the desired state of the resource, as YAML."
+          type: string
+        group:
+          type: string
+        kind:
+          type: string
+        live:
+          description: |-
+            Live is the live state of the resource, as YAML, reduced to the fields
+            that are present in the desired state (plus any list elements the
+            desired state does not account for). It is empty if the resource is
+            missing.
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        status:
+          $ref: "#/components/schemas/LiveDiffResourceStatus"
+        version:
+          type: string
+      type: object
+    LiveDiffResourceStatus:
+      enum:
+      - Synced
+      - Drifted
+      - Missing
+      type: string
+      x-enum-varnames:
+      - ResourceStatusSynced
+      - ResourceStatusDrifted
+      - ResourceStatusMissing
+    LiveDiffSource:
+      example:
+        path: path
+        promoted: true
+        repoURL: repoURL
+        revision: revision
+      properties:
+        path:
+          type: string
+        promoted:
+          description: |-
+            Promoted is true if Revision is the revision the last Promotion
+            recorded for this source. If it is false, the last Promotion recorded no
+            revision for the source, and Revision is the one the Application
+            currently syncs to, so the comparison is with the Application's current
+            source rather than with the promoted Freight.
+          type: boolean
+        repoURL:
+          type: string
+        revision:
+          type: string
+      type: object
+    LiveDiffSummary:
+      properties:
+        drifted:
+          type: integer
+        errors:
+          description: Errors counts Applications that could not be (fully) compared.
+          type: integer
+        missing:
+          type: integer
+        synced:
+          type: integer
         total:
           type: integer
       type: object

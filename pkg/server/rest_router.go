@@ -128,6 +128,10 @@ func (s *server) setupRESTRouter(
 			s.cfg.RolloutsIntegrationEnabled,
 			errArgoRolloutsIntegrationDisabled,
 		)
+		requireLiveDiff := middleware.RequireFeature(
+			s.cfg.LiveDiffEnabled,
+			errLiveDiffDisabled,
+		)
 
 		// =====================================================================
 		// System-Level Endpoints (/v1beta1/system/*)
@@ -252,6 +256,7 @@ func (s *server) setupRESTRouter(
 			project.GET("/stages", s.listStages)
 			project.GET("/stages/:stage", s.getStage)
 			project.GET("/stages/:stage/links", s.getStageLinks)
+			project.GET("/stages/:stage/live-diff", requireLiveDiff, s.getStageLiveDiff)
 			project.POST("/stages/:stage/refresh", s.refreshStage)
 			project.DELETE("/stages/:stage", s.deleteStage)
 			// Stage Promotions

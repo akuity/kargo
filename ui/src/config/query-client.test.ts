@@ -2,6 +2,8 @@ import { QueryObserver } from '@tanstack/react-query';
 import { notification } from 'antd';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { ApiError } from '../lib/api/custom-fetch';
+
 import { queryClient } from './query-client';
 
 vi.mock('antd', () => ({ notification: { error: vi.fn() } }));
@@ -58,6 +60,20 @@ describe('queryClient error notifications', () => {
     await refetch();
     expect(notified).toHaveBeenCalledTimes(2);
     expect(notified).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'down again' }));
+    unsubscribe();
+  });
+
+  test('a silent501 query does not report a 501, but reports other failures', async () => {
+    const outcomes = [
+      new ApiError(501, 'Not Implemented', {}),
+      new ApiError(500, 'Internal Server Error', {})
+    ];
+    const { refetch, unsubscribe } = observe('optional', { silent501: true }, outcomes);
+    await vi.waitFor(() => expect(queryClient.getQueryState(['optional'])?.status).toBe('error'));
+    expect(notified).not.toHaveBeenCalled();
+
+    await refetch();
+    expect(notified).toHaveBeenCalledTimes(1);
     unsubscribe();
   });
 });

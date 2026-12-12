@@ -35,3 +35,22 @@ subjects:
   name: kargo-api
 {{- end }}
 {{- end }}
+{{- if and .Values.dataPlane.install .Values.rbac.installClusterRoleBindings .Values.api.enabled .Values.api.liveDiff.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kargo-api-live-diff
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+    {{- include "kargo.api.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" . "annotations" .Values.api.annotations) | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kargo-api-live-diff
+subjects:
+- kind: ServiceAccount
+  namespace: {{ .Release.Namespace }}
+  name: kargo-api
+{{- end }}

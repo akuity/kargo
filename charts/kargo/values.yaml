@@ -599,6 +599,11 @@ api:
       # "": https://argocd.example.com
       # "shard2": https://argocd2.example.com
 
+  ## All settings relating to comparing promoted state with live cluster state.
+  liveDiff:
+    ## @param api.liveDiff.enabled Specifies whether the API server can compare the desired state of the Argo CD Applications a Stage promoted to (as found in Git at the promoted revision) with the live state of their resources, to surface drift. When enabled, the API server is granted read access to Argo CD Application resources and to ALL resources in the cluster. Secret values are never returned. Only Applications whose destination is the cluster Kargo runs in (Argo CD's `in-cluster`) and that authorize the Stage are compared. Repositories are cloned anonymously.
+    enabled: false
+
   ## All settings relating to the use of Argo Rollouts by the API Server.
   rollouts:
     ## @param api.rollouts.integrationEnabled Specifies whether Argo Rollouts integration is enabled. When not enabled, the API server will not be capable of creating/updating/applying AnalysesTemplate resources in the Kargo control plane. When enabled, the API server will perform a sanity check at startup. If Argo Rollouts CRDs are not found, the API server will proceed as if this integration had been explicitly disabled. Explicitly disabling is still preferable if this integration is not desired, as it will grant fewer permissions to the API server.
