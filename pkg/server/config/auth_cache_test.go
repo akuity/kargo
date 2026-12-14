@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -34,6 +35,16 @@ func TestServerConfigFromEnv_AuthCacheConfig(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			// Unset rather than empty: envconfig rejects an empty duration.
+			// t.Setenv restores the original value afterwards.
+			for _, k := range []string{
+				"AUTH_TOKEN_CACHE_TTL",
+				"AUTH_DECISION_CACHE_ALLOW_TTL",
+				"AUTH_DECISION_CACHE_DENY_TTL",
+			} {
+				t.Setenv(k, "")
+				require.NoError(t, os.Unsetenv(k))
+			}
 			for k, v := range testCase.env {
 				t.Setenv(k, v)
 			}
