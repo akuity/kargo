@@ -56,9 +56,12 @@ func TestDecisionCache_Authorize(t *testing.T) {
 		Namespace: "kargo-demo",
 		Name:      "uat",
 	}
-	ask := func(t *testing.T, c *decisionCache, s user.Subject, ra authv1.ResourceAttributes) (bool, error) {
+	// ask asks a question that is expected to be answered.
+	ask := func(t *testing.T, c *decisionCache, s user.Subject, ra authv1.ResourceAttributes) bool {
 		t.Helper()
-		return c.Authorize(t.Context(), s, ra)
+		allowed, err := c.Authorize(t.Context(), s, ra)
+		require.NoError(t, err)
+		return allowed
 	}
 	testCases := []struct {
 		name   string
@@ -70,16 +73,14 @@ func TestDecisionCache_Authorize(t *testing.T) {
 			next: &countingAuthorizer{allowed: true},
 			assert: func(t *testing.T, next *countingAuthorizer, c *decisionCache, clock *fakeClock) {
 				for range 3 {
-					allowed, err := ask(t, c, subject, getStage)
-					require.NoError(t, err)
-					require.True(t, allowed)
+					require.True(t, ask(t, c, subject, getStage))
 				}
 				require.Equal(t, 1, next.calls)
 				clock.now = start.Add(allowTTL - time.Second)
-				_, _ = ask(t, c, subject, getStage)
+				_ = ask(t, c, subject, getStage)
 				require.Equal(t, 1, next.calls)
 				clock.now = start.Add(allowTTL + time.Second)
-				_, _ = ask(t, c, subject, getStage)
+				_ = ask(t, c, subject, getStage)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -87,13 +88,11 @@ func TestDecisionCache_Authorize(t *testing.T) {
 			name: "denial is remembered for the deny TTL",
 			next: &countingAuthorizer{},
 			assert: func(t *testing.T, next *countingAuthorizer, c *decisionCache, clock *fakeClock) {
-				allowed, err := ask(t, c, subject, getStage)
-				require.NoError(t, err)
-				require.False(t, allowed)
-				_, _ = ask(t, c, subject, getStage)
+				require.False(t, ask(t, c, subject, getStage))
+				_ = ask(t, c, subject, getStage)
 				require.Equal(t, 1, next.calls)
 				clock.now = start.Add(denyTTL + time.Second)
-				_, _ = ask(t, c, subject, getStage)
+				_ = ask(t, c, subject, getStage)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -102,7 +101,7 @@ func TestDecisionCache_Authorize(t *testing.T) {
 			next: &countingAuthorizer{err: errors.New("connection refused")},
 			assert: func(t *testing.T, next *countingAuthorizer, c *decisionCache, _ *fakeClock) {
 				for range 2 {
-					allowed, err := ask(t, c, subject, getStage)
+					allowed, err := c.Authorize(t.Context(), subject, getStage)
 					require.ErrorContains(t, err, "connection refused")
 					require.False(t, allowed)
 				}
@@ -113,13 +112,13 @@ func TestDecisionCache_Authorize(t *testing.T) {
 			name: "a different operation is asked on its own",
 			next: &countingAuthorizer{allowed: true},
 			assert: func(t *testing.T, next *countingAuthorizer, c *decisionCache, _ *fakeClock) {
-				_, _ = ask(t, c, subject, getStage)
+				_ = ask(t, c, subject, getStage)
 				promote := getStage
 				promote.Verb = "promote"
-				_, _ = ask(t, c, subject, promote)
+				_ = ask(t, c, subject, promote)
 				otherStage := getStage
 				otherStage.Name = "prod"
-				_, _ = ask(t, c, subject, otherStage)
+				_ = ask(t, c, subject, otherStage)
 				require.Equal(t, 3, next.calls)
 			},
 		},
@@ -131,8 +130,8 @@ func TestDecisionCache_Authorize(t *testing.T) {
 			assert: func(t *testing.T, next *countingAuthorizer, c *decisionCache, _ *fakeClock) {
 				alice := user.Subject{Username: "alice", Groups: []string{"viewers"}}
 				admin := user.Subject{Username: "alice", Groups: []string{"admins"}}
-				_, _ = ask(t, c, alice, getStage)
-				_, _ = ask(t, c, admin, getStage)
+				_ = ask(t, c, alice, getStage)
+				_ = ask(t, c, admin, getStage)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -142,8 +141,8 @@ func TestDecisionCache_Authorize(t *testing.T) {
 			name: "the same subject shares its answers",
 			next: &countingAuthorizer{allowed: true},
 			assert: func(t *testing.T, next *countingAuthorizer, c *decisionCache, _ *fakeClock) {
-				_, _ = ask(t, c, subject, getStage)
-				_, _ = ask(t, c, user.Subject{Username: subject.Username}, getStage)
+				_ = ask(t, c, subject, getStage)
+				_ = ask(t, c, user.Subject{Username: subject.Username}, getStage)
 				require.Equal(t, 1, next.calls)
 			},
 		},
@@ -165,7 +164,9 @@ func TestDecisionCache_disabledKind(t *testing.T) {
 	c := newDecisionCache(next, time.Minute, 0, &fakeClock{now: time.Now()})
 	subject := user.Subject{Username: "alice"}
 	for range 2 {
-		_, _ = c.Authorize(t.Context(), subject, authv1.ResourceAttributes{Verb: "get"})
+		allowed, err := c.Authorize(t.Context(), subject, authv1.ResourceAttributes{Verb: "get"})
+		require.NoError(t, err)
+		require.False(t, allowed)
 	}
 	require.Equal(t, 2, next.calls)
 }

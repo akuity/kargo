@@ -52,6 +52,14 @@ func TestTokenCache_Authenticate(t *testing.T) {
 		return raw
 	}
 	kubeUser := user.KubernetesUser{}
+	// accept presents a token that is expected to be accepted.
+	accept := func(t *testing.T, c *tokenCache, token string) {
+		t.Helper()
+		id, ok, err := c.Authenticate(t.Context(), token)
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, kubeUser, id)
+	}
 	testCases := []struct {
 		name   string
 		next   *countingAuthenticator
@@ -77,8 +85,8 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			next:  &countingAuthenticator{id: kubeUser, ok: true},
 			token: tokenFrom(t, "kubernetes"),
 			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, _ *fakeClock, token string) {
-				_, _, _ = c.Authenticate(t.Context(), token)
-				_, _, _ = c.Authenticate(t.Context(), tokenFrom(t, "other"))
+				accept(t, c, token)
+				accept(t, c, tokenFrom(t, "other"))
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -87,9 +95,9 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			next:  &countingAuthenticator{id: kubeUser, ok: true},
 			token: tokenFrom(t, "kubernetes"),
 			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, clock *fakeClock, token string) {
-				_, _, _ = c.Authenticate(t.Context(), token)
+				accept(t, c, token)
 				clock.now = start.Add(ttl + time.Second)
-				_, _, _ = c.Authenticate(t.Context(), token)
+				accept(t, c, token)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -98,12 +106,12 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			next:  &countingAuthenticator{id: kubeUser, ok: true},
 			token: expiringAt(t, start.Add(30*time.Second)),
 			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, clock *fakeClock, token string) {
-				_, _, _ = c.Authenticate(t.Context(), token)
+				accept(t, c, token)
 				clock.now = start.Add(20 * time.Second)
-				_, _, _ = c.Authenticate(t.Context(), token)
+				accept(t, c, token)
 				require.Equal(t, 1, next.calls)
 				clock.now = start.Add(31 * time.Second)
-				_, _, _ = c.Authenticate(t.Context(), token)
+				accept(t, c, token)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -114,11 +122,9 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			next:  &countingAuthenticator{id: kubeUser, ok: true},
 			token: expiringAt(t, start.Add(30*time.Second)),
 			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, clock *fakeClock, token string) {
-				_, _, err := c.Authenticate(t.Context(), token)
-				require.NoError(t, err)
+				accept(t, c, token)
 				clock.now = start.Add(30 * time.Second).Truncate(time.Second)
-				_, _, err = c.Authenticate(t.Context(), token)
-				require.NoError(t, err)
+				accept(t, c, token)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -127,8 +133,8 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			next:  &countingAuthenticator{id: kubeUser, ok: true},
 			token: expiringAt(t, start.Add(-time.Second)),
 			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, _ *fakeClock, token string) {
-				_, _, _ = c.Authenticate(t.Context(), token)
-				_, _, _ = c.Authenticate(t.Context(), token)
+				accept(t, c, token)
+				accept(t, c, token)
 				require.Equal(t, 2, next.calls)
 			},
 		},
@@ -150,9 +156,10 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			next:  &countingAuthenticator{ok: true, err: errors.New("connection refused")},
 			token: tokenFrom(t, "kubernetes"),
 			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, _ *fakeClock, token string) {
-				_, _, _ = c.Authenticate(t.Context(), token)
-				_, _, err := c.Authenticate(t.Context(), token)
-				require.ErrorContains(t, err, "connection refused")
+				for range 2 {
+					_, _, err := c.Authenticate(t.Context(), token)
+					require.ErrorContains(t, err, "connection refused")
+				}
 				require.Equal(t, 2, next.calls)
 			},
 		},
