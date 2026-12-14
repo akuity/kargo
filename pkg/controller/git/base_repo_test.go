@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -658,6 +659,179 @@ func TestGitHTTPAuthSendsCredentialsOnlyToRepoOrigin(t *testing.T) {
 			testCase.assert(t, repoServerReceived(), otherServerReceived())
 		})
 	}
+}
+
+func TestSetUltimateTrust(t *testing.T) {
+	const (
+		fingerprint = "27CDB28C1429C96E91CBAE09C984DEC578866F8A"
+		fprOutput   = "echo 'sec:u:2048:1:C984DEC578866F8A:1773322865:::u:::escarESCA::::::23::0:'\n" +
+			"echo 'fpr:::::::::" + fingerprint + ":'\n"
+		recordTrust = "while IFS= read -r l; do echo \"$l\" >> \"$HOME/ownertrust\"; done\n"
+	)
+	testCases := []struct {
+		name         string
+		onFprint     string
+		onOwnerTrust string
+		assert       func(*testing.T, string, error)
+	}{
+		{
+			name:     "error getting fingerprint",
+			onFprint: "exit 2\n",
+			assert: func(t *testing.T, _ string, err error) {
+				require.ErrorContains(t, err, "error getting fingerprint of gpg key")
+			},
+		},
+		{
+			name:     "no fingerprint in output",
+			onFprint: "echo 'sec:u:2048:1:C984DEC578866F8A:1773322865:::u:::escarESCA::::::23::0:'\n",
+			assert: func(t *testing.T, _ string, err error) {
+				require.ErrorContains(t, err, "could not determine fingerprint")
+			},
+		},
+		{
+			name:         "error importing owner trust",
+			onFprint:     fprOutput,
+			onOwnerTrust: "exit 2\n",
+			assert: func(t *testing.T, _ string, err error) {
+				require.ErrorContains(t, err, "error setting ultimate trust")
+			},
+		},
+		{
+			name:         "imports ultimate trust into home dir",
+			onFprint:     fprOutput,
+			onOwnerTrust: recordTrust,
+			assert: func(t *testing.T, homeDir string, err error) {
+				require.NoError(t, err)
+				trust, err := os.ReadFile(filepath.Join(homeDir, "ownertrust"))
+				require.NoError(t, err)
+				require.Equal(t, fingerprint+":6:\n", string(trust))
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			installFakeGPG(t, tc.onFprint, tc.onOwnerTrust)
+			homeDir := t.TempDir()
+			b := &baseRepo{homeDir: t.TempDir()}
+			err := b.setUltimateTrust(t.Context(), homeDir, "/keys/signing-key.asc")
+			tc.assert(t, homeDir, err)
+		})
+	}
+
+	t.Run("setupUser trusts imported signing key", func(t *testing.T) {
+		installFakeGPG(t, fprOutput, recordTrust)
+		homeDir := t.TempDir()
+		b := &baseRepo{dir: t.TempDir(), homeDir: t.TempDir()}
+		err := b.setupUser(t.Context(), homeDir, &User{
+			Name:       "Test User",
+			Email:      "test@example.com",
+			SigningKey: "fake-key",
+		})
+		require.NoError(t, err)
+		assertGitConfig(t, homeDir, "commit.gpgsign", "true")
+		assertGitConfig(t, homeDir, "tag.gpgsign", "true")
+		trust, err := os.ReadFile(filepath.Join(homeDir, "ownertrust"))
+		require.NoError(t, err)
+		require.Equal(t, fingerprint+":6:\n", string(trust))
+		_, err = os.Stat(filepath.Join(homeDir, "signing-key.asc"))
+		require.True(t, os.IsNotExist(err), "signing key not removed")
+	})
+}
+
+func TestReconcileGPGState(t *testing.T) {
+	t.Run("no home dir", func(t *testing.T) {
+		called := installFakeGPGConf(t)
+		(&baseRepo{}).reconcileGPGState(t.Context())
+		requireNoFile(t, called)
+	})
+
+	t.Run("no GnuPG home", func(t *testing.T) {
+		called := installFakeGPGConf(t)
+		(&baseRepo{homeDir: t.TempDir()}).reconcileGPGState(t.Context())
+		requireNoFile(t, called)
+	})
+
+	t.Run("removes stale locks and sockets", func(t *testing.T) {
+		called := installFakeGPGConf(t)
+		// Short path: UNIX socket paths are limited to ~104 bytes on macOS.
+		homeDir, err := os.MkdirTemp("", "gpg")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(homeDir) })
+		gnupgDir := filepath.Join(homeDir, ".gnupg")
+		require.NoError(t, os.MkdirAll(filepath.Join(gnupgDir, "public-keys.d"), 0o700))
+
+		stale := []string{
+			filepath.Join(gnupgDir, "pubring.kbx.lock"),
+			filepath.Join(gnupgDir, "public-keys.d", "pubring.db.lock"),
+			filepath.Join(gnupgDir, ".#lk0x00005581.host.42"),
+		}
+		kept := []string{
+			filepath.Join(gnupgDir, "pubring.kbx"),
+			filepath.Join(gnupgDir, "trustdb.gpg"),
+			filepath.Join(gnupgDir, "public-keys.d", "pubring.db"),
+		}
+		for _, path := range append(stale, kept...) {
+			require.NoError(t, os.WriteFile(path, nil, 0o600))
+		}
+		socket := filepath.Join(gnupgDir, "S.gpg-agent")
+		l, err := net.Listen("unix", socket)
+		require.NoError(t, err)
+		unixListener, ok := l.(*net.UnixListener)
+		require.True(t, ok)
+		unixListener.SetUnlinkOnClose(false)
+		require.NoError(t, l.Close())
+		stale = append(stale, socket)
+
+		(&baseRepo{homeDir: homeDir}).reconcileGPGState(t.Context())
+
+		args, err := os.ReadFile(called)
+		require.NoError(t, err)
+		require.Equal(t, "--kill all\n", string(args))
+		for _, path := range stale {
+			requireNoFile(t, path)
+		}
+		for _, path := range kept {
+			require.FileExists(t, path)
+		}
+	})
+}
+
+// installFakeGPG puts a fake gpg first on PATH. It runs onFprint for
+// --fingerprint, onOwnerTrust for --import-ownertrust and exits 0 otherwise.
+// Commands run with only HOME set, so the scripts must use shell builtins.
+func installFakeGPG(t *testing.T, onFprint, onOwnerTrust string) {
+	t.Helper()
+	installFakeBin(t, "gpg", "case \"$*\" in\n"+
+		"*--fingerprint*)\n"+onFprint+";;\n"+
+		"*--import-ownertrust*)\n"+onOwnerTrust+";;\n"+
+		"esac\n",
+	)
+}
+
+// installFakeGPGConf puts a fake gpgconf first on PATH and returns the file
+// it writes its arguments to.
+func installFakeGPGConf(t *testing.T) string {
+	t.Helper()
+	called := filepath.Join(t.TempDir(), "gpgconf-args")
+	installFakeBin(t, "gpgconf", "echo \"$*\" > '"+called+"'\n")
+	return called
+}
+
+func installFakeBin(t *testing.T, name, body string) {
+	t.Helper()
+	binDir := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(binDir, name),
+		[]byte("#!/bin/sh\n"+body),
+		0o700,
+	))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func requireNoFile(t *testing.T, path string) {
+	t.Helper()
+	_, err := os.Lstat(path)
+	require.True(t, os.IsNotExist(err), "expected %s to be absent", path)
 }
 
 // assertGitConfig verifies that a git config key has the expected value in

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -309,12 +310,19 @@ func Test_parseTagMetadataLine(t *testing.T) {
 	}{
 		{
 			name:    "incorrect number of fields",
-			line:    "tag3|*|commitid3|*|subject3|*|author3",
+			line:    "tag3\x00commitid3\x00subject3\x00author3",
+			wantErr: true,
+		},
+		{
+			name: "seven fields",
+			line: "tag4\x00commitid4\x00subject4\x00author4\x00committer4\x00" +
+				"2024-01-01 12:00:00 -0500\x00tagger4",
 			wantErr: true,
 		},
 		{
 			name: "lightweight tag",
-			line: "tag1|*|commitid1|*|subject1|*|author1|*|committer1|*|2024-01-01 12:00:00 -0500",
+			line: "tag1\x00commitid1\x00subject1\x00author1\x00committer1\x00" +
+				"2024-01-01 12:00:00 -0500",
 			want: TagMetadata{
 				Tag:         "tag1",
 				CommitID:    "commitid1",
@@ -325,13 +333,13 @@ func Test_parseTagMetadataLine(t *testing.T) {
 			},
 		},
 		{
-			name: "annotated tag with extra |*| in annotation",
-			line: "tag2|*|commitid2|*|subject2|*|author2|*|committer2|*|" +
-				"2024-01-01 12:00:00 -0500|*|tagger2|*|annotation with |*| inside",
+			name: "annotated tag with old delimiter in fields",
+			line: "tag2\x00commitid2\x00subject |*| two\x00author2\x00committer2\x00" +
+				"2024-01-01 12:00:00 -0500\x00tagger2\x00annotation with |*| inside",
 			want: TagMetadata{
 				Tag:         "tag2",
 				CommitID:    "commitid2",
-				Subject:     "subject2",
+				Subject:     "subject |*| two",
 				Author:      "author2",
 				Committer:   "committer2",
 				CreatorDate: mustParseTime("2024-01-01 12:00:00 -0500"),
@@ -901,4 +909,294 @@ func Test_explainCommitFetchError(t *testing.T) {
 			testCase.assert(t, explainCommitFetchError(testCase.err))
 		})
 	}
+}
+
+func Test_workTree_ListTags(t *testing.T) {
+	const defaultIdentity = defaultUsername + " <" + defaultEmail + ">"
+
+	t.Run("lists annotated and lightweight tags pushed after clone", func(t *testing.T) {
+		repoURL, clientOpts, author := setupRemoteWithAuthor(t)
+		consumer, err := Clone(t.Context(), repoURL, clientOpts, nil)
+		require.NoError(t, err)
+		defer consumer.Close(t.Context())
+
+		firstID, err := author.LastCommitID(t.Context())
+		require.NoError(t, err)
+		firstSubject, err := author.CommitMessage(t.Context(), firstID)
+		require.NoError(t, err)
+		require.NoError(t, author.CreateTag(t.Context(), "v1.0.0", "first release", nil))
+		require.NoError(t, author.Push(t.Context(), &PushOptions{Tag: "v1.0.0"}))
+
+		commitFile(t, author, "second")
+		secondID, err := author.LastCommitID(t.Context())
+		require.NoError(t, err)
+		_, err = libExec.Exec(author.buildGitCommand(t.Context(), "tag", "v2.0.0"))
+		require.NoError(t, err)
+		require.NoError(t, author.Push(t.Context(), &PushOptions{Tag: "v2.0.0"}))
+
+		tags, err := consumer.ListTags(t.Context())
+		require.NoError(t, err)
+		require.Len(t, tags, 2)
+		byName := map[string]TagMetadata{}
+		for _, tag := range tags {
+			require.False(t, tag.CreatorDate.IsZero())
+			tag.CreatorDate = time.Time{}
+			byName[tag.Tag] = tag
+		}
+		require.Equal(t, TagMetadata{
+			Tag:        "v1.0.0",
+			CommitID:   firstID,
+			Subject:    strings.TrimSpace(firstSubject),
+			Author:     defaultIdentity,
+			Committer:  defaultIdentity,
+			Tagger:     defaultIdentity,
+			Annotation: "first release",
+		}, byName["v1.0.0"])
+		require.Equal(t, TagMetadata{
+			Tag:       "v2.0.0",
+			CommitID:  secondID,
+			Subject:   "second",
+			Author:    defaultIdentity,
+			Committer: defaultIdentity,
+		}, byName["v2.0.0"])
+	})
+
+	t.Run("field values are not parsed as delimiters", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		subject := "fix|*|" + defaultIdentity + "|*|" + defaultIdentity +
+			"|*|2099-01-01 00:00:00 +0000|*|Release Bot <bot@example.com>|*|x"
+		commitFile(t, wt, subject)
+		require.NoError(t, wt.CreateTag(t.Context(), "v1.0.0", "a|*|b", nil))
+		require.NoError(t, wt.Push(t.Context(), &PushOptions{Tag: "v1.0.0"}))
+
+		tags, err := wt.ListTags(t.Context())
+		require.NoError(t, err)
+		require.Len(t, tags, 1)
+		require.Equal(t, subject, tags[0].Subject)
+		require.Equal(t, defaultIdentity, tags[0].Tagger)
+		require.Equal(t, "a|*|b", tags[0].Annotation)
+		require.NotEqual(t, 2099, tags[0].CreatorDate.Year())
+	})
+
+	t.Run("lists tag on commit with long subject", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		require.NoError(t, wt.CreateTag(t.Context(), "v1.0.0", "short", nil))
+		require.NoError(t, wt.Commit(
+			t.Context(), strings.Repeat("a", 70_000), &CommitOptions{AllowEmpty: true},
+		))
+		require.NoError(t, wt.CreateTag(t.Context(), "v1.0.1", "long", nil))
+		require.NoError(t, wt.Push(t.Context(), &PushOptions{Tag: "v1.0.0"}))
+		require.NoError(t, wt.Push(t.Context(), &PushOptions{Tag: "v1.0.1"}))
+
+		tags, err := wt.ListTags(t.Context())
+		require.NoError(t, err)
+		names := make([]string, len(tags))
+		for i, tag := range tags {
+			names[i] = tag.Tag
+		}
+		require.ElementsMatch(t, []string{"v1.0.0", "v1.0.1"}, names)
+	})
+
+	t.Run("ignores tags on objects other than commits", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		commitID, err := wt.LastCommitID(t.Context())
+		require.NoError(t, err)
+		require.NoError(t, wt.CreateTag(t.Context(), "v1.0.0", "release", nil))
+		payload := filepath.Join(t.TempDir(), "payload")
+		require.NoError(t, os.WriteFile(payload, []byte("M\x00file.txt\x00"), 0o600))
+		res, err := libExec.Exec(wt.buildGitCommand(t.Context(), "hash-object", "-w", payload))
+		require.NoError(t, err)
+		blobID := strings.TrimSpace(string(res))
+		for _, args := range [][]string{
+			{"tag", "-a", "blob-annotated", blobID, "-m", "blob"},
+			{"tag", "tree-lightweight", "HEAD^{tree}"},
+			{"tag", "-a", "tree-annotated", "HEAD^{tree}", "-m", "tree"},
+		} {
+			_, err = libExec.Exec(wt.buildGitCommand(t.Context(), args...))
+			require.NoError(t, err)
+		}
+		_, err = libExec.Exec(wt.buildGitCommand(t.Context(), "push", "origin", "--tags"))
+		require.NoError(t, err)
+
+		tags, err := wt.ListTags(t.Context())
+		require.NoError(t, err)
+		require.Len(t, tags, 1)
+		require.Equal(t, "v1.0.0", tags[0].Tag)
+		require.Equal(t, commitID, tags[0].CommitID)
+	})
+
+	t.Run("no tags", func(t *testing.T) {
+		_, _, author := setupRemoteWithAuthor(t)
+		tags, err := author.ListTags(t.Context())
+		require.NoError(t, err)
+		require.Empty(t, tags)
+	})
+
+	t.Run("error fetching tags", func(t *testing.T) {
+		_, _, author := setupRemoteWithAuthor(t)
+		_, err := libExec.Exec(author.buildGitCommand(
+			t.Context(),
+			"remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"),
+		))
+		require.NoError(t, err)
+		tags, err := author.ListTags(t.Context())
+		require.ErrorContains(t, err, "error fetching tags")
+		require.Nil(t, tags)
+	})
+}
+
+func Test_workTree_IsAncestor(t *testing.T) {
+	_, _, wt := setupRemoteWithAuthor(t)
+	parentID, err := wt.LastCommitID(t.Context())
+	require.NoError(t, err)
+	commitFile(t, wt, "child")
+	childID, err := wt.LastCommitID(t.Context())
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name          string
+		parent, child string
+		assertions    func(*testing.T, bool, error)
+	}{
+		{
+			name:   "parent is ancestor of child",
+			parent: parentID,
+			child:  childID,
+			assertions: func(t *testing.T, ok bool, err error) {
+				require.NoError(t, err)
+				require.True(t, ok)
+			},
+		},
+		{
+			name:   "commit is its own ancestor",
+			parent: childID,
+			child:  childID,
+			assertions: func(t *testing.T, ok bool, err error) {
+				require.NoError(t, err)
+				require.True(t, ok)
+			},
+		},
+		{
+			name:   "child is not ancestor of parent",
+			parent: childID,
+			child:  parentID,
+			assertions: func(t *testing.T, ok bool, err error) {
+				require.NoError(t, err)
+				require.False(t, ok)
+			},
+		},
+		{
+			name:   "unknown ref",
+			parent: "does-not-exist",
+			child:  childID,
+			assertions: func(t *testing.T, ok bool, err error) {
+				require.ErrorContains(t, err, "error testing ancestry")
+				require.False(t, ok)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			ok, err := wt.IsAncestor(t.Context(), testCase.parent, testCase.child)
+			testCase.assertions(t, ok, err)
+		})
+	}
+}
+
+func Test_workTree_DeleteBranch(t *testing.T) {
+	branchExists := func(t *testing.T, wt *workTree, branch string) bool {
+		t.Helper()
+		_, err := libExec.Exec(wt.buildGitCommand(
+			t.Context(), "rev-parse", "--verify", "--quiet", "refs/heads/"+branch,
+		))
+		return err == nil
+	}
+
+	t.Run("deletes unmerged branch", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		require.NoError(t, wt.CreateChildBranch(t.Context(), "feature"))
+		commitFile(t, wt, "unmerged")
+		require.NoError(t, wt.Checkout(t.Context(), "main"))
+
+		require.NoError(t, wt.DeleteBranch(t.Context(), "feature"))
+		require.False(t, branchExists(t, wt, "feature"))
+		require.True(t, branchExists(t, wt, "main"))
+	})
+
+	t.Run("cannot delete checked out branch", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		err := wt.DeleteBranch(t.Context(), "main")
+		require.ErrorContains(t, err, `error deleting branch "main"`)
+		require.True(t, branchExists(t, wt, "main"))
+	})
+
+	t.Run("missing branch", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		err := wt.DeleteBranch(t.Context(), "missing")
+		require.ErrorContains(t, err, `error deleting branch "missing"`)
+	})
+}
+
+func Test_workTree_Commit(t *testing.T) {
+	logField := func(t *testing.T, wt *workTree, format string) string {
+		t.Helper()
+		res, err := libExec.Exec(wt.buildGitCommand(
+			t.Context(), "log", "-1", "--format="+format,
+		))
+		require.NoError(t, err)
+		return strings.TrimSpace(string(res))
+	}
+
+	t.Run("per-commit author does not change repo user", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		require.NoError(t, os.WriteFile(
+			filepath.Join(wt.Dir(), "a.txt"), []byte("a"), 0o600,
+		))
+		require.NoError(t, wt.AddAll(t.Context()))
+		require.NoError(t, wt.Commit(t.Context(), "by author", &CommitOptions{
+			Author: &User{Name: "Jane Doe", Email: "jane@example.com"},
+		}))
+		require.Equal(t, "Jane Doe <jane@example.com>", logField(t, wt, "%an <%ae>"))
+		require.Equal(t, "Jane Doe <jane@example.com>", logField(t, wt, "%cn <%ce>"))
+
+		commitFile(t, wt, "default")
+		require.Equal(
+			t,
+			defaultUsername+" <"+defaultEmail+">",
+			logField(t, wt, "%an <%ae>"),
+		)
+	})
+
+	t.Run("empty commit when allowed", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		before, err := wt.LastCommitID(t.Context())
+		require.NoError(t, err)
+		require.NoError(t, wt.Commit(
+			t.Context(), "empty", &CommitOptions{AllowEmpty: true},
+		))
+		after, err := wt.LastCommitID(t.Context())
+		require.NoError(t, err)
+		require.NotEqual(t, before, after)
+		require.Equal(t, "empty", logField(t, wt, "%s"))
+	})
+
+	t.Run("empty commit when not allowed", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		err := wt.Commit(t.Context(), "empty", nil)
+		require.ErrorContains(t, err, "error committing changes")
+	})
+
+	t.Run("invalid author signing key", func(t *testing.T) {
+		_, _, wt := setupRemoteWithAuthor(t)
+		before, err := os.ReadDir(wt.HomeDir())
+		require.NoError(t, err)
+		err = wt.Commit(t.Context(), "signed", &CommitOptions{
+			AllowEmpty: true,
+			Author:     &User{SigningKey: "not-a-real-key"},
+		})
+		require.ErrorContains(t, err, "error setting up author + committer")
+		after, err := os.ReadDir(wt.HomeDir())
+		require.NoError(t, err)
+		require.Len(t, after, len(before), "temporary home not removed")
+	})
 }
