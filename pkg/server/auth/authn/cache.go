@@ -64,7 +64,7 @@ func (c *tokenCache) Authenticate(
 	rawToken string,
 ) (user.Identity, bool, error) {
 	key := sha256.Sum256([]byte(rawToken))
-	if cached, ok := c.cache.Get(key); ok {
+	if cached, hit := c.cache.Get(key); hit {
 		if id, ok := cached.(user.Identity); ok {
 			return id, true, nil
 		}

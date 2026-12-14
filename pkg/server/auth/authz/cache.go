@@ -73,7 +73,7 @@ func (c *decisionCache) Authorize(
 ) (bool, error) {
 	key, keyed := decisionKey(subject, ra)
 	if keyed {
-		if cached, ok := c.cache.Get(key); ok {
+		if cached, hit := c.cache.Get(key); hit {
 			if allowed, ok := cached.(bool); ok {
 				return allowed, nil
 			}
