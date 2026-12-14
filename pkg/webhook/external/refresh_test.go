@@ -10,6 +10,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
@@ -20,6 +21,8 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/indexer"
+	"github.com/akuity/kargo/pkg/telemetry"
+	"github.com/akuity/kargo/pkg/telemetry/telemetrytest"
 	"github.com/akuity/kargo/pkg/urls"
 )
 
@@ -643,4 +646,36 @@ func TestShouldRefresh(t *testing.T) {
 			require.Equal(t, tc.expect, result)
 		})
 	}
+}
+
+func TestRefreshWarehouses_tracing(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	ended := telemetrytest.RecordSpans(t)
+	repoURL := urls.NormalizeGit("https://github.com/example/repo.git")
+	testScheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(testScheme))
+	c := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(
+		&kargoapi.Warehouse{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "smoke", Name: "wh"},
+			Spec: kargoapi.WarehouseSpec{
+				InternalSubscriptions: []kargoapi.RepoSubscription{{
+					Git: &kargoapi.GitSubscription{RepoURL: repoURL},
+				}},
+			},
+		},
+	).WithIndex(
+		&kargoapi.Warehouse{},
+		indexer.WarehousesBySubscribedURLsField,
+		indexer.WarehousesBySubscribedURLs,
+	).Build()
+
+	ctx, span := otel.Tracer("test").Start(t.Context(), "Receive webhook")
+	refreshWarehouses(ctx, httptest.NewRecorder(), c, "", []string{repoURL}, nil)
+	span.End()
+
+	require.Contains(
+		t,
+		telemetrytest.EndedSpan(t, ended(), "Receive webhook").Attributes(),
+		telemetry.RefreshCountKey.Int(1),
+	)
 }

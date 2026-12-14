@@ -4,12 +4,13 @@ import (
 	"context"
 
 	"github.com/gin-gonic/gin"
-	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
+	"go.opentelemetry.io/otel"
 
 	"github.com/akuity/kargo/pkg/server/middleware"
 	"github.com/akuity/kargo/pkg/server/promotionrollouts"
 	"github.com/akuity/kargo/pkg/server/targets"
 	"github.com/akuity/kargo/pkg/server/targetstatuses"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 // nolint: lll
@@ -89,8 +90,8 @@ func (s *server) setupRESTRouter(
 	// entirely and recovery would have to write its own response. Authentication
 	// is innermost of the four so that its rejections are answered by the error
 	// handling middleware, and so that a panic within it is recovered too.
-	if s.cfg.TracingEnabled {
-		router.Use(otelgin.Middleware("kargo-api"))
+	if s.cfg.TracingEnabled && telemetry.CategoryEnabled(telemetry.CategoryAPI) {
+		router.Use(tracingMiddleware(otel.GetTracerProvider().Tracer(tracerScope)))
 	}
 	router.Use(LoggingMiddleware(s.cfg))
 	router.Use(middleware.HandleErrors())

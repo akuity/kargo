@@ -11,6 +11,7 @@ import (
 	"github.com/kelseyhightower/envconfig"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -371,7 +372,7 @@ func startReconcileSpan(ctx context.Context, req ctrl.Request) (context.Context,
 func (r *RegularStageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, err error) {
 	ctx, span := startReconcileSpan(ctx, req)
 	defer func() {
-		telemetry.RecordError(span, err)
+		telemetry.RecordErrorCtx(ctx, span, err)
 		span.End()
 	}()
 
@@ -507,13 +508,13 @@ func (r *RegularStageReconciler) reconcile(
 	var requestRequeue bool
 	subReconcilers := []struct {
 		name      string
-		reconcile func() (kargoapi.StageStatus, error)
+		reconcile func(context.Context) (kargoapi.StageStatus, error)
 	}{
 		{
 			name: "syncing Promotions",
-			reconcile: func() (kargoapi.StageStatus, error) {
+			reconcile: func(subCtx context.Context) (kargoapi.StageStatus, error) {
 				status, hasPendingPromotions, err := r.syncPromotions(
-					ctx,
+					subCtx,
 					working,
 					autoPromotionEnabled,
 				)
@@ -531,8 +532,8 @@ func (r *RegularStageReconciler) reconcile(
 		},
 		{
 			name: "assessing health",
-			reconcile: func() (kargoapi.StageStatus, error) {
-				status := r.assessHealth(ctx, working)
+			reconcile: func(subCtx context.Context) (kargoapi.StageStatus, error) {
+				status := r.assessHealth(subCtx, working)
 				// Unknown health is a normal, expected transient state (e.g. waiting
 				// for Argo CD to reconcile after an operation). The Application watcher
 				// will re-enqueue the Stage when the relevant condition changes, so
@@ -543,13 +544,13 @@ func (r *RegularStageReconciler) reconcile(
 		},
 		{
 			name: "verifying Stage Freight",
-			reconcile: func() (kargoapi.StageStatus, error) {
-				status, err := r.verifyStageFreight(ctx, working, startTime, time.Now)
+			reconcile: func(subCtx context.Context) (kargoapi.StageStatus, error) {
+				status, err := r.verifyStageFreight(subCtx, working, startTime, time.Now)
 				if err != nil {
 					err = fmt.Errorf("failed to verify Stage Freight: %w", err)
 					// The pass ends here, so sync Freight now: a verification that
 					// cannot run must not keep the Freight out of currentlyIn.
-					if syncErr := r.syncFreight(ctx, working); syncErr != nil {
+					if syncErr := r.syncFreight(subCtx, working); syncErr != nil {
 						logger.Error(syncErr, "failed to sync Freight")
 					}
 				}
@@ -567,8 +568,8 @@ func (r *RegularStageReconciler) reconcile(
 			// Runs after verification so that one write per Freight records the
 			// Stage in both currentlyIn and verifiedIn.
 			name: "syncing Freight",
-			reconcile: func() (kargoapi.StageStatus, error) {
-				if err := r.syncFreight(ctx, working); err != nil {
+			reconcile: func(subCtx context.Context) (kargoapi.StageStatus, error) {
+				if err := r.syncFreight(subCtx, working); err != nil {
 					return working.Status, fmt.Errorf("failed to sync Freight: %w", err)
 				}
 				return working.Status, nil
@@ -581,10 +582,10 @@ func (r *RegularStageReconciler) reconcile(
 			// reads. Inserting a step between the two would let the effective
 			// holds go stale relative to the decision.
 			name: "computing effective auto-promotion holds",
-			reconcile: func() (kargoapi.StageStatus, error) {
+			reconcile: func(subCtx context.Context) (kargoapi.StageStatus, error) {
 				status := *working.Status.DeepCopy()
 				holds, err := r.computeEffectiveAutoPromotionHolds(
-					ctx,
+					subCtx,
 					working,
 					autoPromotionEnabled,
 				)
@@ -599,8 +600,8 @@ func (r *RegularStageReconciler) reconcile(
 		},
 		{
 			name: "auto-promoting Freight",
-			reconcile: func() (kargoapi.StageStatus, error) {
-				status, err := r.autoPromoteFreight(ctx, working, autoPromotionEnabled)
+			reconcile: func(subCtx context.Context) (kargoapi.StageStatus, error) {
+				status, err := r.autoPromoteFreight(subCtx, working, autoPromotionEnabled)
 				if err != nil {
 					err = fmt.Errorf("failed to auto-promote Freight: %w", err)
 				}
@@ -611,9 +612,12 @@ func (r *RegularStageReconciler) reconcile(
 	for _, subR := range subReconcilers {
 		logger.Debug(subR.name)
 
-		// Reconcile the Stage with the sub-reconciler.
+		// Reconcile the Stage with the sub-reconciler, in its own span.
 		var err error
-		newStatus, err = subR.reconcile()
+		subCtx, span := startSubReconcilerSpan(ctx, subR.name)
+		newStatus, err = subR.reconcile(subCtx)
+		telemetry.RecordErrorCtx(subCtx, span, err)
+		span.End()
 
 		// Summarize the conditions after each sub-reconciler to ensure that
 		// we have a consistent view of the Stage status.
@@ -1439,7 +1443,7 @@ func (r *RegularStageReconciler) autoPromoteFreight(
 		// Promotion. The defaulting webhook fills in the rest from the Stage's
 		// PromotionTemplate.
 		promotion := api.NewMinimalPromotion(stage, candidate.Name)
-		if err = r.client.Create(ctx, promotion); err != nil {
+		if err = r.createAutoPromotion(ctx, promotion, &candidate); err != nil {
 			// An admission webhook may deny the create. Tolerate this as a
 			// non-error: nothing is persisted, so this reconcile moves on, and a
 			// later one re-derives and re-attempts the auto-promotion once the
@@ -1485,6 +1489,43 @@ func (r *RegularStageReconciler) autoPromoteFreight(
 	}
 
 	return newStatus, nil
+}
+
+// startSubReconcilerSpan starts the span for the sub-reconciler named name.
+func startSubReconcilerSpan(
+	ctx context.Context,
+	name string,
+) (context.Context, trace.Span) {
+	if !telemetry.CategoryEnabled(telemetry.CategoryStage) {
+		return ctx, noop.Span{}
+	}
+	return telemetry.StartSpan(ctx, tracer, "Stage: "+name)
+}
+
+// createAutoPromotion creates an auto-promotion in a span. An admission
+// webhook denial, which autoPromoteFreight handles, and a canceled context
+// are not the span's error.
+func (r *RegularStageReconciler) createAutoPromotion(
+	ctx context.Context,
+	promotion *kargoapi.Promotion,
+	candidate *kargoapi.Freight,
+) (err error) {
+	ctx, span := telemetry.StartSpanIn(ctx, telemetry.CategoryStage, tracer, "Create Promotion")
+	defer func() {
+		if !apierrors.IsForbidden(err) {
+			telemetry.RecordErrorCtx(ctx, span, err)
+		}
+		span.End()
+	}()
+	if span.IsRecording() {
+		span.SetAttributes(telemetry.FreightKey.String(candidate.Name))
+		span.SetAttributes(telemetry.FreightDetailAttributes(candidate)...)
+	}
+	if err = r.client.Create(ctx, promotion); err != nil {
+		return err
+	}
+	span.SetAttributes(telemetry.PromotionKey.String(promotion.Name))
+	return nil
 }
 
 // stageAwaitingFreightForOrigin reports whether this reconcile pass has already

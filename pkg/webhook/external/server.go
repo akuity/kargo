@@ -8,9 +8,12 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 // webhookSpanName is the name of the server span recorded for each inbound
@@ -18,6 +21,9 @@ import (
 // path would make them impossible to aggregate; the path is recorded as an
 // attribute instead.
 const webhookSpanName = "Receive webhook"
+
+// unmatchedPath is recorded as url.path until the request matches a receiver.
+const unmatchedPath = "{unmatched}"
 
 type server struct {
 	cfg    ServerConfig
@@ -51,10 +57,14 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 	mux.HandleFunc("/", s.route)
 
 	var handler http.Handler = mux
-	if s.cfg.TracingEnabled {
+	if s.cfg.TracingEnabled && telemetry.CategoryEnabled(telemetry.CategoryWebhooks) {
 		// Health checks are frequent and uninteresting, so they are not traced.
+		// Senders' trace context is linked to, never a parent.
 		handler = otelhttp.NewHandler(
-			mux,
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				trace.SpanFromContext(r.Context()).SetAttributes(semconv.URLPath(unmatchedPath))
+				mux.ServeHTTP(w, r.WithContext(telemetry.ContextWithLogValues(r.Context())))
+			}),
 			webhookSpanName,
 			otelhttp.WithSpanNameFormatter(func(string, *http.Request) string {
 				return webhookSpanName
@@ -62,6 +72,7 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 			otelhttp.WithFilter(func(r *http.Request) bool {
 				return r.URL.Path != "/healthz"
 			}),
+			otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
 		)
 	}
 
