@@ -108,6 +108,21 @@ func TestTokenCache_Authenticate(t *testing.T) {
 			},
 		},
 		{
+			// A token is expired at its exp, but the LRU cache still answers
+			// at the instant its entry expires.
+			name:  "token is not served at its expiry",
+			next:  &countingAuthenticator{id: kubeUser, ok: true},
+			token: expiringAt(t, start.Add(30*time.Second)),
+			assert: func(t *testing.T, next *countingAuthenticator, c *tokenCache, clock *fakeClock, token string) {
+				_, _, err := c.Authenticate(t.Context(), token)
+				require.NoError(t, err)
+				clock.now = start.Add(30 * time.Second).Truncate(time.Second)
+				_, _, err = c.Authenticate(t.Context(), token)
+				require.NoError(t, err)
+				require.Equal(t, 2, next.calls)
+			},
+		},
+		{
 			name:  "already expired token is not remembered",
 			next:  &countingAuthenticator{id: kubeUser, ok: true},
 			token: expiringAt(t, start.Add(-time.Second)),

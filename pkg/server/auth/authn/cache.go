@@ -65,29 +65,47 @@ func (c *tokenCache) Authenticate(
 ) (user.Identity, bool, error) {
 	key := sha256.Sum256([]byte(rawToken))
 	if cached, hit := c.cache.Get(key); hit {
-		if id, ok := cached.(user.Identity); ok {
-			return id, true, nil
+		if e, ok := cached.(tokenCacheEntry); ok && e.liveAt(c.clock.Now()) {
+			return e.id, true, nil
 		}
 	}
 	id, ok, err := c.next.Authenticate(ctx, rawToken)
 	if err != nil || !ok {
 		return id, ok, err
 	}
-	if ttl := c.ttlFor(rawToken); ttl > 0 {
-		c.cache.Add(key, id, ttl)
+	e := tokenCacheEntry{id: id, expiresAt: expiryOf(rawToken)}
+	ttl := c.ttl
+	if !e.expiresAt.IsZero() {
+		ttl = min(ttl, e.expiresAt.Sub(c.clock.Now()))
+	}
+	if ttl > 0 {
+		c.cache.Add(key, e, ttl)
 	}
 	return id, true, nil
 }
 
-// ttlFor returns how long an accepted token may be remembered: the cache's
-// TTL, or less if the token expires sooner. The token has been verified by
-// now, so its expiry can be believed.
-func (c *tokenCache) ttlFor(rawToken string) time.Duration {
+// tokenCacheEntry is the Identity a token resolved to and the token's expiry,
+// checked on every hit: the cache's TTL starts from a later clock reading.
+type tokenCacheEntry struct {
+	id user.Identity
+	// expiresAt is zero for a token without an expiry.
+	expiresAt time.Time
+}
+
+// liveAt reports whether the token is unexpired at now. Like golang-jwt, it
+// treats a token as expired at its exp.
+func (e tokenCacheEntry) liveAt(now time.Time) bool {
+	return e.expiresAt.IsZero() || now.Before(e.expiresAt)
+}
+
+// expiryOf returns when a token expires, or zero if it has no expiry. The
+// token has been verified by now, so its expiry can be believed.
+func expiryOf(rawToken string) time.Time {
 	claims, ok := unverifiedClaims(rawToken)
 	if !ok || claims.ExpiresAt == nil {
-		return c.ttl
+		return time.Time{}
 	}
-	return min(c.ttl, claims.ExpiresAt.Sub(c.clock.Now()))
+	return claims.ExpiresAt.Time
 }
 
 type realClock struct{}
