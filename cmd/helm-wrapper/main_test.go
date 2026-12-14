@@ -59,13 +59,6 @@ func TestCheckArgs(t *testing.T) {
 			},
 		},
 		{
-			name: "version with -c and --short",
-			args: []string{"version", "-c", "--short"},
-			assert: func(t *testing.T, err error) {
-				require.NoError(t, err)
-			},
-		},
-		{
 			name: "version with --short",
 			args: []string{"version", "--short"},
 			assert: func(t *testing.T, err error) {
@@ -167,6 +160,18 @@ func TestCheckArgs(t *testing.T) {
 					err,
 					`helm-wrapper: refusing argument "--e2e-not-a-flag": `+
 						`Kustomize never passes it to "helm pull"`,
+				)
+			},
+		},
+		{
+			name: "version with -c",
+			args: []string{"version", "-c", "--short"},
+			assert: func(t *testing.T, err error) {
+				require.EqualError(
+					t,
+					err,
+					`helm-wrapper: refusing argument "-c": `+
+						`Kustomize never passes it to "helm version"`,
 				)
 			},
 		},

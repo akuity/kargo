@@ -36,7 +36,7 @@ far:
 
 **ship**
 - `Dockerfile` -- every `FROM ... golang:<ver>-<variant>` stage
-  (`back-end-builder`, `helm-builder`)
+  (`back-end-builder`)
 - `.github/workflows/release.yaml` -- `image: &golangImage golang:<ver>-...`
   and the `actions/setup-go` step's `go-version:`
 - `.github/workflows/ci.yaml` -- the `build-cli` job's `container.image`
