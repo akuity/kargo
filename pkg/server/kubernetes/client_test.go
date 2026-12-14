@@ -519,6 +519,51 @@ func TestGetAuthorizedClient(t *testing.T) {
 	}
 }
 
+// twoSubjects stands in for an OIDC user mapped to two ServiceAccounts.
+type twoSubjects struct{ user.KubernetesUser }
+
+func (twoSubjects) Subjects(authv1.ResourceAttributes) []user.Subject {
+	return []user.Subject{{Username: "refused"}, {Username: "allowed"}}
+}
+
+type authorizerFunc func(user.Subject) (bool, error)
+
+func (f authorizerFunc) Authorize(
+	_ context.Context,
+	subject user.Subject,
+	_ authv1.ResourceAttributes,
+) (bool, error) {
+	return f(subject)
+}
+
+func TestGetAuthorizedClient_refusedSubject(t *testing.T) {
+	t.Parallel()
+	internalClient := fake.NewClientBuilder().Build()
+	// A subject refused without a decision does not stop the next one from
+	// being tried.
+	authorizer := authorizerFunc(func(s user.Subject) (bool, error) {
+		if s.Username == "refused" {
+			return false, apierrors.NewForbidden(
+				schema.GroupResource{},
+				"",
+				errors.New("authorization evaluation error"),
+			)
+		}
+		return true, nil
+	})
+	ctx := user.ContextWithIdentity(t.Context(), twoSubjects{})
+	client, err := getAuthorizedClient(authorizer)(
+		ctx,
+		internalClient,
+		"get",
+		schema.GroupVersionResource{},
+		"",
+		libClient.ObjectKey{},
+	)
+	require.NoError(t, err)
+	require.Same(t, internalClient, client)
+}
+
 func TestConfigureQPSBurst(t *testing.T) {
 
 	const exemptUID = "exempt-uid"

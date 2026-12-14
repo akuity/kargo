@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	authv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -32,7 +33,7 @@ func TestSubjectAccessReviewer_Authorize(t *testing.T) {
 	}
 	testCases := []struct {
 		name      string
-		allowed   bool
+		status    authv1.SubjectAccessReviewStatus
 		createErr error
 		assert    func(*testing.T, bool, error)
 	}{
@@ -53,11 +54,33 @@ func TestSubjectAccessReviewer_Authorize(t *testing.T) {
 			},
 		},
 		{
-			name:    "allowed",
-			allowed: true,
+			name:   "allowed",
+			status: authv1.SubjectAccessReviewStatus{Allowed: true},
 			assert: func(t *testing.T, allowed bool, err error) {
 				require.NoError(t, err)
 				require.True(t, allowed)
+			},
+		},
+		{
+			name: "allowed despite an evaluation error",
+			status: authv1.SubjectAccessReviewStatus{
+				Allowed:         true,
+				EvaluationError: "role \"gone\" not found",
+			},
+			assert: func(t *testing.T, allowed bool, err error) {
+				require.NoError(t, err)
+				require.True(t, allowed)
+			},
+		},
+		{
+			name: "no decision because of an evaluation error",
+			status: authv1.SubjectAccessReviewStatus{
+				EvaluationError: "webhook authorizer timed out",
+			},
+			assert: func(t *testing.T, allowed bool, err error) {
+				require.True(t, apierrors.IsForbidden(err))
+				require.ErrorContains(t, err, "webhook authorizer timed out")
+				require.False(t, allowed)
 			},
 		},
 	}
@@ -87,7 +110,7 @@ func TestSubjectAccessReviewer_Authorize(t *testing.T) {
 							Groups:             subject.Groups,
 							Extra:              subject.Extra,
 						}, review.Spec)
-						review.Status.Allowed = testCase.allowed
+						review.Status = testCase.status
 						return nil
 					},
 				},
