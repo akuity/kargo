@@ -68,8 +68,12 @@ export const GraphFilters = (props: GraphFiltersProps) => {
 
         <Segmented
           // The stock track is about the color of this translucent toolbar
-          // in both themes; darken it so the switch reads as one control.
-          className='!bg-black/[0.08] dark:!bg-black/30'
+          // in both themes; darken it so the switch reads as one control. The
+          // dark edge is inset so it adds no height.
+          className={classNames(
+            '!bg-black/[0.08] dark:!bg-black/70',
+            'dark:ring-1 dark:ring-inset dark:ring-white/10'
+          )}
           value={props.pipelineView}
           options={[
             { value: 'graph', icon: <FontAwesomeIcon icon={faCircleNodes} /> },

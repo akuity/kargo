@@ -125,6 +125,7 @@ export const DisplaySettingsButton = (props: DisplaySettingsButtonProps) => {
     <Popover
       trigger='click'
       placement='bottomRight'
+      arrow={{ pointAtCenter: true }}
       open={open}
       onOpenChange={setOpen}
       content={

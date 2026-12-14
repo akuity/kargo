@@ -1,4 +1,5 @@
 import { Alert, Collapse, CollapseProps } from 'antd';
+import classNames from 'classnames';
 import { Dispatch, SetStateAction, useEffect, useMemo } from 'react';
 
 import { useExtensionsContext } from '@ui/extensions/extensions-context';
@@ -146,7 +147,8 @@ export const PromotionSteps = (props: PromotionStepsProps) => {
         <Collapse
           expandIconPlacement='end'
           bordered={false}
-          className='[&_.ant-collapse-title]:min-w-0'
+          // The parent collapse already shades this; don't shade it twice.
+          className='[&_.ant-collapse-title]:min-w-0 !bg-transparent'
           items={stepItems}
           activeKey={activeKeys}
           onChange={onActiveKeysChange}
@@ -171,7 +173,11 @@ export const PromotionSteps = (props: PromotionStepsProps) => {
         bordered={false}
         // antd sizes the header text `flex: auto` with no min-width, so a long
         // step description can't truncate unless the wrapper may shrink.
-        className='[&_.ant-collapse-title]:min-w-0'
+        // Borderless drops the outline too; restore it (! beats antd's border: 0).
+        className={classNames(
+          '[&_.ant-collapse-title]:min-w-0',
+          '!border !border-solid !border-[color:var(--kargo-color-border-secondary)]'
+        )}
         items={items}
         activeKey={activeKeys}
         onChange={onActiveKeysChange}

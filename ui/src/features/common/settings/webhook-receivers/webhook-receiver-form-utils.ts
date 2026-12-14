@@ -77,14 +77,29 @@ export const webhookReceiverFormSchema = z
 
     // which keys a Secret must carry depends on the receiver type, so the
     // requirement cannot be expressed on the field itself
-    for (const { dataKey } of receiverType(values.type)?.secrets ?? []) {
-      if (!values.secretData[dataKey]?.trim()) {
-        ctx.addIssue({
-          code: 'custom',
-          message: validatorMessages.required,
-          path: ['secretData', dataKey]
-        });
+    const type = receiverType(values.type);
+    const dataKeys = (type?.secrets ?? []).map(({ dataKey }) => dataKey);
+    const missing = dataKeys.filter((dataKey) => !values.secretData[dataKey]?.trim());
+
+    if (type?.secretsRequired === 'any') {
+      if (dataKeys.length > 0 && missing.length === dataKeys.length) {
+        for (const dataKey of dataKeys) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `At least one of ${dataKeys.join(' or ')} is required`,
+            path: ['secretData', dataKey]
+          });
+        }
       }
+      return;
+    }
+
+    for (const dataKey of missing) {
+      ctx.addIssue({
+        code: 'custom',
+        message: validatorMessages.required,
+        path: ['secretData', dataKey]
+      });
     }
   });
 
@@ -96,6 +111,13 @@ export type WebhookReceiverFormValues = z.infer<typeof webhookReceiverFormSchema
  */
 export const emptySecretData = (type: string): Record<string, string> =>
   Object.fromEntries((receiverType(type)?.secrets ?? []).map(({ dataKey }) => [dataKey, '']));
+
+/**
+ * The Secret data to submit: keys left blank are dropped, since the presence of
+ * a key, not its value, is what tells a receiver which checks to perform.
+ */
+export const filledSecretData = (data: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => value.trim() !== ''));
 
 export const formValuesFromWebhookReceiver = (
   config?: WebhookReceiverConfig

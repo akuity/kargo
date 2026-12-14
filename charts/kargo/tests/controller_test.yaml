@@ -136,6 +136,11 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.initContainers[0].args[0]
           pattern: update-ca-certificates
+      # Only certs, never anything else a source file holds, reach the trust
+      # store
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: BEGIN CERTIFICATE
       - equal:
           path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
           value:

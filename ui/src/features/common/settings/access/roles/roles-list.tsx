@@ -134,7 +134,7 @@ export const RolesList = ({ project = '', systemLevel = false }: Props) => {
                 <FontAwesomeIcon
                   icon={rulesCount > 0 ? faInfoCircle : faQuestionCircle}
                   className={classNames({
-                    'cursor-pointer text-blue-500': rulesCount > 0,
+                    'cursor-pointer text-[color:var(--kargo-color-link)]': rulesCount > 0,
                     'text-gray-200': rulesCount === 0
                   })}
                   onClick={() => {

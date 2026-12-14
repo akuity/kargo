@@ -5,10 +5,9 @@ import { StageFreight } from '@ui/features/project/pipelines/nodes/stage-freight
 import { isStageControlFlow } from '@ui/features/project/pipelines/nodes/stage-meta-utils';
 import { Stage } from '@ui/gen/api/v2/models';
 
-// The well is cut down to the color of the page, as it is in a node. On dark
-// a node lifts it a little off the page, which against the table's darker
-// tone would leave it barely set apart from the row.
-const wellStyle = { '--stage-freight-bg': 'var(--kargo-color-bg-layout)' } as CSSProperties;
+// On dark a node lifts the well off the page, which would barely show against
+// the table's darker tone, so here it keeps the page color.
+const wellStyle = { '--stage-freight-bg': 'var(--kargo-well-bg)' } as CSSProperties;
 
 export const versionColumn = (): ColumnType<Stage> => ({
   title: 'Version',

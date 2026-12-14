@@ -156,7 +156,7 @@
     margin: calc(var(--stage-head-pull, 8px) * -1) -10px 0;
     padding: var(--stage-head-pull, 8px) 10px 8px;
     border-radius: 7px 7px 0 0;
-    background: color-mix(in srgb, var(--stage-accent) 6%, transparent);
+    background: color-mix(in srgb, var(--stage-accent) 10%, transparent);
 }
 
 // A Stage with no color -- one carrying control flow, or any Stage at all
@@ -166,8 +166,7 @@
     border-bottom: 1px solid var(--kargo-color-border-secondary, #f0f0f0);
 }
 
-// The same wash that reads as a tint on a white card barely registers against
-// a dark one, so it is given more of the hue there.
+// The hue glows on a dark card, so dark takes less of it.
 :root[data-theme='dark'] .header {
     background: color-mix(in srgb, var(--stage-accent) 9%, transparent);
 }
@@ -264,7 +263,7 @@ a.menuLink:hover {
 // beside a failed verification.
 a.statusLink {
     flex: none;
-    color: var(--kargo-color-link, #1677ff);
+    color: var(--kargo-color-link, #1d39c4);
     font-size: 10px;
     line-height: 17px;
     white-space: nowrap;
@@ -347,16 +346,16 @@ a.statusValueLink {
     color: inherit;
 }
 
-// The freight the Stage is carrying sits in a well cut into the card, down to
-// the color of the page behind it, so it reads as the node's payload rather
-// than as one more row of status. Its pager is styled here rather than under
-// the node, since the well also stands on its own in the pipeline list's
-// Version column. The list's table is a darker tone than a card on dark, so
-// it sets --stage-freight-bg to keep the well clear of it.
+// The freight the Stage is carrying sits in a well cut into the card, so it
+// reads as the node's payload rather than as one more row of status. Its pager
+// is styled here rather than under the node, since the well also stands on its
+// own in the pipeline list's Version column. The list's table is a darker tone
+// than a card on dark, so it sets --stage-freight-bg to keep the well clear of
+// it.
 .freight {
     padding: 8px 9px;
     border-radius: 8px;
-    background: var(--stage-freight-bg, var(--kargo-color-bg-layout, #f5f5f5));
+    background: var(--stage-freight-bg, var(--kargo-well-bg, #f7f8fa));
 
     // The arrows stay small to look at but are a comfortable target: the box
     // is 20px square, and the negative block margin keeps that from pushing
@@ -453,7 +452,7 @@ a.statusValueLink {
     height: 24px;
     padding: 0 8px;
     border-radius: 6px;
-    color: var(--kargo-color-link, #1677ff);
+    color: var(--kargo-color-link, #1d39c4);
     background: color-mix(in srgb, currentColor 12%, transparent);
     transition: background 0.1s ease;
 }
@@ -522,6 +521,6 @@ a.footerLink:hover {
 // the part that looks like the link. Set on the span rather than the anchor,
 // it holds through the anchor's hover state as well.
 .footerTime {
-    font-weight: 600;
-    color: var(--kargo-color-link, #1677ff);
+    font-weight: 500;
+    color: var(--kargo-color-link, #1d39c4);
 }

@@ -230,8 +230,12 @@ const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
             <span>{freightName}</span>
           )}
           {freightDiscoveredAt && (
-            <Typography.Text type='secondary' title={freightDiscoveredAt.toString()}>
-              {formatDistanceToNow(freightDiscoveredAt, { addSuffix: true })}
+            <Typography.Text
+              type='secondary'
+              className='text-xs'
+              title={freightDiscoveredAt.toString()}
+            >
+              discovered {formatDistanceToNow(freightDiscoveredAt, { addSuffix: true })}
             </Typography.Text>
           )}
         </Flex>

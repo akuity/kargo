@@ -24,7 +24,7 @@ export const opaqueEdgeStyle = (style: CSSProperties = {}): CSSProperties => {
 
   return {
     ...style,
-    stroke: `color-mix(in srgb, ${style.stroke} ${percent}%, var(--kargo-color-bg-layout, #f7f8fa))`,
+    stroke: `color-mix(in srgb, ${style.stroke} ${percent}%, var(--kargo-color-bg-layout, #f2f3f6))`,
     strokeOpacity: 1,
     filter: undefined
   };
