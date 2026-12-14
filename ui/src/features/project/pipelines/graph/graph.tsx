@@ -20,6 +20,7 @@ import { GraphContext } from '../context/graph-context';
 import { StackedNodes } from '../nodes/stacked-nodes';
 
 import { CustomRepoSubscriptionNode, CustomStageNode, CustomWarehouseNode } from './custom-node';
+import { getLayoutKey } from './layout-graph';
 import { repoSubscriptionIndexer, stageIndexer, warehouseIndexer } from './node-indexer';
 import { useEventsWatcher } from './use-events-watcher';
 import { reactFlowNodeConstants, useReactFlowPipelineGraph } from './use-pipeline-graph';
@@ -72,6 +73,24 @@ export const Graph = (props: GraphProps) => {
     return () => clearTimeout(timer);
   }, []);
 
+  // The graph is laid out again only when what the layout is built from
+  // changes, e.g. a Stage or Warehouse is added or deleted, or a Stage's
+  // sources are edited. Any other change the watch events bring is taken into
+  // the nodes where they are, below. Laying out replaces every node, which has
+  // React Flow measure each one again, and a watch event landing in between
+  // can leave a node without its edges or hidden.
+  const layoutKey = useMemo(
+    () => getLayoutKey(props.stages, props.warehouses),
+    [props.stages, props.warehouses]
+  );
+  const laidOutKey = useRef(layoutKey);
+  useEffect(() => {
+    if (laidOutKey.current !== layoutKey) {
+      laidOutKey.current = layoutKey;
+      setRedraw((prev) => !prev);
+    }
+  }, [layoutKey]);
+
   const graph = useReactFlowPipelineGraph(
     props.stages,
     props.warehouses,
@@ -83,7 +102,7 @@ export const Graph = (props: GraphProps) => {
     filterContext?.preferredFilter?.hideSubscriptions
   );
 
-  const [nodes, setNodes] = useNodesState(graph.nodes);
+  const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
 
   // useLayoutEffect fires synchronously after DOM mutations but before the browser
   // paints. This prevents the one-frame intermediate state where node content has
@@ -114,13 +133,6 @@ export const Graph = (props: GraphProps) => {
           })
         );
 
-        // A stage without an existing node is new and needs a full relayout.
-        if (stages.some((stage) => !nodes.find((n) => n.id === stageIndexer.index(stage)))) {
-          setTimeout(() => {
-            setRedraw((prev) => !prev);
-          });
-        }
-
         for (const stage of stages) {
           queryCache.imageStageMatrix.update(stage);
         }
@@ -145,17 +157,6 @@ export const Graph = (props: GraphProps) => {
             return node;
           })
         );
-
-        // A warehouse without an existing node is new and needs a full relayout.
-        if (
-          warehouses.some(
-            (warehouse) => !nodes.find((n) => n.id === warehouseIndexer.index(warehouse))
-          )
-        ) {
-          setTimeout(() => {
-            setRedraw((prev) => !prev);
-          });
-        }
 
         queryCache.freight.refetch(props.project);
       }
@@ -307,6 +308,10 @@ export const Graph = (props: GraphProps) => {
         maxZoom={1.4}
         onlyRenderVisibleElements
         panOnDrag
+        // Sizes only, so that a node replaced by a watch event keeps them.
+        // Without them React Flow drops the node's handles, and measures the
+        // node again.
+        onNodesChange={(changes) => onNodesChange(changes.filter((c) => c.type === 'dimensions'))}
         onInit={(inst) => (reactFlowInstance.current = inst)}
       >
         {filterContext?.preferredFilter?.showMinimap && (
