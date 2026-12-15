@@ -118,8 +118,9 @@ Generate the base URL for the API service.
 
 {{/*
 Generate the address at which the controller reaches the API server, from
-which it reads Targets: the operator's, else the API server's internal Service
-when the chart installs one. Empty when there is neither.
+which it reads database records: the operator's, else the API server's internal
+Service when the chart installs one. Fails rendering when there is neither,
+since the controller cannot start without an API server.
 */}}
 {{- define "kargo.controller.apiServerAddress" -}}
 {{- if .Values.controller.apiServer.address -}}
@@ -130,6 +131,8 @@ when the chart installs one. Empty when there is neither.
 {{- else -}}
 {{- printf "http://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- end -}}
+{{- else -}}
+{{- fail "controller.apiServer.address must be set when api.enabled is false: the controller requires an API server to connect to" -}}
 {{- end -}}
 {{- end -}}
 
