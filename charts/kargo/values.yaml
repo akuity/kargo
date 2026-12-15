@@ -1623,11 +1623,13 @@ webhooksServer:
     #   -----END CERTIFICATE-----
 
 ## @section Database
-## Kargo's API server, management controller, Kubernetes webhooks server, and
-## garbage collector use a PostgreSQL database: These
+## Kargo requires a PostgreSQL database. The API server, management
+## controller, Kubernetes webhooks server, and garbage collector use it
+## directly; the controller reaches it only through the API server. These
 ## settings provide that database, either the minimal PostgreSQL bundled with
 ## the chart or a reference to an external one, and point the components that
-## use it at whichever is configured.
+## use it at whichever is configured. One of the two must be configured: the
+## chart fails to render without a database.
 database:
   migrations:
     ## @param database.migrations.enabled Whether to run a Job that applies pending database schema migrations on every install and upgrade. It runs the Kargo image's `migrate` subcommand against whichever database is configured below, waits for the database to accept connections, and serializes with any concurrent runner against the same schema on a lock keyed on that schema. It is an ordinary Job rather than a Helm hook so that it also works when the chart is rendered with `helm template`, for example by Argo CD. Disable it to apply migrations some other way, for example from a pipeline that manages schema changes with its own approvals; Kargo's components refuse to serve against a schema that is behind the version they expect.
@@ -1693,7 +1695,7 @@ database:
     ## @param database.migrations.securityContext Security context for the migration Job's container. Defaults to `global.securityContext`.
     securityContext: {}
   postgres:
-    ## @param database.postgres.enabled Whether to run the PostgreSQL bundled with the chart: a single, minimally configurable instance meant for evaluation and development. It has no replication, backups, or tuning and is not suitable for production. Disable it and set `database.external.secretName` to use your own database.
+    ## @param database.postgres.enabled Whether to run the PostgreSQL bundled with the chart: a single, minimally configurable instance meant for evaluation and development. It has no replication, backups, or tuning and is not suitable for production. Disable it and set `database.external.secretName` to use your own database. One of the two must be set: the chart fails to render without a database.
     enabled: true
     image:
       ## @param database.postgres.image.repository Image repository of the bundled PostgreSQL.
@@ -1786,7 +1788,7 @@ database:
       seccompProfile:
         type: RuntimeDefault
   external:
-    ## @param database.external.secretName Name of an existing Secret in Kargo's namespace that holds the connection string of an external PostgreSQL database under the key named by `database.external.secretKey`. Cannot be combined with `database.postgres.enabled`.
+    ## @param database.external.secretName Name of an existing Secret in Kargo's namespace that holds the connection string of an external PostgreSQL database under the key named by `database.external.secretKey`. Cannot be combined with `database.postgres.enabled`, and must be set when it is `false`.
     secretName: ""
     ## @param database.external.secretKey Key within the Secret named by `database.external.secretName` that holds the connection string.
     secretKey: connectionString

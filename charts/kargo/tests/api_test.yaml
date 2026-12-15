@@ -221,21 +221,13 @@ tests:
             name: DATABASE_HOST
           any: true
 
-  - it: sets no database environment when no database is configured
+  - it: fails when no database is configured
     template: templates/api/deployment.yaml
     set:
       database.postgres.enabled: false
     asserts:
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: DATABASE_URL
-          any: true
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: DATABASE_HOST
-          any: true
+      - failedTemplate:
+          errorPattern: a database is required
 
   - it: is not rendered when the API is disabled
     template: templates/api/deployment.yaml

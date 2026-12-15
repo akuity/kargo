@@ -423,10 +423,11 @@ app.kubernetes.io/component: migrations
 
 {{/*
 kargo.migrations.enabled returns "true" when the migration Job should be
-rendered: migrations are enabled and there is a database to migrate.
+rendered: workloads are installed and migrations are enabled. A database is
+always configured when the Job renders, since kargo.database.env requires one.
 */}}
 {{- define "kargo.migrations.enabled" -}}
-{{- if and .Values.workloads.install .Values.database.migrations.enabled (or .Values.database.postgres.enabled .Values.database.external.secretName) -}}
+{{- if and .Values.workloads.install .Values.database.migrations.enabled -}}
 true
 {{- end -}}
 {{- end -}}
@@ -534,8 +535,8 @@ at the database, for every component that uses one: the bundled PostgreSQL
 when it is enabled, otherwise the external database's connection string.
 For the bundled database the binary composes the connection string from
 these parts, escaping the password, which a $(VAR) reference could not.
-Renders nothing when no database is configured, which leaves database
-features disabled.
+Fails rendering when no database is configured: the components that use one
+cannot start without it.
 */}}
 {{- define "kargo.database.env" -}}
 {{- if .Values.database.postgres.enabled }}
@@ -560,6 +561,8 @@ features disabled.
     secretKeyRef:
       name: {{ .Values.database.external.secretName }}
       key: {{ .Values.database.external.secretKey }}
+{{- else }}
+{{- fail "a database is required: set database.postgres.enabled to use the bundled PostgreSQL, or set database.external.secretName to use an external database" }}
 {{- end }}
 {{- end -}}
 
