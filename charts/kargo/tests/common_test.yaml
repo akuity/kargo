@@ -56,6 +56,55 @@ tests:
           count: 0
 
 ---
+suite: common/freight-admission-policy.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/common/freight-admission-policy.yaml
+tests:
+  - it: renders the policy and its binding by default
+    asserts:
+      - hasDocuments:
+          count: 2
+      - documentIndex: 0
+        isKind:
+          of: ValidatingAdmissionPolicy
+      - documentIndex: 1
+        isKind:
+          of: ValidatingAdmissionPolicyBinding
+      - documentIndex: 1
+        equal:
+          path: spec.policyName
+          value: kargo-block-freight-writes
+
+  - it: blocks creates and updates of freights and their status
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.matchConstraints.resourceRules
+          value:
+          - apiGroups: ["kargo.akuity.io"]
+            apiVersions: ["v1alpha1"]
+            resources: ["freights", "freights/status"]
+            operations: ["CREATE", "UPDATE"]
+
+  - it: applies global annotations
+    set:
+      global.annotations:
+        foo: bar
+    asserts:
+      - equal:
+          path: metadata.annotations.foo
+          value: bar
+
+  - it: is not rendered when the data plane is not installed
+    set:
+      dataPlane.install: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+---
 suite: common/cert-issuer.yaml
 values:
   - ../test/values-unittest.yaml

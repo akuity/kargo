@@ -18,6 +18,15 @@ rules:
   - exempt
   verbs:
   - get
+# Be able to check if freight blocking admission policy is in place.
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingadmissionpolicybindings
+  resourceNames:
+  - kargo-block-freight-writes
+  verbs:
+  - get
 - apiGroups:
   - ""
   resources:
