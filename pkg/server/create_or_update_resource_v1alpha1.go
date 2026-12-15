@@ -44,9 +44,10 @@ func (s *server) CreateOrUpdateResource(
 			// spoofed value could bypass authorization there. Confirm real scope via
 			// the RESTMapper before trusting it.
 			if namespaced, err := s.client.IsObjectNamespaced(&resource); err == nil && namespaced {
-				// Creating the Project made the user its owner/admin, but RBAC for it
-				// is wired up asynchronously by the management controller. Use the API
-				// server's own permissions here so this isn't blocked by that race.
+				// Creating the Project made the user its admin, because Kargo also
+				// created its namespace, but RBAC for it is wired up asynchronously
+				// by the management controller. Use the API server's own permissions
+				// here so this isn't blocked by that race.
 				cl = s.client.InternalClient()
 			}
 		}
@@ -54,9 +55,14 @@ func (s *server) CreateOrUpdateResource(
 		if err != nil && len(resources) == 1 {
 			return nil, err
 		}
-		// If we just created a Project successfully, keep track of this Project
-		// being one that was created in the course of this API call.
-		if err == nil && result.CreatedResourceManifest != nil && resource.GroupVersionKind() == projectGVK {
+		// If we just created a Project successfully, along with its namespace,
+		// keep track of this Project being one that was created in the course of
+		// this API call. resource now reflects the Project as the Kubernetes API
+		// server returned it, including the annotation set by its mutating
+		// webhook.
+		if err == nil && result.CreatedResourceManifest != nil &&
+			resource.GroupVersionKind() == projectGVK &&
+			isNamespaceCreated(&resource) {
 			createdProjects[resource.GetName()] = struct{}{}
 		}
 		// Convert to protobuf result
