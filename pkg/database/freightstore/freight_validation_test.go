@@ -1,12 +1,19 @@
 package freightstore
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/indexer"
 )
 
 // Copied from pkg/webhook/kubernetes/freight along with validateFreightArtifacts.
@@ -280,6 +287,94 @@ func TestValidateFreightArtifacts(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			errs := validateFreightArtifacts(testCase.freight, testCase.warehouse)
 			testCase.assertions(t, errs)
+		})
+	}
+}
+
+func TestValidateDelete(t *testing.T) {
+	const (
+		testProject = "fake-project"
+		freightName = "fake-freight"
+	)
+	scheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+
+	freight := &kargoapi.Freight{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: freightName},
+	}
+	// newStage returns a Stage whose current Freight is the named piece.
+	newStage := func(namespace, name, currentFreight string) *kargoapi.Stage {
+		return &kargoapi.Stage{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+			Status: kargoapi.StageStatus{
+				FreightHistory: kargoapi.FreightHistory{{
+					Freight: map[string]kargoapi.FreightReference{
+						"fake-warehouse": {Name: currentFreight},
+					},
+				}},
+			},
+		}
+	}
+	// newIndexedClient returns a client holding the given objects, with
+	// Stages indexed by their current Freight.
+	newIndexedClient := func(objects ...client.Object) client.Client {
+		return fake.NewClientBuilder().
+			WithScheme(scheme).
+			WithObjects(objects...).
+			WithIndex(&kargoapi.Stage{}, indexer.StagesByFreightField, indexer.StagesByFreight).
+			Build()
+	}
+
+	testCases := []struct {
+		name      string
+		k8sClient client.Client
+		assert    func(*testing.T, error)
+	}{
+		{
+			name:      "error listing Stages",
+			k8sClient: fake.NewClientBuilder().WithScheme(scheme).Build(),
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "list stages")
+			},
+		},
+		{
+			name:      "no Stages",
+			k8sClient: newIndexedClient(),
+			assert: func(t *testing.T, err error) {
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "Freight is not current in any Stage",
+			k8sClient: newIndexedClient(
+				newStage(testProject, "fake-stage", "other-freight"),
+				// Stages in other Projects are not considered.
+				newStage("other-project", "fake-stage", freightName),
+			),
+			assert: func(t *testing.T, err error) {
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "Freight is current in Stages",
+			k8sClient: newIndexedClient(
+				newStage(testProject, "fake-stage-a", freightName),
+				newStage(testProject, "fake-stage-b", freightName),
+				newStage(testProject, "fake-stage-c", "other-freight"),
+			),
+			assert: func(t *testing.T, err error) {
+				require.True(t, apierrors.IsForbidden(err), err)
+				require.ErrorContains(t, err, `"fake-stage-a"`)
+				require.ErrorContains(t, err, `"fake-stage-b"`)
+				require.NotContains(t, err.Error(), `"fake-stage-c"`)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			s := &store{k8sClient: testCase.k8sClient}
+			testCase.assert(t, s.validateDelete(context.Background(), freight))
 		})
 	}
 }

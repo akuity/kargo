@@ -195,12 +195,12 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = freight.SetupWebhookWithManager(
 		mgr,
 		func(ctx context.Context, project, name string) (bool, error) {
-			_, err = db.GetFreight(ctx, database.GetFreightParams{ProjectName: project, Name: name})
-			if errors.Is(err, pgx.ErrNoRows) {
+			_, getFreightErr := db.GetFreight(ctx, database.GetFreightParams{ProjectName: project, Name: name})
+			if errors.Is(getFreightErr, pgx.ErrNoRows) {
 				return false, nil
 			}
-			if err != nil {
-				return false, err
+			if getFreightErr != nil {
+				return false, getFreightErr
 			}
 			return true, nil
 		},

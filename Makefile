@@ -94,7 +94,7 @@ format-go:
 		for mod in $$(find . -maxdepth 5 -type f -name 'go.mod' | grep -v tools); do \
 			echo "Fixing $$(dirname $${mod}) ..."; \
 			cd $$(dirname $${mod}); \
-			$(GOLANGCI_LINT) run --fix --config $(CURDIR)/.golangci.yaml; \
+			$(GOLANGCI_LINT) run --build-tags=integration,db --fix --config $(CURDIR)/.golangci.yaml; \
 			cd - > /dev/null; \
 		done; \
 	}

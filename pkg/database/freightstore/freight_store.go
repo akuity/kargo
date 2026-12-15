@@ -1,5 +1,4 @@
 // freightstore implements a backing storage for using freight in controlplane (including apiserver).
-// NOTE: currently it's backed by k8s client and storage. This will be replaced by proper DB storage.
 package freightstore
 
 import (
@@ -109,7 +108,7 @@ func (storage *store) CreateFreight(
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
 	current, created, err := storage.createFreight(ctx, freight)
-	if err != nil && created {
+	if err == nil && created {
 		storage.emitFreightCreated(ctx, current)
 	}
 	return current, created, err
@@ -119,8 +118,6 @@ func (storage *store) createFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
-	logger := logging.LoggerFromContext(ctx)
-
 	// Create defaults: name and alias
 	freight.Name = api.GenerateFreightID(freight)
 
@@ -128,14 +125,11 @@ func (storage *store) createFreight(
 	aliasGenerated := false
 	if freight.Alias == "" {
 		freight.Alias = storage.aliasNamer.Name()
-		logger.Info(" GENERATE ALIAS", "alias", freight.Alias)
 		aliasGenerated = true
 	}
 	if err := storage.validateCreate(ctx, freight); err != nil {
 		return nil, false, err
 	}
-
-	logger.Info(" CREATE FREIGHT", "freight", freight)
 
 	// Metadata is the only status field read from the freight on create.
 	// TODO: freight API type needs to be updated to move metadata to the top level
@@ -213,7 +207,7 @@ func formatMetadata(freight *kargoapi.Freight) ([]byte, error) {
 	metadata := []byte("{}")
 	var err error
 	if len(freight.Status.Metadata) > 0 {
-		if metadata, err = json.Marshal(metadata); err != nil {
+		if metadata, err = json.Marshal(freight.Status.Metadata); err != nil {
 			return nil, fmt.Errorf("encode freight metadata: %w", err)
 		}
 	}
@@ -416,11 +410,6 @@ func (storage *store) ListFreightFromOrigin(
 	project string, origin kargoapi.FreightOrigin,
 	opts *freightclient.ListFreightFromOriginOptions,
 ) ([]kargoapi.Freight, error) {
-
-	if err := storage.checkOriginExists(ctx, project, origin); err != nil {
-		return nil, err
-	}
-
 	if opts == nil {
 		opts = &freightclient.ListFreightFromOriginOptions{}
 	}
@@ -438,7 +427,11 @@ func (storage *store) ListFreightFromOrigin(
 			opts.AvailabilityStrategy,
 		)
 	}
-	// FIXME: check that origin exists and return error if it doesn't
+
+	if err := storage.checkOriginExists(ctx, project, origin); err != nil {
+		return nil, err
+	}
+
 	// The Origin's Freight is read whole and filtered here, by the same rules
 	// as the field selectors of the Kubernetes implementation.
 	rows, err := storage.db.ListOriginFreight(ctx, database.ListOriginFreightParams{
@@ -611,7 +604,7 @@ func (storage *store) MarkFreightsCurrentlyInStage(
 			return err
 		}
 		if freight == nil {
-			logger.Error(err, "freight is current but not found", "freightName", freightName)
+			logger.Error(nil, "freight is current but not found", "freightName", freightName)
 			continue
 		}
 		freights = append(freights, freight)
@@ -685,10 +678,10 @@ func (storage *store) removeCurrentStage(
 		return nil
 	}
 	if record.Since != nil && freight.IsVerifiedIn(stageName) {
-		// UpdateFreightVerifiedStageLongestSoak also removes current stages in the same query
-		_, err := storage.db.UpdateFreightVerifiedStageLongestSoak(
+		// RemoveFreightCurrentStageUpdateLongestSoak combines removing the stage from current and upating soak time
+		_, err := storage.db.RemoveFreightCurrentStageUpdateLongestSoak(
 			ctx,
-			database.UpdateFreightVerifiedStageLongestSoakParams{
+			database.RemoveFreightCurrentStageUpdateLongestSoakParams{
 				ProjectName: freight.Namespace,
 				Name:        freight.Name,
 				StageName:   stageName,
@@ -722,7 +715,7 @@ func (storage *store) MarkFreightsVerifiedInStage(
 			return err
 		}
 		if freight == nil {
-			logger.Error(err, "freight is verified but not found", "freightName", freightName)
+			logger.Error(nil, "freight is verified but not found", "freightName", freightName)
 			continue
 		}
 

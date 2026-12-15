@@ -314,6 +314,17 @@ func newDefaultCluster(
 		return nil, fmt.Errorf("error indexing Events by InvolvedObject's API group: %w", err)
 	}
 
+	// Index Stages by Freight
+	// Used in DeleteFreight validation
+	if err = cluster.GetFieldIndexer().IndexField(
+		ctx,
+		&kargoapi.Stage{},
+		indexer.StagesByFreightField,
+		indexer.StagesByFreight,
+	); err != nil {
+		return nil, fmt.Errorf("error indexing Stages by Freight: %w", err)
+	}
+
 	go func() {
 		err = cluster.Start(ctx)
 	}()

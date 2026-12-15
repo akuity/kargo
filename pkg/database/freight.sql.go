@@ -772,6 +772,58 @@ func (q *Queries) RemoveFreightCurrentStage(ctx context.Context, arg RemoveFreig
 	return result.RowsAffected(), nil
 }
 
+const removeFreightCurrentStageUpdateLongestSoak = `-- name: RemoveFreightCurrentStageUpdateLongestSoak :execrows
+WITH target_freight AS (
+  SELECT id FROM freight
+  WHERE freight.project_name = $1
+      AND freight.name = $2
+      AND freight.deleted_at IS NULL
+),
+update_soak AS (
+  UPDATE freight_verified_stages SET
+      longest_soak = GREATEST(longest_soak, $3::interval)
+  WHERE freight_verified_stages.freight_id = (SELECT id FROM target_freight)
+      AND freight_verified_stages.stage_name = $4
+  RETURNING freight_id
+),
+delete_current AS (
+  DELETE FROM freight_current_stages
+  WHERE freight_current_stages.freight_id = (SELECT id FROM target_freight)
+      AND freight_current_stages.stage_name = $4
+  RETURNING freight_id
+)
+UPDATE freight SET
+  updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE id IN (
+  SELECT freight_id FROM update_soak
+  UNION
+  SELECT freight_id FROM delete_current
+)
+`
+
+type RemoveFreightCurrentStageUpdateLongestSoakParams struct {
+	ProjectName string
+	Name        string
+	LongestSoak time.Duration
+	StageName   string
+}
+
+// Raises the longest soak recorded for a Stage the Freight has been verified in to the given one, if it is longer.
+// NOTE: this query is followed by RemoveFreightCurrentStage and cause double bump to updated_at, which is fine
+// we could skip that, but keeping it for consistency.
+func (q *Queries) RemoveFreightCurrentStageUpdateLongestSoak(ctx context.Context, arg RemoveFreightCurrentStageUpdateLongestSoakParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeFreightCurrentStageUpdateLongestSoak,
+		arg.ProjectName,
+		arg.Name,
+		arg.LongestSoak,
+		arg.StageName,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateFreightAlias = `-- name: UpdateFreightAlias :one
 
 UPDATE freight SET
@@ -810,56 +862,4 @@ func (q *Queries) UpdateFreightAlias(ctx context.Context, arg UpdateFreightAlias
 		&i.Metadata,
 	)
 	return i, err
-}
-
-const updateFreightVerifiedStageLongestSoak = `-- name: UpdateFreightVerifiedStageLongestSoak :execrows
-WITH target_freight AS (
-  SELECT id FROM freight
-  WHERE freight.project_name = $1
-      AND freight.name = $2
-      AND freight.deleted_at IS NULL
-),
-update_soak AS (
-  UPDATE freight_verified_stages SET
-      longest_soak = GREATEST(longest_soak, $3::interval)
-  WHERE freight_verified_stages.freight_id = (SELECT id FROM target_freight)
-      AND freight_verified_stages.stage_name = $4
-  RETURNING freight_id
-),
-delete_current AS (
-  DELETE FROM freight_current_stages
-  WHERE freight_current_stages.freight_id = (SELECT id FROM target_freight)
-      AND freight_current_stages.stage_name = $4
-  RETURNING freight_id
-)
-UPDATE freight SET
-  updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-WHERE id IN (
-  SELECT freight_id FROM update_soak
-  UNION
-  SELECT freight_id FROM delete_current
-)
-`
-
-type UpdateFreightVerifiedStageLongestSoakParams struct {
-	ProjectName string
-	Name        string
-	LongestSoak time.Duration
-	StageName   string
-}
-
-// Raises the longest soak recorded for a Stage the Freight has been verified in to the given one, if it is longer.
-// NOTE: this query is followed by RemoveFreightCurrentStage and cause double bump to updated_at, which is fine
-// we could skip that, but keeping it for consistency.
-func (q *Queries) UpdateFreightVerifiedStageLongestSoak(ctx context.Context, arg UpdateFreightVerifiedStageLongestSoakParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateFreightVerifiedStageLongestSoak,
-		arg.ProjectName,
-		arg.Name,
-		arg.LongestSoak,
-		arg.StageName,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
