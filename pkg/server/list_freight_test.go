@@ -16,6 +16,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -47,13 +48,13 @@ func freightListNames(t *testing.T, w *httptest.ResponseRecorder) []string {
 	return names
 }
 
-// listFreightFromOriginStorage returns a mockFreightStorage whose
+// listFreightFromOriginStorage returns a testutil.MockFreightStorage whose
 // ListFreightFromOrigin always returns the given result.
 func listFreightFromOriginStorage(
 	freight []kargoapi.Freight,
 	err error,
-) *mockFreightStorage {
-	return &mockFreightStorage{
+) *testutil.MockFreightStorage {
+	return &testutil.MockFreightStorage{
 		ListFreightFromOriginFun: func(
 			context.Context,
 			string,
@@ -69,7 +70,7 @@ func listFreightFromOriginStorage(
 // once to list the Freight of the given origin, with the given options.
 func requireListFreightFromOriginCall(
 	t *testing.T,
-	storage *mockFreightStorage,
+	storage *testutil.MockFreightStorage,
 	origin kargoapi.FreightOrigin,
 	opts *freightclient.ListFreightFromOriginOptions,
 ) {

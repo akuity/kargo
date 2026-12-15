@@ -29,6 +29,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/database/freightstore"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
@@ -49,7 +50,7 @@ type restTestCase struct {
 	clientBuilder *fake.ClientBuilder
 	serverConfig  *config.ServerConfig
 	// freightStorage optionally replaces the server's Freight storage. When
-	// nil, an empty mockFreightStorage is used.
+	// nil, an empty testutil.MockFreightStorage is used.
 	freightStorage freightstore.Store
 	// serverSetup is an optional function that can be used to perform additional
 	// case-specific server initialization.
@@ -187,7 +188,7 @@ func testRESTEndpoint(
 
 			s.storageClient = testCase.freightStorage
 			if s.storageClient == nil {
-				s.storageClient = &mockFreightStorage{}
+				s.storageClient = &testutil.MockFreightStorage{}
 			}
 
 			if testCase.serverSetup != nil {

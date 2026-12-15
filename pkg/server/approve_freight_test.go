@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/user"
@@ -55,7 +56,7 @@ func Test_server_approveFreight(t *testing.T) {
 	approves := func(context.Context, string, string, string) error {
 		return nil
 	}
-	notFoundStorage := &mockFreightStorage{
+	notFoundStorage := &testutil.MockFreightStorage{
 		ApproveFreightFun: func(context.Context, string, string, string) error {
 			return apierrors.NewNotFound(
 				kargoapi.GroupVersion.WithResource("freights").GroupResource(),
@@ -63,15 +64,15 @@ func Test_server_approveFreight(t *testing.T) {
 			)
 		},
 	}
-	forbiddenStorage := &mockFreightStorage{ApproveFreightFun: approves}
-	byNameStorage := &mockFreightStorage{ApproveFreightFun: approves}
-	byAliasStorage := &mockFreightStorage{ApproveFreightFun: approves}
-	badRequestStorage := &mockFreightStorage{
+	forbiddenStorage := &testutil.MockFreightStorage{ApproveFreightFun: approves}
+	byNameStorage := &testutil.MockFreightStorage{ApproveFreightFun: approves}
+	byAliasStorage := &testutil.MockFreightStorage{ApproveFreightFun: approves}
+	badRequestStorage := &testutil.MockFreightStorage{
 		ApproveFreightFun: func(context.Context, string, string, string) error {
 			return apierrors.NewBadRequest("does not request Freight from origin")
 		},
 	}
-	stageNotFoundStorage := &mockFreightStorage{
+	stageNotFoundStorage := &testutil.MockFreightStorage{
 		ApproveFreightFun: func(context.Context, string, string, string) error {
 			return apierrors.NewNotFound(
 				kargoapi.GroupVersion.WithResource("stages").GroupResource(),
@@ -79,7 +80,7 @@ func Test_server_approveFreight(t *testing.T) {
 			)
 		},
 	}
-	failingStorage := &mockFreightStorage{
+	failingStorage := &testutil.MockFreightStorage{
 		ApproveFreightFun: func(context.Context, string, string, string) error {
 			return errors.New("something went wrong")
 		},
@@ -297,8 +298,8 @@ func Test_server_approveFreight_noFreightsStatusPatchRequired(t *testing.T) {
 	approves := func(context.Context, string, string, string) error {
 		return nil
 	}
-	allowedStorage := &mockFreightStorage{ApproveFreightFun: approves}
-	deniedStorage := &mockFreightStorage{ApproveFreightFun: approves}
+	allowedStorage := &testutil.MockFreightStorage{ApproveFreightFun: approves}
+	deniedStorage := &testutil.MockFreightStorage{ApproveFreightFun: approves}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},

@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -67,12 +68,12 @@ func Test_server_createFreight(t *testing.T) {
 		return createdFreight.DeepCopy(), true, nil
 	}
 
-	missingFreightStorage := &mockFreightStorage{}
-	forbiddenStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
-	createStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
-	createWithMetadataStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
-	otherProjectStorage := &mockFreightStorage{CreateFreightFun: createSucceeds}
-	existingStorage := &mockFreightStorage{
+	missingFreightStorage := &testutil.MockFreightStorage{}
+	forbiddenStorage := &testutil.MockFreightStorage{CreateFreightFun: createSucceeds}
+	createStorage := &testutil.MockFreightStorage{CreateFreightFun: createSucceeds}
+	createWithMetadataStorage := &testutil.MockFreightStorage{CreateFreightFun: createSucceeds}
+	otherProjectStorage := &testutil.MockFreightStorage{CreateFreightFun: createSucceeds}
+	existingStorage := &testutil.MockFreightStorage{
 		CreateFreightFun: func(
 			context.Context,
 			*kargoapi.Freight,
@@ -112,7 +113,7 @@ func Test_server_createFreight(t *testing.T) {
 				name:          "error creating Freight",
 				body:          mustJSONBody(createFreightRequest{Freight: newFreight}),
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					CreateFreightFun: func(
 						context.Context,
 						*kargoapi.Freight,

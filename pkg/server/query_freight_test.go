@@ -20,6 +20,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/database/freightstore"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -103,12 +104,12 @@ func Test_server_queryFreight(t *testing.T) {
 
 	// seededStorage serves the watch seed with the given Freight and a fixed
 	// continue token.
-	seededStorage := func(freight ...*kargoapi.Freight) *mockFreightStorage {
+	seededStorage := func(freight ...*kargoapi.Freight) *testutil.MockFreightStorage {
 		items := make([]kargoapi.Freight, 0, len(freight))
 		for _, f := range freight {
 			items = append(items, *f)
 		}
-		return &mockFreightStorage{
+		return &testutil.MockFreightStorage{
 			ListFreightForWatchSeedFun: func(
 				context.Context,
 				string,
@@ -120,7 +121,7 @@ func Test_server_queryFreight(t *testing.T) {
 
 	listAllStorage := seededStorage(testFreight1, testFreight2)
 	originsStorage := seededStorage(testFreight1, testFreight2)
-	stageStorage := &mockFreightStorage{
+	stageStorage := &testutil.MockFreightStorage{
 		ListFreightFromOriginFun: func(
 			context.Context,
 			string,
@@ -130,7 +131,7 @@ func Test_server_queryFreight(t *testing.T) {
 			return []kargoapi.Freight{*testFreight1}, nil
 		},
 	}
-	failingSeedStorage := &mockFreightStorage{
+	failingSeedStorage := &testutil.MockFreightStorage{
 		ListFreightForWatchSeedFun: func(
 			context.Context,
 			string,
@@ -139,7 +140,7 @@ func Test_server_queryFreight(t *testing.T) {
 		},
 	}
 	forbiddenStorage := seededStorage(testFreight1, testFreight2)
-	failingStageStorage := &mockFreightStorage{
+	failingStageStorage := &testutil.MockFreightStorage{
 		ListFreightFromOriginFun: func(
 			context.Context,
 			string,
@@ -298,12 +299,12 @@ func Test_server_queryFreight(t *testing.T) {
 	)
 }
 
-// freightOnFirstPoll returns a mockFreightStorage whose first
+// freightOnFirstPoll returns a testutil.MockFreightStorage whose first
 // ListFreightWatch poll returns the given created, updated and deleted Freight
 // and whose later polls return nothing, as if the Freight had changed once,
 // right after the watch began.
-func freightOnFirstPoll(events []freightstore.FreightDBWatchEvent) *mockFreightStorage {
-	m := &mockFreightStorage{}
+func freightOnFirstPoll(events []freightstore.FreightDBWatchEvent) *testutil.MockFreightStorage {
+	m := &testutil.MockFreightStorage{}
 	m.ListFreightWatchFun = func(
 		_ context.Context,
 		_ string,
@@ -317,6 +318,15 @@ func freightOnFirstPoll(events []freightstore.FreightDBWatchEvent) *mockFreightS
 	return m
 }
 
+// newTestProject returns a new Project with the given name. Each test case
+// should get its own Project, because the fake client's tracker mutates the
+// objects it is built with, which races when parallel cases share one.
+func newTestProject(name string) *kargoapi.Project { // nolint:unparam // name is kept for reuse by other tests
+	return &kargoapi.Project{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+	}
+}
+
 // Freight events are polled from the storage. The first poll is made as soon
 // as the watch starts, so the events these cases expect are served by it.
 // Because the watch never reaches the Kubernetes client, the harness only
@@ -326,9 +336,6 @@ func Test_server_queryFreight_watch(t *testing.T) {
 	since := time.Now().Add(-time.Minute)
 	resourceVersion := strconv.FormatInt(since.UnixMicro(), 10)
 	baseURL := "/v1beta1/projects/" + projectName + "/freight?watch=true&resourceVersion=" + resourceVersion
-	project := &kargoapi.Project{
-		ObjectMeta: metav1.ObjectMeta{Name: projectName},
-	}
 	newFreight := func(name, warehouse string) kargoapi.Freight {
 		return kargoapi.Freight{
 			ObjectMeta: metav1.ObjectMeta{
@@ -384,7 +391,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "not authorized to list freight",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(newTestProject(projectName)),
 				freightStorage: forbiddenStorage,
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = denyAllAuthorization
@@ -397,7 +404,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "watches all freight successfully",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(newTestProject(projectName)),
 				freightStorage: allStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -422,7 +429,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "streams created, updated and deleted Freight",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(newTestProject(projectName)),
 				freightStorage: changesStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -444,7 +451,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			{
 				name:           "filters watch events by origins",
 				url:            baseURL + "&origins=warehouse-1",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(newTestProject(projectName)),
 				freightStorage: originsStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -465,7 +472,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "watches empty freight list",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(newTestProject(projectName)),
 				freightStorage: emptyStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)

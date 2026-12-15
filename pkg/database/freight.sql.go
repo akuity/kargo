@@ -453,11 +453,22 @@ func (q *Queries) ImportFreightCurrentStage(ctx context.Context, arg ImportFreig
 }
 
 const importFreightVerifiedStage = `-- name: ImportFreightVerifiedStage :execrows
-INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at)
-SELECT freight.id, freight.project_name, $1::text, $2::timestamptz
+INSERT INTO freight_verified_stages (
+    freight_id,
+    project_name,
+    stage_name,
+    verified_at,
+    longest_soak
+)
+SELECT
+    freight.id,
+    freight.project_name,
+    $1::text,
+    $2::timestamptz,
+    $3::interval
 FROM freight
-WHERE freight.project_name = $3
-    AND freight.name = $4
+WHERE freight.project_name = $4
+    AND freight.name = $5
     AND freight.deleted_at IS NULL
     AND EXISTS (
         SELECT 1
@@ -470,6 +481,7 @@ RETURNING freight_id
 type ImportFreightVerifiedStageParams struct {
 	StageName   string
 	VerifiedAt  time.Time
+	LongestSoak *time.Duration
 	ProjectName string
 	Name        string
 }
@@ -478,6 +490,7 @@ func (q *Queries) ImportFreightVerifiedStage(ctx context.Context, arg ImportFrei
 	result, err := q.db.Exec(ctx, importFreightVerifiedStage,
 		arg.StageName,
 		arg.VerifiedAt,
+		arg.LongestSoak,
 		arg.ProjectName,
 		arg.Name,
 	)

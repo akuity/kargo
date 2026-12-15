@@ -27,7 +27,9 @@ var _ Store = (*waitingStore)(nil)
 
 var ErrStoreNotReady = errors.New("freight store is not ready yet")
 
-// NewWaitingForMigrationStore returns a freight store which blocks until migration is finished.
+// NewWaitingForMigrationStore returns a freight store
+// which returns ErrStoreNotReady for freight operations until migration is finished.
+// TODO: we might also implement a wait here, but it's more prone to deadlocks.
 // eventSender is optional, events will not be emitted if it's nil.
 // aliasNamer is optional, default alias namer will be used if it's nil.
 func NewWaitingForMigrationStore(
@@ -95,7 +97,7 @@ func (store *waitingStore) GetFreightByAlias(
 	if err != nil {
 		return nil, err
 	}
-	return store.backingStore.GetFreight(ctx, project, alias)
+	return store.backingStore.GetFreightByAlias(ctx, project, alias)
 }
 
 func (store *waitingStore) GetFreightByNameOrAlias(
@@ -106,7 +108,7 @@ func (store *waitingStore) GetFreightByNameOrAlias(
 	if err != nil {
 		return nil, err
 	}
-	return store.backingStore.GetFreight(ctx, project, nameOrAlias)
+	return store.backingStore.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 }
 
 func (store *waitingStore) PatchFreightAlias(

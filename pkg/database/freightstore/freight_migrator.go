@@ -297,11 +297,16 @@ func (migrator *MigratingStore) importFreightStages(ctx context.Context, freight
 		if verified.VerifiedAt != nil {
 			verifiedAtTime = verified.VerifiedAt.Time
 		}
+		var longestSoak *time.Duration
+		if verified.LongestCompletedSoak != nil {
+			longestSoak = &verified.LongestCompletedSoak.Duration
+		}
 		numRows, err := migrator.db.ImportFreightVerifiedStage(ctx, database.ImportFreightVerifiedStageParams{
 			ProjectName: freight.Namespace,
 			Name:        freight.Name,
 			StageName:   stage,
 			VerifiedAt:  verifiedAtTime,
+			LongestSoak: longestSoak,
 		})
 		if err != nil {
 			if isConstraintViolation(err) {
@@ -433,7 +438,7 @@ func (migrator *MigratingStore) importFreightRow(ctx context.Context, freight *k
 			ProjectName: freight.Namespace,
 			Name:        freight.Name,
 		})
-		if err != nil {
+		if err == nil {
 			// Record exists, skip import
 			return nil
 		}

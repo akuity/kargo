@@ -314,8 +314,19 @@ WHERE freight.project_name = sqlc.arg(project_name)
 RETURNING freight_id;
 
 -- name: ImportFreightVerifiedStage :execrows
-INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at)
-SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(verified_at)::timestamptz
+INSERT INTO freight_verified_stages (
+    freight_id,
+    project_name,
+    stage_name,
+    verified_at,
+    longest_soak
+)
+SELECT
+    freight.id,
+    freight.project_name,
+    sqlc.arg(stage_name)::text,
+    sqlc.arg(verified_at)::timestamptz,
+    sqlc.narg(longest_soak)::interval
 FROM freight
 WHERE freight.project_name = sqlc.arg(project_name)
     AND freight.name = sqlc.arg(name)
