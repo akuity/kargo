@@ -1692,9 +1692,11 @@ func TestReconciler_ensureControllerPermissions(t *testing.T) {
 
 func TestReconciler_ensureDefaultUserRoles(t *testing.T) {
 	testCases := []struct {
-		name       string
-		reconciler *reconciler
-		assertions func(*testing.T, error)
+		name             string
+		createActor      string
+		namespaceCreated bool
+		reconciler       *reconciler
+		assertions       func(*testing.T, error)
 	}{
 		{
 			name: "error creating ServiceAccount",
@@ -1847,7 +1849,9 @@ func TestReconciler_ensureDefaultUserRoles(t *testing.T) {
 			},
 		},
 		{
-			name: "success",
+			name:             "success",
+			createActor:      "email:tony@stark.io",
+			namespaceCreated: true,
 			reconciler: &reconciler{
 				createClusterRoleFn: func(
 					context.Context,
@@ -1896,15 +1900,130 @@ func TestReconciler_ensureDefaultUserRoles(t *testing.T) {
 				require.NoError(t, err)
 			},
 		},
+		{
+			// A creator whose Project adopted an existing namespace is not mapped.
+			// ServiceAccounts are still created, without the claims annotation.
+			name:        "success when namespace was not created by Kargo",
+			createActor: "email:tony@stark.io",
+			reconciler: &reconciler{
+				createClusterRoleFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+				createClusterRoleBindingFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+				createServiceAccountFn: func(
+					_ context.Context,
+					obj client.Object,
+					_ ...client.CreateOption,
+				) error {
+					sa, ok := obj.(*corev1.ServiceAccount)
+					require.True(t, ok)
+					require.Equal(
+						t,
+						rbacapi.AnnotationValueTrue,
+						sa.Annotations[rbacapi.AnnotationKeyManaged],
+					)
+					_, ok = sa.Annotations[rbacapi.AnnotationKeyOIDCClaims]
+					require.False(t, ok)
+					return nil
+				},
+				createRoleFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+				createRoleBindingFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+			},
+			assertions: func(t *testing.T, err error) {
+				require.NoError(t, err)
+			},
+		},
+		{
+			// Kubernetes-verified actors (e.g. a Kargo API token) must not be
+			// mapped into the OIDC-claims annotation. "kubernetes" isn't a real
+			// claim name, and the value isn't one a real IDP would emit.
+			name:             "success with kubernetes-verified creator",
+			createActor:      "kubernetes:system:serviceaccount:kargo-demo:ci-bot",
+			namespaceCreated: true,
+			reconciler: &reconciler{
+				createClusterRoleFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+				createClusterRoleBindingFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+				createServiceAccountFn: func(
+					_ context.Context,
+					obj client.Object,
+					_ ...client.CreateOption,
+				) error {
+					sa, ok := obj.(*corev1.ServiceAccount)
+					require.True(t, ok)
+					_, ok = sa.Annotations[rbacapi.AnnotationKeyOIDCClaims]
+					require.False(t, ok)
+					return nil
+				},
+				createRoleFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+				createRoleBindingFn: func(
+					context.Context,
+					client.Object,
+					...client.CreateOption,
+				) error {
+					return nil
+				},
+			},
+			assertions: func(t *testing.T, err error) {
+				require.NoError(t, err)
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			createActor := testCase.createActor
+			if createActor == "" {
+				createActor = "email:tony@stark.io"
+			}
 			p := &kargoapi.Project{
 				ObjectMeta: metav1.ObjectMeta{
 					Annotations: map[string]string{
-						kargoapi.AnnotationKeyCreateActor: "email:tony@stark.io",
+						kargoapi.AnnotationKeyCreateActor: createActor,
 					},
 				},
+			}
+			if testCase.namespaceCreated {
+				p.Annotations[kargoapi.AnnotationKeyNamespaceCreated] =
+					kargoapi.AnnotationValueTrue
 			}
 			testCase.assertions(
 				t,

@@ -144,8 +144,8 @@ type GitCloneConfig struct {
 	Checkout []Checkout `json:"checkout"`
 	// Indicates whether to skip TLS verification when cloning the repository. Default is false.
 	InsecureSkipTLSVerify bool `json:"insecureSkipTLSVerify,omitempty"`
-	// Indicates whether to recursively clone submodules. Default is false. Note that any
-	// provided credentials must also be valid for the submodules.
+	// Indicates whether to recursively clone submodules. Default is false. Credentials for
+	// repoURL are used only for submodules at the same scheme, host, and port as repoURL.
 	RecurseSubmodules bool `json:"recurseSubmodules,omitempty"`
 	// The URL of a remote Git repository to clone. Required.
 	RepoURL string `json:"repoURL"`

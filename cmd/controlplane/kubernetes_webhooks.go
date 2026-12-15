@@ -152,6 +152,7 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = project.SetupWebhookWithManager(
 		mgr,
 		project.WebhookConfigFromEnv(),
+		webhookCfg,
 	); err != nil {
 		return fmt.Errorf("setup Project webhook: %w", err)
 	}

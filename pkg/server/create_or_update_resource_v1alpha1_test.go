@@ -5,6 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -91,4 +92,87 @@ func TestCreateOrUpdateResource_clusterScopedNamespaceSpoofing(t *testing.T) {
 			require.True(t, apierrors.IsNotFound(getErr), "ClusterPromotionTask must not have been persisted")
 		},
 	)
+}
+
+// TestCreateOrUpdateResource_namespaceAdoption is the legacy Connect-RPC
+// CreateOrUpdateResource counterpart to
+// Test_server_createResources_namespaceAdoption in
+// create_resource_v1alpha1_test.go; see that test's doc comment for the full
+// explanation.
+func TestCreateOrUpdateResource_namespaceAdoption(t *testing.T) {
+	const projectName = "fake-project"
+
+	manifest := mustManifest(
+		t,
+		&kargoapi.Project{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: kargoapi.GroupVersion.String(),
+				Kind:       "Project",
+			},
+			ObjectMeta: metav1.ObjectMeta{Name: projectName},
+		},
+		&kargoapi.Warehouse{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: kargoapi.GroupVersion.String(),
+				Kind:       "Warehouse",
+			},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "fake-warehouse",
+				Namespace: projectName,
+			},
+		},
+	)
+
+	t.Run("namespace created with the Project", func(t *testing.T) {
+		s := &server{}
+		var capturedClient client.WithWatch
+		s.client, capturedClient = newProjectCreatorClient(t, fake.NewClientBuilder())
+
+		resp, err := s.CreateOrUpdateResource(
+			t.Context(),
+			connect.NewRequest(&svcv1alpha1.CreateOrUpdateResourceRequest{Manifest: manifest}),
+		)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Results, 2)
+		require.Empty(t, resp.Msg.Results[0].GetError())
+		require.Empty(t, resp.Msg.Results[1].GetError())
+
+		require.NoError(t, capturedClient.Get(
+			t.Context(),
+			client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+			&kargoapi.Warehouse{},
+		))
+	})
+
+	t.Run("Project adopts an existing namespace", func(t *testing.T) {
+		s := &server{}
+		var capturedClient client.WithWatch
+		s.client, capturedClient = newProjectCreatorClient(
+			t,
+			fake.NewClientBuilder().WithObjects(&corev1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: projectName,
+					Labels: map[string]string{
+						kargoapi.LabelKeyProject: kargoapi.LabelValueTrue,
+					},
+				},
+			}),
+		)
+
+		resp, err := s.CreateOrUpdateResource(
+			t.Context(),
+			connect.NewRequest(&svcv1alpha1.CreateOrUpdateResourceRequest{Manifest: manifest}),
+		)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Results, 2)
+		require.Empty(t, resp.Msg.Results[0].GetError(), "Project creation should succeed")
+		require.Contains(t, resp.Msg.Results[1].GetError(), "forbidden")
+
+		getErr := capturedClient.Get(
+			t.Context(),
+			client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+			&kargoapi.Warehouse{},
+		)
+		require.True(t, apierrors.IsNotFound(getErr), "Warehouse must not have been persisted")
+	})
 }

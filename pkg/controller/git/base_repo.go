@@ -21,6 +21,12 @@ const (
 	repoDirConfigKey         = "kargo.repoDir"
 	repoHomeDirConfigKey     = "kargo.repoHomeDir"
 	repoOriginalURLConfigKey = "kargo.repoOriginalURL"
+
+	// credentialHelperPath is the path of the git credential helper that
+	// supplies a repository's credentials to git.
+	//
+	// #nosec G101 -- This is not a credential, just the path to a program.
+	credentialHelperPath = "/usr/local/bin/credential-helper"
 )
 
 // baseRepo implements the common underpinnings of a Git repository with a
@@ -387,12 +393,13 @@ func (b *baseRepo) buildCommand(command string, arg ...string) *exec.Cmd {
 
 func (b *baseRepo) buildGitCommand(arg ...string) *exec.Cmd {
 	cmd := b.buildCommand("git", arg...)
+	// Fail instead of prompting when no credentials are available
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
 	cmd.Env = append(cmd.Env, fmt.Sprintf("GIT_SSH_COMMAND=ssh -F %s/.ssh/config", b.homeDir))
 	if b.creds != nil && b.creds.Password != "" {
 		cmd.Env = append(
 			cmd.Env,
-			"GIT_ASKPASS=/usr/local/bin/credential-helper",
-			fmt.Sprintf("GIT_PASSWORD=%s", b.creds.Password),
+			credentialHelperEnv(credentialHelperPath, b.accessURL, *b.creds)...,
 		)
 	}
 	if httpProxy := os.Getenv("http_proxy"); httpProxy != "" {
@@ -405,6 +412,33 @@ func (b *baseRepo) buildGitCommand(arg ...string) *exec.Cmd {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("no_proxy=%s", noProxy))
 	}
 	return cmd
+}
+
+// credentialHelperEnv returns environment variables that make git get
+// credentials from the program at helperPath, and no other helper. That
+// program supplies creds only to the scheme, host and port of repoURL. It
+// supplies nothing if repoURL does not parse.
+func credentialHelperEnv(
+	helperPath string,
+	repoURL string,
+	creds RepoCredentials,
+) []string {
+	var origin string
+	if u, err := url.Parse(repoURL); err == nil && u.Host != "" {
+		origin = u.Scheme + "://" + u.Host
+	}
+	return []string{
+		// An empty value clears helpers set in every git config file, so it
+		// must come first
+		"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=credential.helper",
+		"GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=credential.helper",
+		"GIT_CONFIG_VALUE_1=" + helperPath,
+		"GIT_CREDENTIAL_ORIGIN=" + origin,
+		"GIT_USERNAME=" + creds.Username,
+		"GIT_PASSWORD=" + creds.Password,
+	}
 }
 
 func (b *baseRepo) Dir() string {
