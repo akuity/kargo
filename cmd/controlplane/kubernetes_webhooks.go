@@ -16,6 +16,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/event"
 	natsevent "github.com/akuity/kargo/pkg/event/nats"
 	"github.com/akuity/kargo/pkg/indexer"
@@ -202,11 +203,13 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = projectconfig.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup ProjectConfig webhook: %w", err)
 	}
+	promoEventSender := event.NewDefaultingSender(eventSender, "promotion-webhook")
+	freightStore := freightstore.NewFreightStore(mgr.GetClient(), promoEventSender, db, nil)
 	if err = promotion.SetupWebhookWithManager(
 		webhookCfg,
 		mgr,
 		event.NewDefaultingSender(eventSender, "promotion-webhook"),
-		db,
+		freightStore,
 	); err != nil {
 		return fmt.Errorf("setup Promotion webhook: %w", err)
 	}

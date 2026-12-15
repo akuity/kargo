@@ -127,7 +127,7 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 	}
 
 	cfg := garbage.CollectorConfigFromEnv()
-	return garbage.NewCollector(mgr.GetClient(), cfg, storageClient).Run(ctx)
+	return garbage.NewCollector(mgr.GetClient(), storageClient, cfg).Run(ctx)
 }
 
 func (o *garbageCollectorOptions) setupManager(ctx context.Context) (manager.Manager, error) {

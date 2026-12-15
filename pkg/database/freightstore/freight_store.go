@@ -799,9 +799,14 @@ func (storage *Store) ListFreightWatch(
 		return nil, "", &ContinueTokenError{Token: continueToken, Err: err}
 	}
 
-	rows, err := storage.db.ListProjectFreightForWatch(ctx, database.ListProjectFreightForWatchParams{
-		ProjectName: project, ContinueTime: *continueTime,
-	})
+	var rows []database.FreightRow
+	if continueTime.IsZero() {
+		rows, err = storage.db.ListProjectFreight(ctx, project)
+	} else {
+		rows, err = storage.db.ListProjectFreightForWatch(ctx, database.ListProjectFreightForWatchParams{
+			ProjectName: project, ContinueTime: *continueTime,
+		})
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf(
 			"error listing Freight for Project %q: %w",

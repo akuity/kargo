@@ -146,8 +146,8 @@ type collector struct {
 // interface.
 func NewCollector(
 	kubeClient client.Client,
-	cfg CollectorConfig,
 	storageClient freightClient,
+	cfg CollectorConfig,
 ) Collector {
 	c := &collector{
 		cfg:           cfg,

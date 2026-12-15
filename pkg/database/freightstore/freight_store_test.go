@@ -374,7 +374,8 @@ func TestEmitFreightCurrentlyInStage(t *testing.T) {
 				ctx = user.ContextWithIdentity(ctx, testCase.identity)
 			}
 			sender := &recordingSender{}
-			emitFreightCurrentlyInStage(ctx, sender, freight, "fake-stage", testCase.verifiedInStage)
+			store := Store{eventSender: sender}
+			store.emitFreightCurrentlyInStage(ctx, freight, "fake-stage", testCase.verifiedInStage)
 			require.Len(t, sender.events, 1)
 			data := &event.FreightCurrentlyInStage{}
 			require.NoError(t, sender.events[0].DataAs(data))
@@ -387,7 +388,8 @@ func TestEmitFreightCurrentlyInStage(t *testing.T) {
 	t.Run("no sender", func(t *testing.T) {
 		t.Parallel()
 		require.NotPanics(t, func() {
-			emitFreightCurrentlyInStage(context.Background(), nil, freight, "fake-stage", false)
+			store := Store{}
+			store.emitFreightCurrentlyInStage(context.Background(), freight, "fake-stage", false)
 		})
 	})
 }
@@ -398,7 +400,8 @@ func TestEmitFreightVerifiedInStage(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project", Name: "fake-freight"},
 	}
 	sender := &recordingSender{}
-	emitFreightVerifiedInStage(context.Background(), sender, freight, "fake-stage")
+	store := Store{eventSender: sender}
+	store.emitFreightVerifiedInStage(context.Background(), freight, "fake-stage")
 	require.Equal(t, []string{string(kargoapi.EventTypeFreightVerifiedInStage)}, sender.types())
 	data := &event.FreightVerifiedInStage{}
 	require.NoError(t, sender.events[0].DataAs(data))
@@ -406,6 +409,7 @@ func TestEmitFreightVerifiedInStage(t *testing.T) {
 	require.Equal(t, "fake-freight", data.Name)
 
 	require.NotPanics(t, func() {
-		emitFreightVerifiedInStage(context.Background(), nil, freight, "fake-stage")
+		store := Store{}
+		store.emitFreightVerifiedInStage(context.Background(), freight, "fake-stage")
 	})
 }

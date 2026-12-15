@@ -34,7 +34,7 @@ func TestNewCollector(t *testing.T) {
 	watchClient := fake.NewClientBuilder().Build()
 	testCfg := CollectorConfigFromEnv()
 	storageClient := &mockStorageClient{}
-	c, ok := NewCollector(watchClient, testCfg, storageClient).(*collector)
+	c, ok := NewCollector(watchClient, storageClient, testCfg).(*collector)
 	require.True(t, ok)
 	require.Equal(t, testCfg, c.cfg)
 	require.NotNil(t, c.cleanProjectsFn)
