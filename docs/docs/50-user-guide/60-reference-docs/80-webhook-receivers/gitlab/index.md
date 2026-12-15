@@ -60,9 +60,79 @@ accordingly.
 ## Configuring the Receiver
 
 A GitLab webhook receiver must reference a Kubernetes `Secret` resource with a
-`secret-token` key in its data map. This
-[shared secret](https://en.wikipedia.org/wiki/Shared_secret) will be used by
-GitLab to sign requests and by the receiver to verify those signatures.
+`signing-token` key, a `secret-token` key, or both in its data map:
+
+- `signing-token` holds the signing token GitLab generates for the webhook.
+  GitLab uses it to sign every request, and the receiver verifies each
+  signature. The receiver also rejects requests with a `webhook-timestamp`
+  more than five minutes from the current time, which protects against replayed
+  requests. Signing tokens require GitLab 19.1 or later. This is the method
+  GitLab recommends.
+
+- `secret-token` holds a
+  [shared secret](https://en.wikipedia.org/wiki/Shared_secret) of your choosing.
+  GitLab sends it as-is in the `X-Gitlab-Token` header of every request, so it
+  is protected only by TLS. The receiver compares it with the value in the
+  `Secret`.
+
+When both keys are present, every request must pass both checks.
+
+Kargo builds a hard-to-guess URL for the receiver from the values of whichever
+of these keys are present. Changing either value, or adding or removing a key,
+therefore changes the URL, and the webhook registered with GitLab must be
+updated to match.
+
+### Using a Signing Token
+
+Because the receiver's URL depends on the signing token, and GitLab generates
+the token in the same form in which the URL is entered, the order of the steps
+matters:
+
+1. Begin [registering the webhook with GitLab](#registering-with-gitlab), but
+   do not submit the form yet.
+
+1. Select <Hlt>Generate signing token</Hlt> and copy the token. GitLab displays
+   it only once.
+
+1. Leaving the GitLab form open, create the `Secret` and receiver below, using
+   the token you copied.
+
+1. [Retrieve the receiver's URL](#retrieving-the-receivers-url), enter it in
+   the GitLab form's <Hlt>URL</Hlt> field, and finish registering the webhook.
+
+If the GitLab form is submitted early, edit the webhook in GitLab afterwards to
+set its URL.
+
+```yaml
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-demo
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gl-wh-secret
+  namespace: kargo-demo
+  labels:
+    kargo.akuity.io/cred-type: generic
+data:
+  signing-token: <base64-encoded signing token>
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: kargo-demo
+  namespace: kargo-demo
+spec:
+  webhookReceivers:
+  - name: gl-wh-receiver
+    gitlab:
+      secretRef:
+        name: gl-wh-secret
+```
+
+### Using a Secret Token
 
 :::note
 
@@ -99,11 +169,11 @@ metadata:
   name: kargo-demo
   namespace: kargo-demo
 spec:
-  webhookReceivers: 
-    - name: gl-wh-receiver
-      gitlab:
-        secretRef:
-          name: gl-wh-secret
+  webhookReceivers:
+  - name: gl-wh-receiver
+    gitlab:
+      secretRef:
+        name: gl-wh-secret
 ```
 
 ## Retrieving the Receiver's URL
@@ -163,10 +233,18 @@ kubectl get projectconfigs kargo-demo \
     1. Complete the <Hlt>URL</Hlt> field using the URL
        [for the webhook receiver](#retrieving-the-receivers-url).
 
-    1. Complete the <Hlt>Secret token</Hlt> field using to the (unencoded) value
-       assigned to the `secret-token` key of the `Secret` resource referenced by
-       the
-       [webhook receiver's configuration](#configuring-the-receiver).
+    1. Configure authentication to match the
+       [webhook receiver's configuration](#configuring-the-receiver):
+
+        - If using a signing token, select <Hlt>Generate signing token</Hlt>
+          and assign the token, base64-encoded, to the `signing-token` key of
+          the `Secret` resource referenced by the receiver. Do this before
+          completing the <Hlt>URL</Hlt> field, as described in
+          [Using a Signing Token](#using-a-signing-token).
+
+        - If using a secret token, complete the <Hlt>Secret token</Hlt> field
+          using the (unencoded) value assigned to the `secret-token` key of the
+          `Secret` resource referenced by the receiver.
 
     1. In the <Hlt>Trigger</Hlt> section, ensure <Hlt>Push events</Hlt> is
        selected.
