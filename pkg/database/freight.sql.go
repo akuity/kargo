@@ -158,7 +158,7 @@ WHERE id IN (
     SELECT freight_id FROM current_stages
     UNION SELECT freight_id FROM verified_stages
     UNION SELECT freight_id FROM approved_stages
-)
+) AND freight.deleted_at IS NULL
 `
 
 type ClearStageFreightParams struct {
@@ -813,28 +813,38 @@ func (q *Queries) UpdateFreightAlias(ctx context.Context, arg UpdateFreightAlias
 }
 
 const updateFreightVerifiedStageLongestSoak = `-- name: UpdateFreightVerifiedStageLongestSoak :execrows
-WITH update_soak AS (
-    UPDATE freight_verified_stages SET
-        longest_soak = GREATEST(longest_soak, $1::interval)
-    WHERE freight_id = (
-        SELECT id FROM freight
-        WHERE freight.project_name = $2
-            AND freight.name = $3
-            AND freight.deleted_at IS NULL
-    )
-        AND stage_name = $4
-    RETURNING freight_id
+WITH target_freight AS (
+  SELECT id FROM freight
+  WHERE freight.project_name = $1
+      AND freight.name = $2
+      AND freight.deleted_at IS NULL
+),
+update_soak AS (
+  UPDATE freight_verified_stages SET
+      longest_soak = GREATEST(longest_soak, $3::interval)
+  WHERE freight_verified_stages.freight_id = (SELECT id FROM target_freight)
+      AND freight_verified_stages.stage_name = $4
+  RETURNING freight_id
+),
+delete_current AS (
+  DELETE FROM freight_current_stages
+  WHERE freight_current_stages.freight_id = (SELECT id FROM target_freight)
+      AND freight_current_stages.stage_name = $4
+  RETURNING freight_id
 )
 UPDATE freight SET
-    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-FROM update_soak
-WHERE id = update_soak.freight_id
+  updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE id IN (
+  SELECT freight_id FROM update_soak
+  UNION
+  SELECT freight_id FROM delete_current
+)
 `
 
 type UpdateFreightVerifiedStageLongestSoakParams struct {
-	LongestSoak time.Duration
 	ProjectName string
 	Name        string
+	LongestSoak time.Duration
 	StageName   string
 }
 
@@ -843,9 +853,9 @@ type UpdateFreightVerifiedStageLongestSoakParams struct {
 // we could skip that, but keeping it for consistency.
 func (q *Queries) UpdateFreightVerifiedStageLongestSoak(ctx context.Context, arg UpdateFreightVerifiedStageLongestSoakParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateFreightVerifiedStageLongestSoak,
-		arg.LongestSoak,
 		arg.ProjectName,
 		arg.Name,
+		arg.LongestSoak,
 		arg.StageName,
 	)
 	if err != nil {

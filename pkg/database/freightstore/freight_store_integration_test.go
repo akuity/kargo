@@ -151,6 +151,7 @@ func TestCreateFreightIntegration(t *testing.T) {
 		c, _ := newTestStore(t)
 		before := time.Now()
 		freight := mustCreate(t, c, "happy-cat", "1.0")
+		require.Equal(t, freight.DiscoveredAt, freight.CreatedAt)
 		require.False(t, freight.DiscoveredAt.Time.Before(before))
 	})
 
