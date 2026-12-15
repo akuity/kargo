@@ -17,6 +17,7 @@ import { withBasePath } from '@ui/config/base-path';
 import { paths } from '@ui/config/paths';
 import { useExtensionsContext } from '@ui/extensions/extensions-context';
 import { HealthStatusIcon } from '@ui/features/common/health-status/health-status-icon';
+import { TruncateMiddle } from '@ui/features/common/truncate-middle';
 import { IAction, useActionContext } from '@ui/features/project/pipelines/context/action-context';
 import { ArgoCDLink } from '@ui/features/project/pipelines/nodes/argocd-link';
 import { queryFreightsRest, useApproveFreight } from '@ui/gen/api/v2/core/core';
@@ -39,6 +40,7 @@ import {
   getLastPromotionRef,
   getStageHealth,
   isStageControlFlow,
+  NODE_TEXT_SUFFIX_LENGTH,
   useHideStageIfInPromotionMode,
   useStageHeaderStyle
 } from './stage-meta-utils';
@@ -159,13 +161,19 @@ export const StageNode = (props: { stage: Stage }) => {
           }
         }}
         title={
-          <>
+          <Flex align='center' className='min-w-0'>
             <AutoPromotionStatusIcon
               stage={props.stage}
               autoPromotionEnabled={Boolean(autoPromotionMode)}
             />
-            <span className='text-xs text-wrap mr-auto'>{props.stage.metadata?.name}</span>
-          </>
+            <TruncateMiddle
+              className='text-xs mr-2'
+              suffixLength={NODE_TEXT_SUFFIX_LENGTH}
+              title={stageName}
+            >
+              {stageName}
+            </TruncateMiddle>
+          </Flex>
         }
         extra={
           <Space size={6}>

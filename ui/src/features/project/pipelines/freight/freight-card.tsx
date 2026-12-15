@@ -18,11 +18,13 @@ import { generatePath, useNavigate } from 'react-router-dom';
 
 import { paths } from '@ui/config/paths';
 import { useModal } from '@ui/features/common/modal/use-modal';
+import { TruncateMiddle } from '@ui/features/common/truncate-middle';
 import { useActionContext } from '@ui/features/project/pipelines/context/action-context';
 import { FreightTimelineControllerContextType } from '@ui/features/project/pipelines/context/freight-timeline-controller-context';
 import { ColorMap } from '@ui/features/stage/utils';
 import { Freight, Stage } from '@ui/gen/api/v2/models';
 
+import { NODE_TEXT_SUFFIX_LENGTH } from '../nodes/stage-meta-utils';
 import { useManualApprovalModal } from '../promotion/use-manual-approval-modal';
 
 import { DeleteFreightModal } from './delete-freight-modal';
@@ -280,7 +282,13 @@ export const FreightCard = (props: FreightCardProps) => {
           )}
 
           {props?.preferredFilter?.showAlias && (
-            <div className='text-[10px] text-nowrap mb-2'>{freightAlias}</div>
+            <TruncateMiddle
+              className='text-[10px] mb-2 max-w-full justify-center'
+              suffixLength={NODE_TEXT_SUFFIX_LENGTH}
+              title={freightAlias}
+            >
+              {freightAlias || ''}
+            </TruncateMiddle>
           )}
 
           <div className='flex flex-col gap-1 justify-center items-center min-w-0 max-w-full [&_.ant-tag]:block [&_.ant-tag]:max-w-full [&_.ant-tag]:truncate'>

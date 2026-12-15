@@ -16,6 +16,7 @@ import {
   isArtifactImage
 } from '@ui/features/assemble-freight/artifact-type-guards';
 import { PromotionStatusPhase } from '@ui/features/common/promotion-status/utils';
+import { TruncateMiddle } from '@ui/features/common/truncate-middle';
 import { getCurrentFreight } from '@ui/features/common/utils';
 import {
   getGitCommitURL,
@@ -40,7 +41,7 @@ import {
   selectNextArtifact,
   selectPreviousArtifact
 } from './artifact-selector-utils';
-import { getLastPromotionRef } from './stage-meta-utils';
+import { getLastPromotionRef, NODE_TEXT_SUFFIX_LENGTH } from './stage-meta-utils';
 
 export const StageFreight = (props: { stage: Stage }) => {
   const dictionaryContext = useDictionaryContext();
@@ -161,7 +162,13 @@ export const StageFreight = (props: { stage: Stage }) => {
             className='mr-auto text-[10px]'
             onClick={onPreviousWarehouse}
           />
-          {selectedWarehouse}
+          <TruncateMiddle
+            className='max-w-full'
+            suffixLength={NODE_TEXT_SUFFIX_LENGTH}
+            title={selectedWarehouse}
+          >
+            {selectedWarehouse || ''}
+          </TruncateMiddle>
           <Button
             icon={<FontAwesomeIcon icon={faChevronRight} />}
             size='small'
@@ -185,9 +192,20 @@ export const StageFreight = (props: { stage: Stage }) => {
 
         <div className='scale-90 flex flex-col items-center min-w-0 overflow-hidden'>
           {showFreightAlias && (
-            <Flex align='center' justify='center' gap={4} className='text-[10px] text-center mb-1'>
+            <Flex
+              align='center'
+              justify='center'
+              gap={4}
+              className='text-[10px] text-center mb-1 max-w-full'
+            >
               {holdIcon}
-              <span>{selectedFreightAlias}</span>
+              <TruncateMiddle
+                className='max-w-full'
+                suffixLength={NODE_TEXT_SUFFIX_LENGTH}
+                title={selectedFreightAlias}
+              >
+                {selectedFreightAlias || ''}
+              </TruncateMiddle>
             </Flex>
           )}
 
