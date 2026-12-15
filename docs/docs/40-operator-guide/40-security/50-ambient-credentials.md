@@ -465,8 +465,10 @@ token as one (for example, because its federated identity credential or role
 assignments are missing or incorrect), Kargo will fall back on using the
 controller's own managed identity. In the second case, Kargo logs the reason at
 the `INFO` level. Kargo remembers the absence of a Project-specific identity for
-five minutes, so an identity created for a Project is used within about five
-minutes, without restarting the controller.
+five minutes. However, a token already obtained using the controller's own
+identity remains cached for up to 2.5 hours, so a newly created
+Project-specific identity may not be used until that token expires or the
+controller restarts.
 
 :::caution
 

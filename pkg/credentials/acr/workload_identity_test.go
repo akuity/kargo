@@ -13,6 +13,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/msi/armmsi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -523,6 +524,61 @@ func TestWorkloadIdentityProvider_getAccessToken(t *testing.T) {
 			testCase.assert(t, token, err)
 		})
 	}
+}
+
+// stalledIdentityGetter is a userAssignedIdentityGetter whose lookups never
+// complete on their own. Each returns only once its context is done.
+type stalledIdentityGetter struct{}
+
+func (stalledIdentityGetter) Get(
+	ctx context.Context,
+	_ string,
+	_ string,
+	_ *armmsi.UserAssignedIdentitiesClientGetOptions,
+) (armmsi.UserAssignedIdentitiesClientGetResponse, error) {
+	<-ctx.Done()
+	return armmsi.UserAssignedIdentitiesClientGetResponse{}, ctx.Err()
+}
+
+func TestWorkloadIdentityProvider_getAccessToken_stalledProjectIdentity(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	controllerCred := &mockCredential{}
+	p := &WorkloadIdentityProvider{
+		credential:     controllerCred,
+		resourceGroup:  "test-rg",
+		identities:     stalledIdentityGetter{},
+		projectTimeout: 10 * time.Millisecond,
+	}
+	p.exchangeFn = func(
+		ctx context.Context,
+		cred azcore.TokenCredential,
+		_ string,
+	) (string, error) {
+		// The fallback must be left with a usable context.
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if cred == azcore.TokenCredential(controllerCred) {
+			return "controller-token", nil
+		}
+		return "project-token", nil
+	}
+
+	// The caller's deadline stands in for tokenAcquisitionTimeout. A stalled
+	// lookup that consumed it would leave the fallback nothing to work with.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	token, err := p.getAccessToken(
+		ctx,
+		tokenRequest{project: "demo", registryName: "myregistry"},
+	)
+	require.NoError(t, err)
+	require.Equal(t, "controller-token", token)
+	require.NoError(t, ctx.Err())
 }
 
 // testToken returns an unsigned JWT carrying the given claims. Only the payload

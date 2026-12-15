@@ -50,6 +50,11 @@ const (
 	// acquisition, and no fresh acquisition for the same registry can begin until
 	// it returns.
 	tokenAcquisitionTimeout = 30 * time.Second
+	// projectIdentityTimeout bounds the attempt to obtain a token as a Project's
+	// own identity: resolving that identity and redeeming it. It is shorter than
+	// tokenAcquisitionTimeout so that an attempt that stalls still leaves time,
+	// within the same acquisition, to fall back on the controller's own identity.
+	projectIdentityTimeout = 10 * time.Second
 )
 
 // acrURLRegex matches Azure Container Registry URLs.
@@ -102,6 +107,9 @@ type WorkloadIdentityProvider struct {
 	// absent remembers Projects recently found to have no identity of their
 	// own, so they are not looked up on every token request.
 	absent absentIdentities
+	// projectTimeout overrides projectIdentityTimeout when set. It exists for
+	// tests.
+	projectTimeout time.Duration
 
 	getAccessTokenFn func(context.Context, tokenRequest) (string, error)
 	exchangeFn       func(
@@ -342,8 +350,12 @@ func (p *WorkloadIdentityProvider) getAccessToken(
 ) (string, error) {
 	logger := logging.LoggerFromContext(ctx)
 
-	if cred := p.projectCredential(ctx, req.project); cred != nil {
-		accessToken, err := p.exchangeFn(ctx, cred, req.registryName)
+	// The attempt as the Project's own identity gets a deadline of its own, so
+	// that it cannot consume the time the fallback below depends on.
+	projectCtx, cancel := context.WithTimeout(ctx, p.projectIdentityTimeout())
+	defer cancel()
+	if cred := p.projectCredential(projectCtx, req.project); cred != nil {
+		accessToken, err := p.exchangeFn(projectCtx, cred, req.registryName)
 		if err == nil {
 			logger.Debug("obtained token as Project-specific identity")
 			return accessToken, nil
@@ -362,6 +374,13 @@ func (p *WorkloadIdentityProvider) getAccessToken(
 	}
 
 	return p.exchangeFn(ctx, p.credential, req.registryName)
+}
+
+func (p *WorkloadIdentityProvider) projectIdentityTimeout() time.Duration {
+	if p.projectTimeout > 0 {
+		return p.projectTimeout
+	}
+	return projectIdentityTimeout
 }
 
 // projectCredential returns a credential for the given Project's own Azure
