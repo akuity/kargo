@@ -41,7 +41,7 @@ func TestListFreightFromOriginRejectsBadOptions(t *testing.T) {
 	t.Parallel()
 	// Options are checked before the database is used, so the Store needs
 	// none.
-	c := &Store{}
+	c := &store{}
 	origin := kargoapi.FreightOrigin{
 		Kind: kargoapi.FreightOriginKindWarehouse,
 		Name: "fake-warehouse",
@@ -303,7 +303,7 @@ func TestListFreightWatchRejectsBadToken(t *testing.T) {
 	t.Parallel()
 	// The token is parsed before the database is used, so the Store needs
 	// none.
-	_, _, err := (&Store{}).ListFreightWatch(context.Background(), "fake-project", "not-a-time")
+	_, _, err := (&store{}).ListFreightWatch(context.Background(), "fake-project", "not-a-time")
 	var tokenErr *ContinueTokenError
 	require.ErrorAs(t, err, &tokenErr)
 	require.Equal(t, "not-a-time", tokenErr.Token)
@@ -374,8 +374,8 @@ func TestEmitFreightCurrentlyInStage(t *testing.T) {
 				ctx = user.ContextWithIdentity(ctx, testCase.identity)
 			}
 			sender := &recordingSender{}
-			store := Store{eventSender: sender}
-			store.emitFreightCurrentlyInStage(ctx, freight, "fake-stage", testCase.verifiedInStage)
+			freightstore := store{eventSender: sender}
+			freightstore.emitFreightCurrentlyInStage(ctx, freight, "fake-stage", testCase.verifiedInStage)
 			require.Len(t, sender.events, 1)
 			data := &event.FreightCurrentlyInStage{}
 			require.NoError(t, sender.events[0].DataAs(data))
@@ -388,8 +388,8 @@ func TestEmitFreightCurrentlyInStage(t *testing.T) {
 	t.Run("no sender", func(t *testing.T) {
 		t.Parallel()
 		require.NotPanics(t, func() {
-			store := Store{}
-			store.emitFreightCurrentlyInStage(context.Background(), freight, "fake-stage", false)
+			freightstore := store{}
+			freightstore.emitFreightCurrentlyInStage(context.Background(), freight, "fake-stage", false)
 		})
 	})
 }
@@ -400,8 +400,8 @@ func TestEmitFreightVerifiedInStage(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "fake-project", Name: "fake-freight"},
 	}
 	sender := &recordingSender{}
-	store := Store{eventSender: sender}
-	store.emitFreightVerifiedInStage(context.Background(), freight, "fake-stage")
+	freightstore := store{eventSender: sender}
+	freightstore.emitFreightVerifiedInStage(context.Background(), freight, "fake-stage")
 	require.Equal(t, []string{string(kargoapi.EventTypeFreightVerifiedInStage)}, sender.types())
 	data := &event.FreightVerifiedInStage{}
 	require.NoError(t, sender.events[0].DataAs(data))
@@ -409,7 +409,7 @@ func TestEmitFreightVerifiedInStage(t *testing.T) {
 	require.Equal(t, "fake-freight", data.Name)
 
 	require.NotPanics(t, func() {
-		store := Store{}
-		store.emitFreightVerifiedInStage(context.Background(), freight, "fake-stage")
+		freightstore := store{}
+		freightstore.emitFreightVerifiedInStage(context.Background(), freight, "fake-stage")
 	})
 }

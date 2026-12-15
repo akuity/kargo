@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	stdruntime "runtime"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/spf13/cobra"
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -189,10 +191,19 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = clusterpromotiontask.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup ClusterPromotionTask webhook: %w", err)
 	}
-	freightFreightStore := freightstore.NewFreightStore(mgr.GetClient(), nil, db, nil)
+	// Freight webhook get db access directly because it needs to check if freight exists in the DB
 	if err = freight.SetupWebhookWithManager(
 		mgr,
-		freightFreightStore,
+		func(ctx context.Context, project, name string) (bool, error) {
+			_, err = db.GetFreight(ctx, database.GetFreightParams{ProjectName: project, Name: name})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			return true, nil
+		},
 	); err != nil {
 		return fmt.Errorf("setup Freight webhook: %w", err)
 	}
@@ -202,8 +213,13 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	if err = projectconfig.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup ProjectConfig webhook: %w", err)
 	}
+	// TODO: we create a store with event sender for specific use.
+	// We might want to rework that to use a single store per process.
 	promoEventSender := event.NewDefaultingSender(eventSender, "promotion-webhook")
 	promoFreightStore := freightstore.NewFreightStore(mgr.GetClient(), promoEventSender, db, nil)
+	if err != nil {
+		return fmt.Errorf("setup freight store for promotions: %w", err)
+	}
 	if err = promotion.SetupWebhookWithManager(
 		webhookCfg,
 		mgr,

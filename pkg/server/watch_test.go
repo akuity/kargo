@@ -42,7 +42,7 @@ type restWatchTestCase struct {
 	serverConfig  *config.ServerConfig
 	// freightStorage optionally replaces the server's Freight storage. When
 	// nil, an empty mockFreightStorage is used.
-	freightStorage freightStorage
+	freightStorage freightstore.Store
 	// serverSetup is an optional function that can be used to perform additional
 	// case-specific server initialization.
 	serverSetup func(*testing.T, *server)
@@ -115,13 +115,13 @@ func testRESTWatchEndpoint(
 				s.client,
 				rbac.RolesDatabaseConfig{KargoNamespace: testKargoNamespace},
 			)
-			var storage freightStorage = &mockFreightStorage{}
+			var storage freightstore.Store = &mockFreightStorage{}
 			if testCase.freightStorage != nil {
 				storage = testCase.freightStorage
 			}
 			s.storageClient = &watchStartedFreightStorage{
-				freightStorage: storage,
-				watchStarted:   started,
+				Store:        storage,
+				watchStarted: started,
 			}
 
 			if testCase.serverSetup != nil {
@@ -206,7 +206,7 @@ func (c *watchStartedClient) Watch(
 // has polled for Freight changes for the first time, which is when a Freight
 // watch backed by the database has started.
 type watchStartedFreightStorage struct {
-	freightStorage
+	freightstore.Store
 	*watchStarted
 }
 
@@ -215,7 +215,7 @@ func (s *watchStartedFreightStorage) ListFreightWatch(
 	project string,
 	continueToken string,
 ) ([]freightstore.FreightDBWatchEvent, string, error) {
-	events, nextToken, err := s.freightStorage.ListFreightWatch(ctx, project, continueToken)
+	events, nextToken, err := s.Store.ListFreightWatch(ctx, project, continueToken)
 	s.signal()
 	return events, nextToken, err
 }

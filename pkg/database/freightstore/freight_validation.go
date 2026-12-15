@@ -44,7 +44,7 @@ type artifactSubscription struct {
 	Type artifactType
 }
 
-func (storage *Store) validateCreate(ctx context.Context, freight *kargoapi.Freight) error {
+func (storage *store) validateCreate(ctx context.Context, freight *kargoapi.Freight) error {
 	if _, err := storage.db.GetProject(ctx, freight.Namespace); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return projectNotFound(freight.Namespace)
@@ -67,7 +67,7 @@ func (storage *Store) validateCreate(ctx context.Context, freight *kargoapi.Frei
 		)
 	}
 	if freight.Origin.Kind == kargoapi.FreightOriginKindWarehouse {
-		warehouse, err := api.GetWarehouse(ctx, storage.client, types.NamespacedName{
+		warehouse, err := api.GetWarehouse(ctx, storage.k8sClient, types.NamespacedName{
 			Namespace: freight.Namespace,
 			Name:      freight.Origin.Name,
 		})

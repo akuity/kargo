@@ -24,7 +24,6 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
-	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
@@ -44,36 +43,6 @@ import (
 //go:embed all:ui
 var ui embed.FS
 
-type freightWatcher interface {
-	ListFreightWatch(
-		ctx context.Context,
-		project string,
-		continueToken string,
-	) ([]freightstore.FreightDBWatchEvent, string, error)
-
-	ListFreightForWatchSeed(
-		ctx context.Context,
-		project string,
-	) ([]kargoapi.Freight, string, error)
-}
-
-// freightStorage captures everything the server needs from the Freight
-// storage backend: the FreightClient shared with other components, plus the
-// operations only the API server performs.
-type freightStorage interface {
-	freightclient.FreightClient
-	freightWatcher
-
-	// DeleteFreight deletes the Freight with the given name or alias.
-	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
-
-	// ApproveFreight approves the Freight with the given name or alias for
-	// promotion to the given Stage.
-	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
-}
-
-var _ freightStorage = (*freightstore.Store)(nil)
-
 type server struct {
 	cfg     config.ServerConfig
 	client  kubernetes.Client
@@ -90,7 +59,7 @@ type server struct {
 	// in which case nothing is published.
 	events *nats.Publisher
 
-	storageClient freightStorage
+	storageClient freightstore.Store
 
 	// The following behaviors are overridable for testing purposes:
 
@@ -207,8 +176,12 @@ func (s *server) Serve(ctx context.Context, public, internal net.Listener) error
 	if err != nil {
 		return err
 	}
-	s.storageClient = freightstore.NewFreightStore(s.client, s.sender, s.db, nameGenerator)
 
+	s.storageClient = freightstore.NewFreightStore(
+		s.client.InternalClient(),
+		s.sender,
+		s.db,
+		nameGenerator)
 	mux := http.NewServeMux()
 
 	mux.Handle("/healthz", newHealthHandler())

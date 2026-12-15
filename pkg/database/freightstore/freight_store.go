@@ -33,8 +33,6 @@ import (
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
-var _ freightclient.FreightClient = (*Store)(nil)
-
 var freightGR = kargoapi.GroupVersion.WithResource("freights").GroupResource()
 
 var freightGK = schema.GroupKind{Group: kargoapi.GroupVersion.Group, Kind: "Freight"}
@@ -57,8 +55,35 @@ const (
 	maxAliasAttempts = 10
 )
 
-type Store struct {
-	client      client.Client
+type FreightWatcher interface {
+	ListFreightWatch(
+		ctx context.Context,
+		project string,
+		continueToken string,
+	) ([]FreightDBWatchEvent, string, error)
+
+	ListFreightForWatchSeed(
+		ctx context.Context,
+		project string,
+	) ([]kargoapi.Freight, string, error)
+}
+
+type Store interface {
+	freightclient.FreightClient
+	FreightWatcher
+
+	// DeleteFreight deletes the Freight with the given name or alias.
+	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
+
+	// ApproveFreight approves the Freight with the given name or alias for
+	// promotion to the given Stage.
+	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
+}
+
+var _ Store = (*store)(nil)
+
+type store struct {
+	k8sClient   client.Client
 	eventSender event.Sender
 	db          *database.Queries
 	// aliasNamer generates the aliases of Freight created without one.
@@ -70,19 +95,19 @@ func NewFreightStore(
 	eventSender event.Sender,
 	db *database.Queries,
 	aliasNamer namer.Namer,
-) *Store {
+) Store {
 	if aliasNamer == nil {
 		aliasNamer = namer.NewDefault()
 	}
-	return &Store{
-		client:      cl,
+	return &store{
+		k8sClient:   cl,
 		eventSender: eventSender,
 		db:          db,
 		aliasNamer:  aliasNamer,
 	}
 }
 
-func (storage *Store) CreateFreight(
+func (storage *store) CreateFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
@@ -93,41 +118,36 @@ func (storage *Store) CreateFreight(
 	return current, created, err
 }
 
-func (storage *Store) createFreight(
+func (storage *store) createFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 ) (*kargoapi.Freight, bool, error) {
-	// Create defaults: name and alias
+	logger := logging.LoggerFromContext(ctx)
 
+	// Create defaults: name and alias
 	freight.Name = api.GenerateFreightID(freight)
 
 	// If we generated an alias here, we may retry on alias conflict
 	aliasGenerated := false
 	if freight.Alias == "" {
 		freight.Alias = storage.aliasNamer.Name()
+		logger.Info(" GENERATE ALIAS", "alias", freight.Alias)
 		aliasGenerated = true
 	}
 	if err := storage.validateCreate(ctx, freight); err != nil {
 		return nil, false, err
 	}
 
+	logger.Info(" CREATE FREIGHT", "freight", freight)
+
 	// Metadata is the only status field read from the freight on create.
 	// TODO: freight API type needs to be updated to move metadata to the top level
-	metadata := freight.Status.Metadata
-	data := []byte("{}")
-	var err error
-	if len(metadata) > 0 {
-		if data, err = json.Marshal(metadata); err != nil {
-			return nil, false, fmt.Errorf("encode freight metadata: %w", err)
-		}
+	metadata, err := formatMetadata(freight)
+	if err != nil {
+		return nil, false, fmt.Errorf("encode freight metadata: %w", err)
 	}
 
-	artifacts, err := json.Marshal(artifactsData{
-		Commits:   freight.Commits,
-		Images:    freight.Images,
-		Charts:    freight.Charts,
-		Artifacts: freight.Artifacts,
-	})
+	artifacts, err := formatArtifacts(freight)
 	if err != nil {
 		return nil, false, fmt.Errorf("error encoding artifacts of Freight %q: %w", freight.Name, err)
 	}
@@ -147,9 +167,9 @@ func (storage *Store) createFreight(
 			Alias:         &freight.Alias,
 			OriginKind:    string(freight.Origin.Kind),
 			OriginName:    freight.Origin.Name,
-			ArtifactsData: string(artifacts),
+			ArtifactsData: artifacts,
 			DiscoveredAt:  discoveredAt,
-			Metadata:      data,
+			Metadata:      metadata,
 		})
 		var current *kargoapi.Freight
 		switch {
@@ -192,9 +212,30 @@ func (storage *Store) createFreight(
 	}
 }
 
+func formatMetadata(freight *kargoapi.Freight) ([]byte, error) {
+	metadata := []byte("{}")
+	var err error
+	if len(freight.Status.Metadata) > 0 {
+		if metadata, err = json.Marshal(metadata); err != nil {
+			return nil, fmt.Errorf("encode freight metadata: %w", err)
+		}
+	}
+	return metadata, nil
+}
+
+func formatArtifacts(freight *kargoapi.Freight) (string, error) {
+	artifacts, err := json.Marshal(artifactsData{
+		Commits:   freight.Commits,
+		Images:    freight.Images,
+		Charts:    freight.Charts,
+		Artifacts: freight.Artifacts,
+	})
+	return string(artifacts), err
+}
+
 // DeleteFreight deletes existing freight.
 // If freight does not exist, it returns apierrors.NotFound error - caller should handle idempotency, if necessary
-func (storage *Store) DeleteFreight(ctx context.Context, project string, nameOrAlias string) error {
+func (storage *store) DeleteFreight(ctx context.Context, project string, nameOrAlias string) error {
 	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
 		return err
@@ -216,7 +257,7 @@ func (storage *Store) DeleteFreight(ctx context.Context, project string, nameOrA
 	return nil
 }
 
-func (storage *Store) GetFreight(ctx context.Context, project string, name string) (*kargoapi.Freight, error) {
+func (storage *store) GetFreight(ctx context.Context, project string, name string) (*kargoapi.Freight, error) {
 	row, err := storage.db.GetFreight(ctx, database.GetFreightParams{ProjectName: project, Name: name})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -227,7 +268,7 @@ func (storage *Store) GetFreight(ctx context.Context, project string, name strin
 	return storage.toAPIOne(ctx, row)
 }
 
-func (storage *Store) GetFreightByAlias(
+func (storage *store) GetFreightByAlias(
 	ctx context.Context,
 	project string, alias string,
 ) (*kargoapi.Freight, error) {
@@ -244,7 +285,7 @@ func (storage *Store) GetFreightByAlias(
 	return storage.toAPIOne(ctx, row)
 }
 
-func (storage *Store) GetFreightByNameOrAlias(
+func (storage *store) GetFreightByNameOrAlias(
 	ctx context.Context,
 	project, nameOrAlias string,
 ) (*kargoapi.Freight, error) {
@@ -258,7 +299,7 @@ func (storage *Store) GetFreightByNameOrAlias(
 	return freight, nil
 }
 
-func (storage *Store) PatchFreightAlias(
+func (storage *store) PatchFreightAlias(
 	ctx context.Context,
 	project string,
 	nameOrAlias string, newAlias string,
@@ -295,7 +336,7 @@ func (storage *Store) PatchFreightAlias(
 	return nil
 }
 
-func (storage *Store) PatchFreightMetadata(
+func (storage *store) PatchFreightMetadata(
 	ctx context.Context,
 	project string, freightName string,
 	metadata map[string]apiextensionsv1.JSON,
@@ -317,7 +358,7 @@ func (storage *Store) PatchFreightMetadata(
 	return nil
 }
 
-func (storage *Store) ApproveFreight(ctx context.Context,
+func (storage *store) ApproveFreight(ctx context.Context,
 	project, stageName, nameOrAlias string) error {
 	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
@@ -329,7 +370,7 @@ func (storage *Store) ApproveFreight(ctx context.Context,
 	}
 
 	stage := &kargoapi.Stage{}
-	if err = storage.client.Get(
+	if err = storage.k8sClient.Get(
 		ctx,
 		client.ObjectKey{Name: stageName, Namespace: project},
 		stage,
@@ -351,6 +392,7 @@ func (storage *Store) ApproveFreight(ctx context.Context,
 		return nil
 	}
 
+	// FIXME: do these operations by ID instead of name?
 	if _, err = storage.db.AddFreightApprovedStage(ctx, database.AddFreightApprovedStageParams{
 		ProjectName: project,
 		Name:        freight.Name,
@@ -380,7 +422,7 @@ func (storage *Store) ApproveFreight(ctx context.Context,
 	return nil
 }
 
-func (storage *Store) ListFreightFromOrigin(
+func (storage *store) ListFreightFromOrigin(
 	ctx context.Context,
 	project string, origin kargoapi.FreightOrigin,
 	opts *freightclient.ListFreightFromOriginOptions,
@@ -522,7 +564,7 @@ func matchesListOptions(
 	return false
 }
 
-func (storage *Store) ClearStageFreights(ctx context.Context, project string, stageName string) error {
+func (storage *store) ClearStageFreights(ctx context.Context, project string, stageName string) error {
 	if err := storage.db.ClearStageFreight(ctx, database.ClearStageFreightParams{
 		ProjectName: project,
 		StageName:   stageName,
@@ -535,7 +577,7 @@ func (storage *Store) ClearStageFreights(ctx context.Context, project string, st
 	return nil
 }
 
-func (storage *Store) MarkFreightsCurrentlyInStage(
+func (storage *store) MarkFreightsCurrentlyInStage(
 	ctx context.Context,
 	project string, stageName string,
 	freightNames []string,
@@ -618,7 +660,7 @@ func (storage *Store) MarkFreightsCurrentlyInStage(
 // removeCurrentStage records that the Freight is no longer in the Stage. If
 // the Freight was verified in the Stage, the longest completed soak time is
 // raised to the time the Freight spent in it, if that is longer.
-func (storage *Store) removeCurrentStage(
+func (storage *store) removeCurrentStage(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 	stageName string,
@@ -649,7 +691,7 @@ func (storage *Store) removeCurrentStage(
 	return err
 }
 
-func (storage *Store) MarkFreightsVerifiedInStage(
+func (storage *store) MarkFreightsVerifiedInStage(
 	ctx context.Context,
 	project string, stageName string,
 	freightNames []string,
@@ -692,7 +734,7 @@ func (storage *Store) MarkFreightsVerifiedInStage(
 }
 
 // toAPIOne presents one row as a Freight resource, with its Stage records.
-func (storage *Store) toAPIOne(
+func (storage *store) toAPIOne(
 	ctx context.Context,
 	row database.FreightRow,
 ) (*kargoapi.Freight, error) {
@@ -705,7 +747,7 @@ func (storage *Store) toAPIOne(
 
 // toAPI presents rows as Freight resources, in the order given. The Stage
 // records of all the rows are read at once.
-func (storage *Store) toAPI(
+func (storage *store) toAPI(
 	ctx context.Context,
 	rows []database.FreightRow,
 ) ([]kargoapi.Freight, error) {
@@ -716,6 +758,7 @@ func (storage *Store) toAPI(
 	for i, row := range rows {
 		ids[i] = row.ID
 	}
+
 	currentRows, err := storage.db.ListFreightCurrentStages(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("error listing Freight current stages: %w", err)
@@ -743,7 +786,7 @@ func (storage *Store) toAPI(
 	}
 	freight := make([]kargoapi.Freight, len(rows))
 	for i, row := range rows {
-		f, err := ToAPI(*stored[row.ID])
+		f, err := toAPI(*stored[row.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -766,7 +809,7 @@ func isForeignKeyViolation(err error, constraint string) bool {
 
 // ListFreightForWatchSeed returns all freight for project and continueToken to be used in ListFreightWatch.
 // It is used to initiate a watch of freight updates.
-func (storage *Store) ListFreightForWatchSeed(
+func (storage *store) ListFreightForWatchSeed(
 	ctx context.Context,
 	project string,
 ) ([]kargoapi.Freight, string, error) {
@@ -803,7 +846,7 @@ type FreightDBWatchEvent struct {
 // it returns all non-deleted freights as ADDED events.
 // If continueToken is not "0", "" or "-62135596800000000" (go 0 time in unix),
 // it returns freights created, updated or deleted after the continueToken time as ADDED, MODIFIED or DELETED events.
-func (storage *Store) ListFreightWatch(
+func (storage *store) ListFreightWatch(
 	ctx context.Context,
 	project string,
 	continueToken string,
@@ -876,7 +919,7 @@ func (storage *Store) ListFreightWatch(
 	return events, newContinueToken, nil
 }
 
-func (storage *Store) calculateLatestUpdate(base time.Time, rows []database.FreightRow) time.Time {
+func (storage *store) calculateLatestUpdate(base time.Time, rows []database.FreightRow) time.Time {
 	latestUpdate := base
 	for _, row := range rows {
 		if row.UpdatedAt.After(latestUpdate) {
@@ -913,7 +956,7 @@ func parseContinueToken(continueToken string) (*time.Time, error) {
 	return new(time.UnixMicro(timestamp)), nil
 }
 
-func (storage *Store) emitFreightCreated(ctx context.Context, current *kargoapi.Freight) {
+func (storage *store) emitFreightCreated(ctx context.Context, current *kargoapi.Freight) {
 	if storage.eventSender == nil {
 		return
 	}
@@ -936,7 +979,7 @@ func (storage *Store) emitFreightCreated(ctx context.Context, current *kargoapi.
 
 // emitFreightCurrentlyInStage sends a FreightCurrentlyInStage event for the
 // Freight. It is a no-op when no event sender is configured.
-func (storage *Store) emitFreightCurrentlyInStage(
+func (storage *store) emitFreightCurrentlyInStage(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 	stageName string,
@@ -965,7 +1008,7 @@ func (storage *Store) emitFreightCurrentlyInStage(
 
 // emitFreightVerifiedInStage sends a FreightVerifiedInStage event for the
 // Freight. It is a no-op when no event sender is configured.
-func (storage *Store) emitFreightVerifiedInStage(
+func (storage *store) emitFreightVerifiedInStage(
 	ctx context.Context,
 	freight *kargoapi.Freight,
 	stageName string,

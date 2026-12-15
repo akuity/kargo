@@ -23,7 +23,7 @@ type freightClient interface {
 	DeleteFreight(ctx context.Context, project string, nameOrAlias string) error
 }
 
-var _ freightClient = (*freightstore.Store)(nil)
+var _ freightClient = (freightstore.Store)(nil)
 
 // CollectorConfig is configuration for the garbage collector.
 type CollectorConfig struct {
