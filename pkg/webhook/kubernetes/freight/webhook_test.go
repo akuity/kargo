@@ -13,14 +13,13 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
-	"github.com/akuity/kargo/pkg/client/dataplane/freightclient/testutil"
 )
 
 func TestNewWebhook(t *testing.T) {
 	kubeClient := fake.NewClientBuilder().Build()
 	w := newWebhook(
 		kubeClient,
-		&testutil.MockFreightClient{},
+		func(_ context.Context, _, _ string) (bool, error) { return false, nil },
 	)
 	// Assert that all overridable behaviors were initialized to a default:
 	require.NotNil(t, w.listStagesFn)
@@ -139,11 +138,7 @@ func Test_webhook_ValidateDelete(t *testing.T) {
 				},
 			},
 			webhook: &webhook{
-				freightClient: &testutil.MockFreightClient{
-					GetFreightFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
-						return nil, nil
-					},
-				},
+				freightExistsInDBFun: func(_ context.Context, _, _ string) (bool, error) { return false, nil },
 				listStagesFn: func(
 					_ context.Context,
 					objList client.ObjectList,
@@ -175,14 +170,8 @@ func Test_webhook_ValidateDelete(t *testing.T) {
 				},
 			},
 			webhook: &webhook{
-				freightClient: &testutil.MockFreightClient{
-					GetFreightFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
-						return &kargoapi.Freight{
-							ObjectMeta: metav1.ObjectMeta{
-								Name: "fake-freight",
-							},
-						}, nil
-					},
+				freightExistsInDBFun: func(_ context.Context, _, _ string) (bool, error) {
+					return true, nil
 				},
 				listStagesFn: func(
 					_ context.Context,

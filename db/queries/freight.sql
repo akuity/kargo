@@ -259,3 +259,4 @@ WHERE id IN (
     UNION SELECT freight_id FROM verified_stages
     UNION SELECT freight_id FROM approved_stages
 );
+

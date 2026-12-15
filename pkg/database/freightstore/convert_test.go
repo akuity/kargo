@@ -135,7 +135,7 @@ func TestToAPI(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			freight, err := ToAPI(testCase.row())
+			freight, err := toAPI(testCase.row())
 			testCase.assert(t, freight, err)
 		})
 	}

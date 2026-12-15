@@ -36,7 +36,7 @@ type artifactsData struct {
 // serves. The row's id is the UID. Of the metadata, only the namespace, name
 // and UID are set: the database keeps no labels or annotations, and nothing
 // that tracks the row's versions.
-func ToAPI(freight Freight) (*kargoapi.Freight, error) {
+func toAPI(freight Freight) (*kargoapi.Freight, error) {
 	var artifacts artifactsData
 	if err := json.Unmarshal([]byte(freight.ArtifactsData), &artifacts); err != nil {
 		return nil, fmt.Errorf("error decoding artifacts of Freight %q: %w", freight.Name, err)

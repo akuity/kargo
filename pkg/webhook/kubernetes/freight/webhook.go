@@ -12,7 +12,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/indexer"
 	libWebhook "github.com/akuity/kargo/pkg/webhook/kubernetes"
 )
@@ -25,8 +24,8 @@ var (
 )
 
 type webhook struct {
-	client        client.Client
-	freightClient freightclient.FreightClient
+	client               client.Client
+	freightExistsInDBFun freightExistsInDBFun
 
 	listStagesFn func(
 		context.Context,
@@ -35,21 +34,23 @@ type webhook struct {
 	) error
 }
 
+type freightExistsInDBFun func(context.Context, string, string) (bool, error)
+
 func SetupWebhookWithManager(
 	mgr ctrl.Manager,
-	freightClient freightclient.FreightClient,
+	freightExistsInDBFun freightExistsInDBFun,
 ) error {
-	w := newWebhook(mgr.GetClient(), freightClient)
+	w := newWebhook(mgr.GetClient(), freightExistsInDBFun)
 	return libWebhook.SetupValidatingAndDefaultingWebhook(mgr, &kargoapi.Freight{}, w)
 }
 
 func newWebhook(
 	kubeClient client.Client,
-	freightClient freightclient.FreightClient,
+	freightExistsInDBFun freightExistsInDBFun,
 ) *webhook {
 	w := &webhook{
-		client:        kubeClient,
-		freightClient: freightClient,
+		client:               kubeClient,
+		freightExistsInDBFun: freightExistsInDBFun,
 	}
 	w.listStagesFn = kubeClient.List
 	return w
@@ -102,12 +103,12 @@ func (w *webhook) ValidateDelete(
 			stages[i] = fmt.Sprintf("%q", stage.Name)
 		}
 		// Check that we already migrated to the DB.
-		dbFreight, err := w.freightClient.GetFreight(ctx, freight.Namespace, freight.Name)
+		dbFreightExists, err := w.freightExistsInDBFun(ctx, freight.Namespace, freight.Name)
 		if err != nil {
 			return nil, fmt.Errorf("get DB freight: %w", err)
 		}
 		// If dbFreight does not exist, but the freight is still in use by stage - error.
-		if dbFreight == nil {
+		if !dbFreightExists {
 			err := fmt.Errorf(
 				"freight is in-use by stages (%s)",
 				strings.Join(stages, ", "),

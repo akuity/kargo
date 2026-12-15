@@ -12,7 +12,7 @@ import (
 	"github.com/akuity/kargo/pkg/database/freightstore"
 )
 
-var _ freightStorage = &mockFreightStorage{}
+var _ freightstore.Store = &mockFreightStorage{}
 
 // mockFreightStorageCall records a single call made to a mockFreightStorage.
 // Args holds every argument after the context, in declaration order.

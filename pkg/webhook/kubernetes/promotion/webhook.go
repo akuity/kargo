@@ -38,12 +38,17 @@ var (
 	}
 )
 
+type promoWebhookFreightClient interface {
+	freightclient.FreightLister
+	GetFreight(ctx context.Context, project string, name string) (*kargoapi.Freight, error)
+}
+
 type webhook struct {
 	client        client.Client
 	decoder       admission.Decoder
 	apiReader     client.Reader
 	sender        kargoEvent.Sender
-	freightClient freightclient.FreightClient
+	freightClient promoWebhookFreightClient
 
 	// The following behaviors are overridable for testing purposes:
 
@@ -104,7 +109,7 @@ func SetupWebhookWithManager(
 	cfg libWebhook.Config,
 	mgr ctrl.Manager,
 	sender kargoEvent.Sender,
-	freightClient freightclient.FreightClient,
+	freightClient promoWebhookFreightClient,
 ) error {
 	w := newWebhook(
 		cfg,
@@ -123,7 +128,7 @@ func newWebhook(
 	kubeClient client.Client,
 	decoder admission.Decoder,
 	sender kargoEvent.Sender,
-	freightClient freightclient.FreightClient,
+	freightClient promoWebhookFreightClient,
 ) *webhook {
 	w := &webhook{
 		client:        kubeClient,
