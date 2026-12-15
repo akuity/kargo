@@ -13,11 +13,13 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	svcv1alpha1 "github.com/akuity/kargo/api/service/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
@@ -328,10 +330,12 @@ func (a *authGatedClient) Authorize(
 func (a *authGatedClient) APIReader() client.Reader { return a.WithWatch }
 
 // newProjectCreatorClient builds an authGatedClient that denies Create for
-// ClusterConfig/ClusterPromotionTask, mirroring the chart's
+// ClusterConfig/ClusterPromotionTask/Warehouse, mirroring the chart's
 // kargo-project-creator ClusterRole (full access to Project, read-only on
-// those two cluster-scoped kinds). Also returns the raw store so the caller
-// can inspect it afterward.
+// those two cluster-scoped kinds, and nothing in any Project's namespace).
+// Projects it creates are annotated the way the Project mutating webhook would
+// annotate them (see defaultProjectLikeWebhook). Also returns the raw store so
+// the caller can inspect it afterward.
 func newProjectCreatorClient(
 	t *testing.T,
 	store *fake.ClientBuilder,
@@ -341,14 +345,57 @@ func newProjectCreatorClient(
 	internalClient := store.
 		WithScheme(scheme).
 		WithRESTMapper(testRESTMapper(scheme)).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(
+				ctx context.Context,
+				c client.WithWatch,
+				obj client.Object,
+				opts ...client.CreateOption,
+			) error {
+				if err := defaultProjectLikeWebhook(ctx, c, obj); err != nil {
+					return err
+				}
+				return c.Create(ctx, obj, opts...)
+			},
+		}).
 		Build()
 	return &authGatedClient{
 		WithWatch: internalClient,
 		deniedCreateKinds: map[string]bool{
 			"ClusterConfig":        true,
 			"ClusterPromotionTask": true,
+			"Warehouse":            true,
 		},
 	}, internalClient
+}
+
+// defaultProjectLikeWebhook does to obj, if it is a Project, what the Project
+// mutating webhook does on creation: it discards any namespace-created
+// annotation, then sets one if no namespace named after the Project exists.
+// The fake client runs no webhooks, so tests that depend on the annotation
+// need this.
+func defaultProjectLikeWebhook(
+	ctx context.Context,
+	c client.Client,
+	obj client.Object,
+) error {
+	if obj.GetObjectKind().GroupVersionKind() != projectGVK {
+		return nil
+	}
+	annotations := obj.GetAnnotations()
+	if annotations == nil {
+		annotations = map[string]string{}
+	}
+	delete(annotations, kargoapi.AnnotationKeyNamespaceCreated)
+	err := c.Get(ctx, client.ObjectKey{Name: obj.GetName()}, &corev1.Namespace{})
+	switch {
+	case apierrors.IsNotFound(err):
+		annotations[kargoapi.AnnotationKeyNamespaceCreated] = kargoapi.AnnotationValueTrue
+	case err != nil:
+		return err
+	}
+	obj.SetAnnotations(annotations)
+	return nil
 }
 
 // Test_server_createResources_clusterScopedNamespaceSpoofing is a regression
@@ -526,4 +573,179 @@ func TestCreateResource_clusterScopedNamespaceSpoofing(t *testing.T) {
 			require.True(t, apierrors.IsNotFound(getErr), "ClusterPromotionTask must not have been persisted")
 		},
 	)
+}
+
+// Test_server_createResources_namespaceAdoption verifies that resources
+// following a Project in the same request are created with the API server's
+// own permissions only when Kargo created the Project's namespace. A Project
+// that adopts an existing namespace does not make its creator an admin of it.
+func Test_server_createResources_namespaceAdoption(t *testing.T) {
+	const projectName = "fake-project"
+
+	project := &kargoapi.Project{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kargoapi.GroupVersion.String(),
+			Kind:       "Project",
+		},
+		ObjectMeta: metav1.ObjectMeta{Name: projectName},
+	}
+	warehouse := &kargoapi.Warehouse{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kargoapi.GroupVersion.String(),
+			Kind:       "Warehouse",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-warehouse",
+			Namespace: projectName,
+		},
+	}
+
+	// capturedClient is reassigned by each serverSetup before assertions reads
+	// it. Test cases are run sequentially, so this is safe.
+	var capturedClient client.WithWatch
+
+	testRESTEndpoint(
+		t, nil,
+		http.MethodPost, "/v1beta1/resources",
+		[]restTestCase{
+			{
+				name: "namespace created with the Project",
+				serverSetup: func(t *testing.T, s *server) {
+					s.client, capturedClient = newProjectCreatorClient(t, fake.NewClientBuilder())
+					s.authorizeFn = s.client.Authorize
+				},
+				body: mustJSONArrayBody(project, warehouse),
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusCreated, w.Code)
+
+					var res createResourceResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+					require.Len(t, res.Results, 2)
+					require.Empty(t, res.Results[0].Error)
+					require.Empty(t, res.Results[1].Error)
+
+					require.NoError(t, capturedClient.Get(
+						t.Context(),
+						client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+						&kargoapi.Warehouse{},
+					))
+				},
+			},
+			{
+				name: "Project adopts an existing namespace",
+				serverSetup: func(t *testing.T, s *server) {
+					s.client, capturedClient = newProjectCreatorClient(
+						t,
+						fake.NewClientBuilder().WithObjects(&corev1.Namespace{
+							ObjectMeta: metav1.ObjectMeta{
+								Name: projectName,
+								Labels: map[string]string{
+									kargoapi.LabelKeyProject: kargoapi.LabelValueTrue,
+								},
+							},
+						}),
+					)
+					s.authorizeFn = s.client.Authorize
+				},
+				body: mustJSONArrayBody(project, warehouse),
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusCreated, w.Code)
+
+					var res createResourceResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+					require.Len(t, res.Results, 2)
+					require.Empty(t, res.Results[0].Error, "Project creation should succeed")
+					require.Contains(t, res.Results[1].Error, "forbidden")
+
+					err := capturedClient.Get(
+						t.Context(),
+						client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+						&kargoapi.Warehouse{},
+					)
+					require.True(t, apierrors.IsNotFound(err), "Warehouse must not have been persisted")
+				},
+			},
+		},
+	)
+}
+
+// TestCreateResource_namespaceAdoption is the legacy Connect-RPC
+// CreateResource counterpart to Test_server_createResources_namespaceAdoption
+// above; see that test's doc comment for the full explanation.
+func TestCreateResource_namespaceAdoption(t *testing.T) {
+	const projectName = "fake-project"
+
+	manifest := mustManifest(
+		t,
+		&kargoapi.Project{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: kargoapi.GroupVersion.String(),
+				Kind:       "Project",
+			},
+			ObjectMeta: metav1.ObjectMeta{Name: projectName},
+		},
+		&kargoapi.Warehouse{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: kargoapi.GroupVersion.String(),
+				Kind:       "Warehouse",
+			},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "fake-warehouse",
+				Namespace: projectName,
+			},
+		},
+	)
+
+	t.Run("namespace created with the Project", func(t *testing.T) {
+		s := &server{}
+		var capturedClient client.WithWatch
+		s.client, capturedClient = newProjectCreatorClient(t, fake.NewClientBuilder())
+
+		resp, err := s.CreateResource(
+			t.Context(),
+			connect.NewRequest(&svcv1alpha1.CreateResourceRequest{Manifest: manifest}),
+		)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Results, 2)
+		require.Empty(t, resp.Msg.Results[0].GetError())
+		require.Empty(t, resp.Msg.Results[1].GetError())
+
+		require.NoError(t, capturedClient.Get(
+			t.Context(),
+			client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+			&kargoapi.Warehouse{},
+		))
+	})
+
+	t.Run("Project adopts an existing namespace", func(t *testing.T) {
+		s := &server{}
+		var capturedClient client.WithWatch
+		s.client, capturedClient = newProjectCreatorClient(
+			t,
+			fake.NewClientBuilder().WithObjects(&corev1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: projectName,
+					Labels: map[string]string{
+						kargoapi.LabelKeyProject: kargoapi.LabelValueTrue,
+					},
+				},
+			}),
+		)
+
+		resp, err := s.CreateResource(
+			t.Context(),
+			connect.NewRequest(&svcv1alpha1.CreateResourceRequest{Manifest: manifest}),
+		)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Results, 2)
+		require.Empty(t, resp.Msg.Results[0].GetError(), "Project creation should succeed")
+		require.Contains(t, resp.Msg.Results[1].GetError(), "forbidden")
+
+		getErr := capturedClient.Get(
+			t.Context(),
+			client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+			&kargoapi.Warehouse{},
+		)
+		require.True(t, apierrors.IsNotFound(getErr), "Warehouse must not have been persisted")
+	})
 }
