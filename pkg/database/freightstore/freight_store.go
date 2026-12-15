@@ -18,6 +18,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apimachinery/pkg/watch"
@@ -43,7 +44,7 @@ const (
 	// Freight already exists.
 	nameConstraint = "freight_project_name_name_idx"
 	// aliasConstraint is the unique constraint on a piece of Freight's alias
-	// across all Projects. Its violation is how the database reports that
+	// within its Project. Its violation is how the database reports that
 	// another piece of Freight has the alias.
 	aliasConstraint = "freight_alias_idx"
 	// projectConstraint is the reference from a piece of Freight to its
@@ -72,11 +73,7 @@ type Store interface {
 	freightclient.FreightClient
 	FreightWatcher
 
-	// DeleteFreight deletes the Freight with the given name or alias.
 	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
-
-	// ApproveFreight approves the Freight with the given name or alias for
-	// promotion to the given Stage.
 	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
 }
 
@@ -244,6 +241,10 @@ func (storage *store) DeleteFreight(ctx context.Context, project string, nameOrA
 		return apierrors.NewNotFound(freightGR, nameOrAlias)
 	}
 
+	if err = storage.validateDelete(ctx, freight); err != nil {
+		return err
+	}
+
 	deleted, err := storage.db.DeleteFreight(ctx, database.DeleteFreightParams{
 		ProjectName: project,
 		Name:        freight.Name,
@@ -393,32 +394,20 @@ func (storage *store) ApproveFreight(ctx context.Context,
 	}
 
 	// FIXME: do these operations by ID instead of name?
-	if _, err = storage.db.AddFreightApprovedStage(ctx, database.AddFreightApprovedStageParams{
+	numRows, err := storage.db.AddFreightApprovedStage(ctx, database.AddFreightApprovedStageParams{
 		ProjectName: project,
 		Name:        freight.Name,
 		StageName:   stageName,
 		ApprovedAt:  time.Now(),
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("patch freight status: %w", err)
 	}
 
-	var actor string
-	eventMsg := fmt.Sprintf("Freight approved for Stage %q", stageName)
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-		eventMsg += fmt.Sprintf(" by %q", actor)
+	if numRows != 0 {
+		storage.emitFreightApproved(ctx, stageName, freight)
 	}
 
-	if storage.eventSender != nil {
-		evt, err := event.NewFreightApproved(eventMsg, actor, stageName, freight)
-		if err == nil {
-			err = storage.eventSender.Send(ctx, evt)
-		}
-		if err != nil {
-			logging.LoggerFromContext(ctx).Error(err,
-				"error sending Freight approved event")
-		}
-	}
 	return nil
 }
 
@@ -427,6 +416,11 @@ func (storage *store) ListFreightFromOrigin(
 	project string, origin kargoapi.FreightOrigin,
 	opts *freightclient.ListFreightFromOriginOptions,
 ) ([]kargoapi.Freight, error) {
+
+	if err := storage.checkOriginExists(ctx, project, origin); err != nil {
+		return nil, err
+	}
+
 	if opts == nil {
 		opts = &freightclient.ListFreightFromOriginOptions{}
 	}
@@ -465,6 +459,26 @@ func (storage *store) ListFreightFromOrigin(
 		return nil, err
 	}
 	return filterFreightForOrigin(all, opts), nil
+}
+
+func (storage *store) checkOriginExists(ctx context.Context, project string, origin kargoapi.FreightOrigin) error {
+	switch origin.Kind {
+	case kargoapi.FreightOriginKindWarehouse:
+		// not using api.GetWarehouse: Importing pkg/api causes import cycles.
+		warehouse := kargoapi.Warehouse{}
+		namespacedName := types.NamespacedName{Namespace: project, Name: origin.Name}
+		if err := storage.k8sClient.Get(ctx, namespacedName, &warehouse); err != nil {
+			return fmt.Errorf(
+				"cannot find origin: error getting Warehouse %q in namespace %q: %w",
+				namespacedName.Name,
+				namespacedName.Namespace,
+				err,
+			)
+		}
+	default:
+		return fmt.Errorf("invalid origin kind %q", origin.Kind)
+	}
+	return nil
 }
 
 // filterFreightForOrigin returns, in name order, the Freight that ListFreightFromOrigin
@@ -638,16 +652,17 @@ func (storage *store) MarkFreightsCurrentlyInStage(
 		// transition, not on every re-mark.
 		newlyCurrentlyIn := !freight.IsCurrentlyIn(stageName)
 
-		if _, err = storage.db.AddFreightCurrentStage(ctx, database.AddFreightCurrentStageParams{
+		numRows, err := storage.db.AddFreightCurrentStage(ctx, database.AddFreightCurrentStageParams{
 			ProjectName: project,
 			Name:        freight.Name,
 			StageName:   stageName,
 			Since:       time.Now(),
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("patch status of freight %q: %w", freight.Name, err)
 		}
 
-		if newlyCurrentlyIn {
+		if newlyCurrentlyIn && numRows != 0 {
 			// Include verifiedIn information in the CurrentlyIn event
 			storage.emitFreightCurrentlyInStage(
 				ctx, freight, stageName, freight.IsVerifiedIn(stageName))
@@ -670,8 +685,8 @@ func (storage *store) removeCurrentStage(
 		return nil
 	}
 	if record.Since != nil && freight.IsVerifiedIn(stageName) {
-		// This request updates verified_stages, RemoveFreightCurrentStage updates current_stages
-		if _, err := storage.db.UpdateFreightVerifiedStageLongestSoak(
+		// UpdateFreightVerifiedStageLongestSoak also removes current stages in the same query
+		_, err := storage.db.UpdateFreightVerifiedStageLongestSoak(
 			ctx,
 			database.UpdateFreightVerifiedStageLongestSoakParams{
 				ProjectName: freight.Namespace,
@@ -679,9 +694,8 @@ func (storage *store) removeCurrentStage(
 				StageName:   stageName,
 				LongestSoak: time.Since(record.Since.Time),
 			},
-		); err != nil {
-			return err
-		}
+		)
+		return err
 	}
 	_, err := storage.db.RemoveFreightCurrentStage(ctx, database.RemoveFreightCurrentStageParams{
 		ProjectName: freight.Namespace,
@@ -715,17 +729,17 @@ func (storage *store) MarkFreightsVerifiedInStage(
 		// Evaluated before the write so the event is emitted only on the first
 		// transition, not on every re-mark.
 		newlyVerified := !freight.IsVerifiedIn(stageName)
-
-		if _, err = storage.db.AddFreightVerifiedStage(ctx, database.AddFreightVerifiedStageParams{
+		numRows, err := storage.db.AddFreightVerifiedStage(ctx, database.AddFreightVerifiedStageParams{
 			ProjectName: project,
 			Name:        freight.Name,
 			StageName:   stageName,
 			VerifiedAt:  verifiedAtTime,
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("patch freight status: %w", err)
 		}
 
-		if newlyVerified {
+		if newlyVerified && numRows != 0 {
 			storage.emitFreightVerifiedInStage(ctx, freight, stageName)
 		}
 	}
@@ -961,12 +975,8 @@ func (storage *store) emitFreightCreated(ctx context.Context, current *kargoapi.
 		return
 	}
 
-	var actor string
-	eventMsg := "Freight created"
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-		eventMsg += fmt.Sprintf(" by %q", actor)
-	}
+	eventMsg, actor := eventMessageWithActor(ctx, "Freight created")
+
 	evt, err := event.NewFreightCreated(eventMsg, actor, current)
 	if err == nil {
 		err = storage.eventSender.Send(ctx, evt)
@@ -975,6 +985,15 @@ func (storage *store) emitFreightCreated(ctx context.Context, current *kargoapi.
 		logging.LoggerFromContext(ctx).Error(err,
 			"error sending Freight currently in Stage event")
 	}
+}
+
+func eventMessageWithActor(ctx context.Context, msg string) (string, string) {
+	var actor string
+	if u, ok := user.IdentityFromContext(ctx); ok {
+		actor = u.Actor()
+		msg += fmt.Sprintf(" by %q", actor)
+	}
+	return msg, actor
 }
 
 // emitFreightCurrentlyInStage sends a FreightCurrentlyInStage event for the
@@ -989,14 +1008,9 @@ func (storage *store) emitFreightCurrentlyInStage(
 		return
 	}
 
-	var actor string
-	msg := fmt.Sprintf("Freight currently in Stage %q", stageName)
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-		msg += fmt.Sprintf(" by %q", actor)
-	}
+	eventMsg, actor := eventMessageWithActor(ctx, fmt.Sprintf("Freight currently in Stage %q", stageName))
 
-	evt, err := event.NewFreightCurrentlyInStage(msg, actor, stageName, verifiedInStage, freight)
+	evt, err := event.NewFreightCurrentlyInStage(eventMsg, actor, stageName, verifiedInStage, freight)
 	if err == nil {
 		err = storage.eventSender.Send(ctx, evt)
 	}
@@ -1017,19 +1031,30 @@ func (storage *store) emitFreightVerifiedInStage(
 		return
 	}
 
-	var actor string
-	msg := fmt.Sprintf("Freight verified in Stage %q", stageName)
-	if u, ok := user.IdentityFromContext(ctx); ok {
-		actor = u.Actor()
-		msg += fmt.Sprintf(" by %q", actor)
-	}
+	eventMsg, actor := eventMessageWithActor(ctx, fmt.Sprintf("Freight verified in Stage %q", stageName))
 
-	evt, err := event.NewFreightVerifiedInStage(msg, actor, stageName, freight)
+	evt, err := event.NewFreightVerifiedInStage(eventMsg, actor, stageName, freight)
 	if err == nil {
 		err = storage.eventSender.Send(ctx, evt)
 	}
 	if err != nil {
 		logging.LoggerFromContext(ctx).Error(err,
 			"error sending Freight verified in Stage event")
+	}
+}
+
+func (storage *store) emitFreightApproved(ctx context.Context, stageName string, freight *kargoapi.Freight) {
+	if storage.eventSender == nil {
+		return
+	}
+	eventMsg, actor := eventMessageWithActor(ctx, fmt.Sprintf("Freight approved for Stage %q", stageName))
+
+	evt, err := event.NewFreightApproved(eventMsg, actor, stageName, freight)
+	if err == nil {
+		err = storage.eventSender.Send(ctx, evt)
+	}
+	if err != nil {
+		logging.LoggerFromContext(ctx).Error(err,
+			"error sending Freight approved event")
 	}
 }

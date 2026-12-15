@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	corev1 "k8s.io/api/core/v1"
@@ -12,9 +13,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
+	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/urls"
 )
 
@@ -66,7 +69,8 @@ func (storage *store) validateCreate(ctx context.Context, freight *kargoapi.Frei
 			),
 		)
 	}
-	if freight.Origin.Kind == kargoapi.FreightOriginKindWarehouse {
+	switch freight.Origin.Kind {
+	case kargoapi.FreightOriginKindWarehouse:
 		warehouse, err := api.GetWarehouse(ctx, storage.k8sClient, types.NamespacedName{
 			Namespace: freight.Namespace,
 			Name:      freight.Origin.Name,
@@ -78,7 +82,7 @@ func (storage *store) validateCreate(ctx context.Context, freight *kargoapi.Frei
 			errs = append(
 				errs,
 				field.Invalid(
-					field.NewPath("warehouse"),
+					field.NewPath("origin").Child("name"),
 					freight.Origin.Name,
 					"warehouse does not exist",
 				),
@@ -86,7 +90,11 @@ func (storage *store) validateCreate(ctx context.Context, freight *kargoapi.Frei
 		} else {
 			errs = append(errs, validateFreightArtifacts(freight, warehouse)...)
 		}
+	default:
+		errs = append(errs,
+			field.Invalid(field.NewPath("origin").Child("kind"), freight.Origin.Kind, "unsupported origin kind"))
 	}
+
 	if len(errs) > 0 {
 		return apierrors.NewInvalid(freightGK, freight.Name, errs)
 	}
@@ -239,4 +247,30 @@ func validateFreightArtifacts(
 	}
 
 	return errs
+}
+
+func (storage *store) validateDelete(ctx context.Context, freight *kargoapi.Freight) error {
+	var list kargoapi.StageList
+	if err := storage.k8sClient.List(
+		ctx,
+		&list,
+		client.InNamespace(freight.GetNamespace()),
+		client.MatchingFields{
+			indexer.StagesByFreightField: freight.Name,
+		},
+	); err != nil {
+		return fmt.Errorf("list stages: %w", err)
+	}
+	if len(list.Items) > 0 {
+		stages := make([]string, len(list.Items))
+		for i, stage := range list.Items {
+			stages[i] = fmt.Sprintf("%q", stage.Name)
+		}
+		err := fmt.Errorf(
+			"freight is in-use by stages (%s)",
+			strings.Join(stages, ", "),
+		)
+		return apierrors.NewForbidden(freightGR, freight.Name, err)
+	}
+	return nil
 }

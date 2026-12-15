@@ -192,6 +192,10 @@ func (s *server) queryFreight(c *gin.Context) {
 	}
 
 	if watchMode := c.Query("watch") == trueStr; watchMode {
+		if err := s.authorize(ctx, can.Watch().Freight(project, "")); err != nil {
+			_ = c.Error(err)
+			return
+		}
 		s.watchFreight(c, project, origins, c.Query("resourceVersion"))
 		return
 	}
