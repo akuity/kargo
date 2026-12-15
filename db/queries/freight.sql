@@ -270,3 +270,73 @@ WHERE id IN (
     UNION SELECT freight_id FROM approved_stages
 ) AND freight.deleted_at IS NULL;
 
+-- name: ImportFreight :execrows
+INSERT INTO freight (
+    project_name,
+    name,
+    alias,
+    origin_kind,
+    origin_name,
+    artifacts_data,
+    discovered_at,
+    created_at,
+    metadata
+)
+SELECT
+    sqlc.arg(project_name)::text,
+    sqlc.arg(name)::text,
+    sqlc.narg(alias)::text,
+    sqlc.arg(origin_kind)::text,
+    sqlc.arg(origin_name)::text,
+    sqlc.arg(artifacts_data)::text,
+    COALESCE(sqlc.narg(discovered_at)::timestamptz, CURRENT_TIMESTAMP),
+    sqlc.arg(created_at)::timestamptz,
+    sqlc.arg(metadata)::jsonb
+WHERE EXISTS (
+    SELECT 1
+    FROM k8s_migrations
+    WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+)
+RETURNING id;
+
+-- name: ImportFreightCurrentStage :execrows
+INSERT INTO freight_current_stages (freight_id, project_name, stage_name, since)
+SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(since)::timestamptz
+FROM freight
+WHERE freight.project_name = sqlc.arg(project_name)
+    AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
+    AND EXISTS (
+        SELECT 1
+        FROM k8s_migrations
+        WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+    )
+RETURNING freight_id;
+
+-- name: ImportFreightVerifiedStage :execrows
+INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at)
+SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(verified_at)::timestamptz
+FROM freight
+WHERE freight.project_name = sqlc.arg(project_name)
+    AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
+    AND EXISTS (
+        SELECT 1
+        FROM k8s_migrations
+        WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+    )
+RETURNING freight_id;
+
+-- name: ImportFreightApprovedStage :execrows
+INSERT INTO freight_approved_stages (freight_id, project_name, stage_name, approved_at)
+SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(approved_at)::timestamptz
+FROM freight
+WHERE freight.project_name = sqlc.arg(project_name)
+    AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
+    AND EXISTS (
+        SELECT 1
+        FROM k8s_migrations
+        WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+    )
+RETURNING freight_id;

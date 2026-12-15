@@ -5,11 +5,55 @@
 package database
 
 import (
+	"database/sql/driver"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+type K8sMigrationStatus string
+
+const (
+	K8sMigrationStatusInProgress K8sMigrationStatus = "in_progress"
+	K8sMigrationStatusDone       K8sMigrationStatus = "done"
+)
+
+func (e *K8sMigrationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = K8sMigrationStatus(s)
+	case string:
+		*e = K8sMigrationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for K8sMigrationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullK8sMigrationStatus struct {
+	K8sMigrationStatus K8sMigrationStatus
+	Valid              bool // Valid is true if K8sMigrationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullK8sMigrationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.K8sMigrationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.K8sMigrationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullK8sMigrationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.K8sMigrationStatus), nil
+}
 
 type FreightApprovedStageRow struct {
 	FreightID   uuid.UUID
@@ -46,6 +90,13 @@ type FreightVerifiedStageRow struct {
 	StageName   string
 	VerifiedAt  time.Time
 	LongestSoak *time.Duration
+}
+
+type K8sMigration struct {
+	Resource  string
+	Status    K8sMigrationStatus
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type ProjectRow struct {

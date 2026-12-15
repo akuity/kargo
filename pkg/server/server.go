@@ -177,11 +177,15 @@ func (s *server) Serve(ctx context.Context, public, internal net.Listener) error
 		return err
 	}
 
-	s.storageClient = freightstore.NewFreightStore(
+	s.storageClient, err = freightstore.NewMigrator(
 		s.client.InternalClient(),
+		s.client.APIReader(),
 		s.sender,
 		s.db,
-		nameGenerator)
+		nameGenerator).Migrate(ctx)
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 
 	mux.Handle("/healthz", newHealthHandler())
