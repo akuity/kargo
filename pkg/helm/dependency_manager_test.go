@@ -679,7 +679,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "empty-repo", Repository: ""},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, repo string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					repo string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					switch {
 					case strings.Contains(repo, "charts.bitnami.com"):
 						return &credentials.Credentials{
@@ -740,7 +751,13 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "nginx", Repository: "https://charts.bitnami.com/bitnami"},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					_ *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("something went wrong")
 				},
 			},
@@ -755,7 +772,13 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "postgres", Repository: fmt.Sprintf("oci://%s/charts", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					_ *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("something went wrong")
 				},
 			},
@@ -770,7 +793,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "postgres", Repository: fmt.Sprintf("oci://%s/charts", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					return &credentials.Credentials{
 						Username: "invalid",
 						Password: "invalid",
@@ -794,7 +828,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "mysql", Repository: fmt.Sprintf("oci://%s/databases", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, repo string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					repo string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					if strings.Contains(repo, "postgres") {
 						return &credentials.Credentials{
 							Username: testOCIUsername,
@@ -835,7 +880,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "postgres", Repository: fmt.Sprintf("oci://%s", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					return &credentials.Credentials{
 						Username: testOCIUsername,
 						Password: testOCIPassword,

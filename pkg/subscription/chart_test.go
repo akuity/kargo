@@ -131,6 +131,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return nil, errors.New("something went wrong")
 					},
@@ -153,7 +154,13 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 						namespace string,
 						credType credentials.Type,
 						repo string,
+						opts *credentials.GetOptions,
 					) (*credentials.Credentials, error) {
+						// Built-in callers must permit fallback (e.g. to shared
+						// credentials).
+						if opts == nil || !opts.AllowFallback {
+							return nil, nil
+						}
 						require.Equal(t, "fake-project", namespace)
 						require.Equal(t, credentials.TypeHelm, credType)
 						require.Equal(t, "fake-url", repo)

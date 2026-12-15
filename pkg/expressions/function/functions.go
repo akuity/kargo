@@ -1242,7 +1242,20 @@ func getRepoCredentials(
 			}
 		}
 
-		creds, err := credsDB.Get(ctx, project, credType, repoURL)
+		// IMPORTANT: Fallback is NOT permitted here, which is what passing nil
+		// options to Get() guarantees. Whatever this function returns
+		// is exposed to the expression's author, who can write it anywhere the
+		// Project's users can read it. Credentials stored in the shared resources
+		// namespace, as well as credentials obtained using the controller's own
+		// cloud identity, are shared by all Projects and must never be revealed
+		// to the users of any one of them.
+		creds, err := credsDB.Get(
+			ctx,
+			project,
+			credType,
+			repoURL,
+			nil,
+		)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"error getting %s credentials for %q: %w", credType, repoURL, err,

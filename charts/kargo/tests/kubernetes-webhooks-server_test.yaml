@@ -13,7 +13,31 @@ tests:
           value: MutatingWebhookConfiguration
         lengthEqual:
           path: webhooks
-          count: 4
+          count: 5
+
+  - it: registers a mutating webhook for Project creates and updates
+    documentSelector:
+      path: kind
+      value: MutatingWebhookConfiguration
+    asserts:
+      - contains:
+          path: webhooks
+          content:
+            name: project.kargo.akuity.io
+            admissionReviewVersions: ["v1"]
+            sideEffects: None
+            clientConfig:
+              service:
+                namespace: NAMESPACE
+                name: kargo-webhooks-server
+                path: /mutate-kargo-akuity-io-v1alpha1-project
+            rules:
+              - scope: Cluster
+                apiGroups: ["kargo.akuity.io"]
+                apiVersions: ["v1alpha1"]
+                resources: ["projects"]
+                operations: ["CREATE", "UPDATE"]
+            failurePolicy: Fail
 
   - it: is not rendered when webhook registration is disabled
     set:

@@ -70,11 +70,12 @@ subtest is **opt-in** and additionally requires:
 ## Running (in the dev container)
 
 These tests assume the Kargo container environment. The shared helpers shell out
-to `git` through Kargo's git client, which sets
-`GIT_ASKPASS=/usr/local/bin/credential-helper` — a binary that exists in the
-Kargo image but is not part of the `dev-tools` image and is not present on a
-developer host. The container also avoids the macOS keychain credential helper,
-which otherwise hijacks authentication and can hang non-interactive runs.
+to `git` through Kargo's git client, which configures
+`/usr/local/bin/credential-helper` as git's credential helper — a binary that
+exists in the Kargo image but is not part of the `dev-tools` image and is not
+present on a developer host. The container also avoids the macOS keychain
+credential helper, which otherwise hijacks authentication and can hang
+non-interactive runs.
 
 Run inside the `dev-tools` container, building the credential helper to its
 expected path first:
