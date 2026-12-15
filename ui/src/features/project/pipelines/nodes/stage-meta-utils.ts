@@ -12,6 +12,8 @@ import { IAction, useActionContext } from '../context/action-context';
 import { useDictionaryContext } from '../context/dictionary-context';
 import { useFreightTimelineControllerContext } from '../context/freight-timeline-controller-context';
 
+export const NODE_TEXT_SUFFIX_LENGTH = 12;
+
 export const isStageControlFlow = (stage: Stage) =>
   (stage?.spec?.promotionTemplate?.spec?.steps?.length || 0) <= 0;
 

@@ -1,6 +1,6 @@
 import { layout } from '@dagrejs/dagre';
 import { Edge, MarkerType, Node } from '@xyflow/react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ColorContext } from '@ui/context/colors';
 import { WarehouseExpanded } from '@ui/extend/types';
@@ -39,6 +39,21 @@ export const useReactFlowPipelineGraph = (
   const lastRunRef = useRef(0);
   const functionCalled = useRef(false);
 
+  // The Stages and Warehouses as last rendered. A layout held back by the
+  // throttle below lays these out, not those it was scheduled with: the graph
+  // takes in watch events without laying out again, so those can be seconds
+  // out of date, and laying them out would undo what it took in.
+  const latest = useRef({ stages, warehouses });
+  useLayoutEffect(() => {
+    latest.current = { stages, warehouses };
+  }, [stages, warehouses]);
+
+  // Likewise the Warehouses filtered in, and the Warehouses' colors, whose map
+  // is rebuilt on every Warehouse update, with the same colors. Laid out again
+  // on a new array or map, the graph would be laid out on every such update.
+  const filtered = pipeline.join(',');
+  const colors = JSON.stringify(warehouseColorMap ?? {});
+
   useEffect(() => {
     const compute = () => {
       lastRunRef.current = Date.now();
@@ -46,7 +61,7 @@ export const useReactFlowPipelineGraph = (
       // eslint-disable-next-line prefer-const
       let { graph, stageByName, maxStageHeight } = layoutGraph(
         {
-          stages,
+          stages: latest.current.stages,
           ignore(s) {
             return (
               !!pipeline.length &&
@@ -55,7 +70,7 @@ export const useReactFlowPipelineGraph = (
           }
         },
         {
-          warehouses,
+          warehouses: latest.current.warehouses,
           ignore(w) {
             return !!pipeline.length && !pipeline.includes(w?.metadata?.name || '');
           }
@@ -180,7 +195,7 @@ export const useReactFlowPipelineGraph = (
     const delay = Math.max(0, 3000 - elapsed);
     const id = setTimeout(compute, delay);
     return () => clearTimeout(id);
-  }, [stack?.afterNodes, pipeline, redraw, warehouseColorMap, hideSubscriptions]);
+  }, [stack?.afterNodes, filtered, redraw, colors, hideSubscriptions]);
 
   return result;
 };
