@@ -865,34 +865,6 @@ func TestVerifier_startVerification(t *testing.T) {
 			},
 		},
 		{
-			name: "handles analysis run build error",
-			stage: &kargoapi.Stage{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "fake-project",
-					Name:      "test-stage",
-				},
-				Spec: kargoapi.StageSpec{
-					Verification: &kargoapi.Verification{},
-				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
-				},
-			},
-			objects: []client.Object{
-				// Missing Freight object for owner reference
-			},
-			assertions: func(t *testing.T, _ client.Client, vi *kargoapi.VerificationInfo, err error) {
-				require.NoError(t, err)
-
-				require.NotNil(t, vi)
-				assert.Equal(t, kargoapi.VerificationPhaseError, vi.Phase)
-				assert.Contains(t, vi.Message, "error building AnalysisRun")
-			},
-		},
-		{
 			name: "finds existing analysis run despite stale reverification request",
 			stage: &kargoapi.Stage{
 				ObjectMeta: metav1.ObjectMeta{

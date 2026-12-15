@@ -19,10 +19,8 @@ var _ MappedNullable = &CreateFreightRequest{}
 
 // CreateFreightRequest struct for CreateFreightRequest
 type CreateFreightRequest struct {
-	// Freight is the Freight resource to create. Its namespace is overridden with the Project from the request path.
+	// Freight is the Freight resource to create. Its namespace is overridden with the Project from the request path. Freight Metadata is the only field from Freight.Status that is used on create all other Status fields are ignored.
 	Freight *Freight `json:"freight,omitempty"`
-	// Metadata is optional status metadata to record on the Freight. Each key is set only if absent (fill-if-missing), so re-creating an already-existing piece of Freight never overwrites metadata already recorded for it.
-	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
 // NewCreateFreightRequest instantiates a new CreateFreightRequest object
@@ -74,38 +72,6 @@ func (o *CreateFreightRequest) SetFreight(v Freight) {
 	o.Freight = &v
 }
 
-// GetMetadata returns the Metadata field value if set, zero value otherwise.
-func (o *CreateFreightRequest) GetMetadata() map[string]any {
-	if o == nil || IsNil(o.Metadata) {
-		var ret map[string]any
-		return ret
-	}
-	return o.Metadata
-}
-
-// GetMetadataOk returns a tuple with the Metadata field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *CreateFreightRequest) GetMetadataOk() (map[string]any, bool) {
-	if o == nil || IsNil(o.Metadata) {
-		return nil, false
-	}
-	return o.Metadata, true
-}
-
-// HasMetadata returns a boolean if a field has been set.
-func (o *CreateFreightRequest) HasMetadata() bool {
-	if o != nil && !IsNil(o.Metadata) {
-		return true
-	}
-
-	return false
-}
-
-// SetMetadata gets a reference to the given map[string]any and assigns it to the Metadata field.
-func (o *CreateFreightRequest) SetMetadata(v map[string]any) {
-	o.Metadata = v
-}
-
 func (o CreateFreightRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -118,9 +84,6 @@ func (o CreateFreightRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Freight) {
 		toSerialize["freight"] = o.Freight
-	}
-	if !IsNil(o.Metadata) {
-		toSerialize["metadata"] = o.Metadata
 	}
 	return toSerialize, nil
 }

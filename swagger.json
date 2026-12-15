@@ -983,7 +983,7 @@
         ]
       },
       "post": {
-        "description": "Create a Freight resource, optionally recording status metadata on\nit. The operation is idempotent: creating a piece of Freight that\nalready exists is not an error, and any metadata is applied\nfill-if-missing so existing metadata is preserved.",
+        "description": "Create a Freight resource, optionally recording status metadata on\nit. The operation is idempotent: creating a piece of Freight that\nalready exists is not an error.",
         "consumes": [
           "application/json"
         ],
@@ -5868,17 +5868,12 @@
       "type": "object",
       "properties": {
         "freight": {
-          "description": "Freight is the Freight resource to create. Its namespace is overridden with\nthe Project from the request path.",
+          "description": "Freight is the Freight resource to create. Its namespace is overridden with\nthe Project from the request path.\nFreight Metadata is the only field from Freight.Status that is used on create\nall other Status fields are ignored.",
           "allOf": [
             {
               "$ref": "#/definitions/Freight"
             }
           ]
-        },
-        "metadata": {
-          "description": "Metadata is optional status metadata to record on the Freight. Each key is\nset only if absent (fill-if-missing), so re-creating an already-existing\npiece of Freight never overwrites metadata already recorded for it.",
-          "type": "object",
-          "additionalProperties": {}
         }
       }
     },

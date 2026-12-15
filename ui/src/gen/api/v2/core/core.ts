@@ -1706,8 +1706,7 @@ export const getCreateFreightUrl = (project: string) => {
 /**
  * Create a Freight resource, optionally recording status metadata on
  * it. The operation is idempotent: creating a piece of Freight that
- * already exists is not an error, and any metadata is applied
- * fill-if-missing so existing metadata is preserved.
+ * already exists is not an error.
  * @summary Create a piece of Freight
  */
 export const createFreight = async (

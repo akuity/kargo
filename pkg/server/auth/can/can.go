@@ -82,6 +82,11 @@ func (v Verb) Promotion(project, name string) Access {
 	return v.kargo("promotions", project, name)
 }
 
+// Freight returns the Verb on the named Freight in the Project.
+func (v Verb) Freight(project, name string) Access {
+	return v.kargo("freights", project, name)
+}
+
 // PromotionRequest returns the Verb on the named PromotionRequest in the
 // Project.
 func (v Verb) PromotionRequest(project, name string) Access {

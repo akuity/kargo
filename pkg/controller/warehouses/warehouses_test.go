@@ -949,7 +949,6 @@ func Test_syncWarehouse_existingFreight(t *testing.T) {
 				CreateFreightFun: func(
 					_ context.Context,
 					freight *kargoapi.Freight,
-					_ map[string]v1.JSON,
 				) (*kargoapi.Freight, bool, error) {
 					creates++
 					require.Equal(t, warehouse.Namespace, freight.Namespace)

@@ -14,8 +14,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/storage"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 )
+
+type freightClient interface {
+	freightclient.FreightLister
+	DeleteFreight(ctx context.Context, project string, nameOrAlias string) error
+}
+
+var _ freightClient = (*freightstore.Store)(nil)
 
 // CollectorConfig is configuration for the garbage collector.
 type CollectorConfig struct {
@@ -63,7 +71,7 @@ type Collector interface {
 type collector struct {
 	cfg CollectorConfig
 
-	storageClient *storage.Client
+	storageClient freightClient
 
 	// The following behaviors are overridable for testing purposes:
 	cleanProjectsFn func(
@@ -138,8 +146,8 @@ type collector struct {
 // interface.
 func NewCollector(
 	kubeClient client.Client,
+	storageClient freightClient,
 	cfg CollectorConfig,
-	storageClient *storage.Client,
 ) Collector {
 	c := &collector{
 		cfg:           cfg,

@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -16,6 +17,8 @@ import (
 	rbacapi "github.com/akuity/kargo/api/rbac/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/argocd"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient/testutil"
 )
 
 func TestEventsByInvolvedObjectAPIGroup(t *testing.T) {
@@ -343,11 +346,12 @@ func TestRunningPromotionsByArgoCDApplications(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name      string
-		obj       client.Object
-		stage     client.Object
-		shardName string
-		expected  []string
+		name          string
+		obj           client.Object
+		stage         client.Object
+		freightClient freightclient.FreightClient
+		shardName     string
+		expected      []string
 	}{
 		{
 			name:     "Object is not a Promotion",
@@ -562,6 +566,61 @@ func TestRunningPromotionsByArgoCDApplications(t *testing.T) {
 			},
 			expected: nil,
 		},
+		{
+			name: "Promotion has step var using freightMetadata",
+			obj: &kargoapi.Promotion{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-namespace",
+				},
+				Spec: kargoapi.PromotionSpec{
+					Stage: fakeStage.Name,
+					Steps: []kargoapi.PromotionStep{{
+						Uses: "argocd-update",
+						Vars: []kargoapi.ExpressionVariable{{
+							Name:  "app",
+							Value: "${{ freightMetadata('fake-freight')['app-name'] }}",
+						}},
+						Config: &apiextensionsv1.JSON{
+							// Note that this uses a variable resolved from Freight metadata
+							Raw: []byte(`{"apps":[{"name":"${{ vars.app }}"}]}`),
+						},
+					}},
+				},
+				Status: kargoapi.PromotionStatus{
+					Phase:       kargoapi.PromotionPhaseRunning,
+					CurrentStep: 0,
+				},
+			},
+			freightClient: &testutil.MockFreightClient{
+				GetFreightFun: func(
+					_ context.Context,
+					project string,
+					name string,
+				) (*kargoapi.Freight, error) {
+					if project != "fake-namespace" || name != "fake-freight" {
+						return nil, fmt.Errorf(
+							"unexpected Freight %s/%s",
+							project,
+							name,
+						)
+					}
+					return &kargoapi.Freight{
+						ObjectMeta: metav1.ObjectMeta{
+							Namespace: project,
+							Name:      name,
+						},
+						Status: kargoapi.FreightStatus{
+							Metadata: map[string]apiextensionsv1.JSON{
+								"app-name": {Raw: []byte(`"fake-app-from-metadata"`)},
+							},
+						},
+					}, nil
+				},
+			},
+			expected: []string{
+				fmt.Sprintf("%s:%s", argocd.Namespace(), "fake-app-from-metadata"),
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -579,7 +638,7 @@ func TestRunningPromotionsByArgoCDApplications(t *testing.T) {
 				RunningPromotionsByArgoCDApplications(
 					t.Context(),
 					c,
-					nil,
+					testCase.freightClient,
 					testCase.shardName,
 					false,
 				)(testCase.obj),

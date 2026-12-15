@@ -26,6 +26,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libargocd "github.com/akuity/kargo/pkg/argocd"
 	"github.com/akuity/kargo/pkg/client/apiserver"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/controller"
 	argocd "github.com/akuity/kargo/pkg/controller/argocd/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/controller/promotionrequests"
@@ -502,12 +503,13 @@ func (o *controllerOptions) setupReconcilers(
 		argoCDClient = argocdMgr.GetClient()
 	}
 
-	// A nil client must reach the reconciler as a nil interface of its own
-	// type, which is what it tests for.
-	var targetGetter promotion.TargetGetter
 	if apiClient != nil {
-		targetGetter = apiClient
+		return errors.New("API client is required")
 	}
+
+	var targetGetter promotion.TargetGetter = apiClient
+
+	var freightClient freightclient.FreightClient = apiClient
 
 	healthCheckers.Initialize(argoCDClient)
 
@@ -533,7 +535,7 @@ func (o *controllerOptions) setupReconcilers(
 		promotionsReconcilerCfg,
 		targetGetter,
 		event.NewDefaultingSender(eventSender, promotionsReconcilerCfg.Name()),
-		apiClient,
+		freightClient,
 	); err != nil {
 		return fmt.Errorf("error setting up Promotions reconciler: %w", err)
 	}
@@ -555,7 +557,7 @@ func (o *controllerOptions) setupReconcilers(
 		stagesReconcilerCfg,
 		credentialsDB,
 		health.NewAggregatingChecker(),
-		apiClient,
+		freightClient,
 	).SetupWithManager(
 		ctx,
 		kargoMgr,
@@ -569,7 +571,7 @@ func (o *controllerOptions) setupReconcilers(
 
 	if err := stages.NewControlFlowStageReconciler(
 		stagesReconcilerCfg,
-		apiClient,
+		freightClient,
 	).SetupWithManager(
 		ctx,
 		kargoMgr,
@@ -588,7 +590,7 @@ func (o *controllerOptions) setupReconcilers(
 		subscription.DefaultSubscriberRegistry,
 		warehousesReconcilerCfg,
 		event.NewDefaultingSender(eventSender, warehousesReconcilerCfg.Name()),
-		apiClient,
+		freightClient,
 	); err != nil {
 		return fmt.Errorf("error setting up Warehouses reconciler: %w", err)
 	}

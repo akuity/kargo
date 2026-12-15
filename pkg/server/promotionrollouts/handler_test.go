@@ -24,7 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/client/storage"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	freightclienttestutil "github.com/akuity/kargo/pkg/client/dataplane/freightclient/testutil"
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/server/auth/can"
@@ -530,12 +531,17 @@ type testCase struct {
 	check func(context.Context, *kargoapi.Stage) error
 	// identity, if set, is bound to the request's context, as the API
 	// server's authentication middleware binds the caller's.
-	identity   user.Identity
-	objects    []client.Object
-	method     string
-	url        string
-	body       io.Reader
-	assertions func(*testing.T, *httptest.ResponseRecorder)
+	identity user.Identity
+	objects  []client.Object
+	// freight is what the Handler's FreightClient returns from GetFreight;
+	// nil stands for Freight that does not exist.
+	freight *kargoapi.Freight
+	// freightClient, if set, replaces the FreightClient built from freight.
+	freightClient freightclient.FreightClient
+	method        string
+	url           string
+	body          io.Reader
+	assertions    func(*testing.T, *httptest.ResponseRecorder)
 }
 
 func TestMain(m *testing.M) {
@@ -553,6 +559,7 @@ func newRouter(
 	targets fakeTargets,
 	authorize func(context.Context, can.Access) error,
 	kube client.Client,
+	freightClient freightclient.FreightClient,
 	createEnabled bool,
 	check func(context.Context, *kargoapi.Stage) error,
 ) *gin.Engine {
@@ -563,7 +570,6 @@ func newRouter(
 	if createEnabled {
 		creator = NewCreator(store, targets, check)
 	}
-	freightClient := storage.NewStorageClient(kube, nil, nil)
 	New(store, creator, authorize, kube, freightClient).Register(router.Group("/v1beta1/projects/:project"))
 	return router
 }
@@ -591,6 +597,16 @@ func targetRow(name string, labels map[string]string) database.TargetRow {
 	}
 }
 
+// newFreightClient returns a FreightClient that serves the given Freight by
+// name. The Handler gets Freight by name only; any other call panics.
+func newFreightClient(freight *kargoapi.Freight) freightclient.FreightClient {
+	return &freightclienttestutil.MockFreightClient{
+		GetFreightFun: func(context.Context, string, string) (*kargoapi.Freight, error) {
+			return freight.DeepCopy(), nil
+		},
+	}
+}
+
 func runTestCases(t *testing.T, cases []testCase) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, kargoapi.AddToScheme(scheme))
@@ -609,8 +625,20 @@ func runTestCases(t *testing.T, cases []testCase) {
 			if tc.identity != nil {
 				req = req.WithContext(user.ContextWithIdentity(req.Context(), tc.identity))
 			}
+			freightClient := tc.freightClient
+			if freightClient == nil {
+				freightClient = newFreightClient(tc.freight)
+			}
 			w := httptest.NewRecorder()
-			newRouter(store, tc.targets, authorize, kube, !tc.createDisabled, tc.check).ServeHTTP(w, req)
+			newRouter(
+				store,
+				tc.targets,
+				authorize,
+				kube,
+				freightClient,
+				!tc.createDisabled,
+				tc.check,
+			).ServeHTTP(w, req)
 			tc.assertions(t, w)
 		})
 	}
@@ -700,7 +728,7 @@ func TestRequireAccess(t *testing.T) {
 	t.Run("no authorizer fails closed", func(t *testing.T) {
 		t.Parallel()
 		w := httptest.NewRecorder()
-		newRouter(&fakeStore{}, fakeTargets{}, nil, nil, true, nil).ServeHTTP(
+		newRouter(&fakeStore{}, fakeTargets{}, nil, nil, nil, true, nil).ServeHTTP(
 			w, httptest.NewRequest(http.MethodGet, projectURL(""), nil),
 		)
 		require.Equal(t, http.StatusInternalServerError, w.Code)

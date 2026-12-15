@@ -115,7 +115,7 @@ func SetupReconcilerWithManager(
 	cfg ReconcilerConfig,
 	targets promotion.TargetGetter,
 	sender event.Sender,
-	apiClient *apiserver.Client,
+	freightClient freightclient.FreightClient,
 ) error {
 	// Index running Promotions by Argo CD Applications
 	if err := kargoMgr.GetFieldIndexer().IndexField(
@@ -125,7 +125,7 @@ func SetupReconcilerWithManager(
 		indexer.RunningPromotionsByArgoCDApplications(
 			ctx,
 			kargoMgr.GetClient(),
-			apiClient,
+			freightClient,
 			cfg.ShardName,
 			cfg.IsDefaultController,
 		),
@@ -167,7 +167,7 @@ func SetupReconcilerWithManager(
 		promoEngine,
 		cfg,
 		targets,
-		apiClient,
+		freightClient,
 	)
 
 	c, err := ctrl.NewControllerManagedBy(kargoMgr).
@@ -227,7 +227,7 @@ func SetupReconcilerWithManager(
 						IsDefaultController: cfg.IsDefaultController,
 						ShardName:           cfg.ShardName,
 					},
-					freightClient: apiClient,
+					freightClient: freightClient,
 				},
 				predicate.Or(
 					ArgoCDAppOperationCompleted[*argocd.Application]{

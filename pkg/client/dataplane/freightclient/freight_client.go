@@ -60,7 +60,6 @@ type FreightClient interface {
 	CreateFreight(
 		ctx context.Context,
 		freight *kargoapi.Freight,
-		metadata map[string]apiextensionsv1.JSON,
 	) (*kargoapi.Freight, bool, error)
 
 	// PatchFreightAlias sets the alias of the named Freight.

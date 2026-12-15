@@ -19,7 +19,6 @@ type MockFreightClient struct {
 	CreateFreightFun           func(
 		ctx context.Context,
 		freight *kargoapi.Freight,
-		metadata map[string]apiextensionsv1.JSON,
 	) (*kargoapi.Freight, bool, error)
 	PatchFreightAliasFun    func(ctx context.Context, project, nameOrAlias, newAlias string) error
 	PatchFreightMetadataFun func(
@@ -66,9 +65,8 @@ func (mock *MockFreightClient) GetFreightByNameOrAlias(
 func (mock *MockFreightClient) CreateFreight(
 	ctx context.Context,
 	freight *kargoapi.Freight,
-	metadata map[string]apiextensionsv1.JSON,
 ) (*kargoapi.Freight, bool, error) {
-	return mock.CreateFreightFun(ctx, freight, metadata)
+	return mock.CreateFreightFun(ctx, freight)
 }
 
 func (mock *MockFreightClient) PatchFreightAlias(ctx context.Context, project, nameOrAlias, newAlias string) error {

@@ -161,7 +161,7 @@ func (s *server) promoteToStage(c *gin.Context) {
 			return
 		}
 		if s.sender != nil && promotion.Spec.Freight != "" {
-			freight, getFreightErr := s.freightClientFn().GetFreight(ctx, promotion.Namespace, promotion.Spec.Freight)
+			freight, getFreightErr := s.storageClient.GetFreight(ctx, promotion.Namespace, promotion.Spec.Freight)
 			if getFreightErr != nil || freight == nil {
 				logging.LoggerFromContext(ctx).Error(
 					getFreightErr,
@@ -246,12 +246,12 @@ func (s *server) getFreightForPromotion(
 	var freight *kargoapi.Freight
 	var err error
 	if freightName != "" {
-		freight, err = s.freightClientFn().GetFreight(ctx, project, freightName)
+		freight, err = s.storageClient.GetFreight(ctx, project, freightName)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		if freight, err = s.freightClientFn().GetFreightByAlias(ctx, project, alias); err != nil {
+		if freight, err = s.storageClient.GetFreightByAlias(ctx, project, alias); err != nil {
 			return nil, err
 		}
 	}

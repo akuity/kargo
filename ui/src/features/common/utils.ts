@@ -5,6 +5,8 @@ export const DESCRIPTION_ANNOTATION_KEY = 'kargo.akuity.io/description';
 export const REPLICATE_TO_ANNOTATION_KEY = 'kargo.akuity.io/replicate-to';
 export const REPLICATE_TO_ALL_VALUE = '*';
 
+// FIXME: Freight read from the database has no alias label. Drop the fallback
+// to it and read freight.alias only.
 export const getAlias = (freight?: Freight): string | undefined => {
   return freight?.alias || freight?.metadata?.labels?.[ALIAS_LABEL_KEY] || undefined;
 };

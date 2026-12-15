@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/logging"
 )
 
@@ -281,12 +282,13 @@ func (s *server) watchFreightEvents(
 	ctx context.Context,
 	project string,
 	resourceVersion string,
-) (storageEventsWatcher[*kargoapi.Freight, watch.Event], error) {
-	return s.watchK8sResources[*kargoapi.Freight](
+) storageEventsWatcher[*kargoapi.Freight, freightstore.FreightDBWatchEvent] {
+	return newStorageEventsWatcherFreightDB(
 		ctx,
-		&kargoapi.FreightList{},
-		buildWatchListOptions(project, resourceVersion)...,
-	)
+		s.storageClient,
+		project,
+		resourceVersion,
+		5*time.Second)
 }
 
 // TODO: review that when switching types to DB

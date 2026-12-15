@@ -37,6 +37,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 				kargoapi.LabelKeyAlias: "fake-alias",
 			},
 		},
+		Alias: "fake-alias",
 		Origin: kargoapi.FreightOrigin{
 			Kind: kargoapi.FreightOriginKindWarehouse,
 			Name: testWarehouse.Name,
@@ -197,8 +198,9 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name:          "Freight not found",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
+				name:           "Freight not found",
+				freightStorage: promotedFreightStorage(nil),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: "nonexistent-freight",
 				}),
@@ -207,8 +209,9 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name:          "Freight not found by alias",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
+				name:           "Freight not found by alias",
+				freightStorage: promotedFreightStorage(nil),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteDownstreamRequest{
 					FreightAlias: "nonexistent-alias",
 				}),
@@ -217,17 +220,17 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "Freight alias shared by multiple Freight",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testStage,
-					testFreight,
-					func() *kargoapi.Freight {
-						dup := testFreight.DeepCopy()
-						dup.Name = "fake-freight-2"
-						return dup
-					}(),
-				),
+				name: "error looking up Freight by alias is returned",
+				freightStorage: &mockFreightStorage{
+					GetFreightByAliasFun: func(context.Context, string, string) (*kargoapi.Freight, error) {
+						return nil, apierrors.NewConflict(
+							kargoapi.GroupVersion.WithResource("freights").GroupResource(),
+							"fake-alias",
+							errors.New("something went wrong"),
+						)
+					},
+				},
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteDownstreamRequest{
 					FreightAlias: "fake-alias",
 				}),
@@ -236,8 +239,9 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name:          "No downstream stages",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage, testFreight),
+				name:           "No downstream stages",
+				freightStorage: promotedFreightStorage(testFreight),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteDownstreamRequest{
 					Freight: testFreight.Name,
 				}),
@@ -246,12 +250,12 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "not authorized to promote to a downstream stage",
+				name:           "not authorized to promote to a downstream stage",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testDownstreamStage,
-					testFreight,
 				),
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = func(
@@ -276,12 +280,12 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "successfully promotes downstream",
+				name:           "successfully promotes downstream",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testDownstreamStage,
-					testFreight,
 				),
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = func(
@@ -310,12 +314,12 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: target-aware downstream Stage without a database",
+				name:           "rollouts enabled: target-aware downstream Stage without a database",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testTargetAwareDownstreamStage,
-					testFreight,
 				),
 				serverConfig: rolloutsEnabled,
 				serverSetup:  authorizeEverything,
@@ -335,12 +339,12 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: target-aware downstream Stage yields a PromotionRollout",
+				name:           "rollouts enabled: target-aware downstream Stage yields a PromotionRollout",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testTargetAwareDownstreamStage,
-					testFreight,
 				),
 				serverConfig: rolloutsEnabled,
 				serverSetup:  promoteWithRollouts(happyCreator),
@@ -370,14 +374,14 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: fans out over downstream Stages with and without Targets",
+				name:           "rollouts enabled: fans out over downstream Stages with and without Targets",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testDownstreamStage,
 					testTargetAwareDownstreamStage2,
 					testTargetAwareDownstreamStage3,
-					testFreight,
 				),
 				serverConfig: rolloutsEnabled,
 				serverSetup:  promoteWithRollouts(fanOutCreator),
@@ -412,14 +416,14 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: a rollout that cannot be created is reported with the rest",
+				name:           "rollouts enabled: a rollout that cannot be created is reported with the rest",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testDownstreamStage,
 					testTargetAwareDownstreamStage2,
 					testTargetAwareDownstreamStage3,
-					testFreight,
 				),
 				serverConfig: rolloutsEnabled,
 				serverSetup:  promoteWithRollouts(failingCreator),
@@ -435,14 +439,14 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "rollouts enabled: Stages governing no Targets do not hold the rest back",
+				name:           "rollouts enabled: Stages governing no Targets do not hold the rest back",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testDownstreamStage,
 					testTargetAwareDownstreamStage2,
 					testTargetAwareDownstreamStage3,
-					testFreight,
 				),
 				serverConfig: rolloutsEnabled,
 				serverSetup:  promoteWithRollouts(noTargetsCreator),
@@ -474,8 +478,8 @@ func Test_server_promoteDownstream(t *testing.T) {
 					testProject,
 					testStage,
 					testTargetAwareDownstreamStage,
-					testFreight,
 				),
+				freightStorage: promotedFreightStorage(testFreight),
 				serverSetup: func(t *testing.T, s *server) {
 					authorizeEverything(t, s)
 					s.rolloutCreator = disabledCreator
@@ -499,12 +503,12 @@ func Test_server_promoteDownstream(t *testing.T) {
 				},
 			},
 			{
-				name: "target-aware downstream Stage yields a PromotionRequest",
+				name:           "target-aware downstream Stage yields a PromotionRequest",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
 					testTargetAwareDownstreamStage,
-					testFreight,
 				),
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = func(
