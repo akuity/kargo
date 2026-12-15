@@ -67,7 +67,7 @@ func (w *webhook) ValidateCreate(
 	return nil, apierrors.NewForbidden(
 		freightGroupResource,
 		freight.Name,
-		fmt.Errorf("freight creation via k8s api is disabled, us API server instead"))
+		fmt.Errorf("freight creation via k8s api is disabled, use the API server instead"))
 }
 
 func (w *webhook) ValidateUpdate(
@@ -78,7 +78,7 @@ func (w *webhook) ValidateUpdate(
 	return nil, apierrors.NewForbidden(
 		freightGroupResource,
 		oldFreight.Name,
-		fmt.Errorf("freight update via k8s api is disabled, us API server instead"))
+		fmt.Errorf("freight update via k8s api is disabled, use the API server instead"))
 }
 
 func (w *webhook) ValidateDelete(

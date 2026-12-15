@@ -64,7 +64,7 @@ func TestFreightIntegration(t *testing.T) {
 			},
 		},
 		{
-			name: "names are unique within a Project, aliases across all Projects",
+			name: "names and aliases are unique within a Project",
 			run: func(t *testing.T, queries *Queries) {
 				ctx := context.Background()
 				first := newFreight("demo", "abc")
@@ -77,11 +77,9 @@ func TestFreightIntegration(t *testing.T) {
 				sameAlias.Alias = alias("happy-cat")
 				_, err = queries.CreateFreight(ctx, sameAlias)
 				databasetest.RequirePGError(t, err, "23505")
+				// Another Project may use the same name and alias.
 				other := newFreight("other", "abc")
 				other.Alias = alias("happy-cat")
-				_, err = queries.CreateFreight(ctx, other)
-				databasetest.RequirePGError(t, err, "23505")
-				other.Alias = alias("sad-dog")
 				_, err = queries.CreateFreight(ctx, other)
 				require.NoError(t, err)
 				// Any number of pieces of Freight may have no alias.
@@ -308,31 +306,17 @@ func TestFreightIntegration(t *testing.T) {
 				require.Len(t, approvedRows, 1)
 				require.Equal(t, def.ID, approvedRows[0].FreightID)
 
-				// The longest soak only ever grows.
-				for _, soak := range []time.Duration{time.Hour, time.Minute} {
-					n, err = queries.UpdateFreightVerifiedStageLongestSoak(
-						ctx,
-						UpdateFreightVerifiedStageLongestSoakParams{
-							ProjectName: "demo",
-							Name:        "abc",
-							StageName:   "dev",
-							LongestSoak: soak,
-						},
-					)
-					require.NoError(t, err)
-					require.EqualValues(t, 1, n)
-				}
-				verifiedRows, err := queries.ListFreightVerifiedStages(ctx, ids)
-				require.NoError(t, err)
-				require.Len(t, verifiedRows, 1)
-				require.NotNil(t, verifiedRows[0].LongestSoak)
-				require.Equal(t, time.Hour, *verifiedRows[0].LongestSoak)
-
-				n, err = queries.RemoveFreightCurrentStage(ctx, RemoveFreightCurrentStageParams{
-					ProjectName: "demo",
-					Name:        "abc",
-					StageName:   "dev",
-				})
+				// Leaving a Stage the Freight is verified in removes it from the
+				// Stage and records how long it soaked there, in one statement.
+				n, err = queries.RemoveFreightCurrentStageUpdateLongestSoak(
+					ctx,
+					RemoveFreightCurrentStageUpdateLongestSoakParams{
+						ProjectName: "demo",
+						Name:        "abc",
+						StageName:   "dev",
+						LongestSoak: time.Hour,
+					},
+				)
 				require.NoError(t, err)
 				require.EqualValues(t, 1, n)
 				current, err = queries.ListFreightCurrentlyInStage(ctx, ListFreightCurrentlyInStageParams{
@@ -348,6 +332,55 @@ func TestFreightIntegration(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, []string{"abc"}, freightNames(current))
+
+				// The longest soak only ever grows.
+				_, err = queries.RemoveFreightCurrentStageUpdateLongestSoak(
+					ctx,
+					RemoveFreightCurrentStageUpdateLongestSoakParams{
+						ProjectName: "demo",
+						Name:        "abc",
+						StageName:   "dev",
+						LongestSoak: time.Minute,
+					},
+				)
+				require.NoError(t, err)
+				verifiedRows, err := queries.ListFreightVerifiedStages(ctx, ids)
+				require.NoError(t, err)
+				require.Len(t, verifiedRows, 1)
+				require.NotNil(t, verifiedRows[0].LongestSoak)
+				require.Equal(t, time.Hour, *verifiedRows[0].LongestSoak)
+
+				// Freight that re-enters the Stage can be removed from it without
+				// recording a soak.
+				n, err = queries.AddFreightCurrentStage(ctx, AddFreightCurrentStageParams{
+					ProjectName: "demo",
+					Name:        "abc",
+					StageName:   "dev",
+					Since:       since,
+				})
+				require.NoError(t, err)
+				require.EqualValues(t, 1, n)
+				n, err = queries.RemoveFreightCurrentStage(ctx, RemoveFreightCurrentStageParams{
+					ProjectName: "demo",
+					Name:        "abc",
+					StageName:   "dev",
+				})
+				require.NoError(t, err)
+				require.EqualValues(t, 1, n)
+				current, err = queries.ListFreightCurrentlyInStage(ctx, ListFreightCurrentlyInStageParams{
+					ProjectName: "demo",
+					StageName:   "dev",
+				})
+				require.NoError(t, err)
+				require.Empty(t, current)
+				// Removing Freight no longer in the Stage changes nothing.
+				n, err = queries.RemoveFreightCurrentStage(ctx, RemoveFreightCurrentStageParams{
+					ProjectName: "demo",
+					Name:        "abc",
+					StageName:   "dev",
+				})
+				require.NoError(t, err)
+				require.Zero(t, n)
 			},
 		},
 		{

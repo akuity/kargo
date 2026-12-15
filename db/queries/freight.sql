@@ -198,7 +198,7 @@ WHERE id = add_verified.freight_id;
 -- Raises the longest soak recorded for a Stage the Freight has been verified in to the given one, if it is longer.
 -- NOTE: this query is followed by RemoveFreightCurrentStage and cause double bump to updated_at, which is fine
 -- we could skip that, but keeping it for consistency.
--- name: UpdateFreightVerifiedStageLongestSoak :execrows
+-- name: RemoveFreightCurrentStageUpdateLongestSoak :execrows
 WITH target_freight AS (
   SELECT id FROM freight
   WHERE freight.project_name = sqlc.arg(project_name)
