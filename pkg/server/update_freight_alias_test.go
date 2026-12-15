@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -37,15 +38,15 @@ func Test_server_patchFreightAliasHandler(t *testing.T) {
 	freightGR := kargoapi.GroupVersion.WithResource("freights").GroupResource()
 	patchSucceeds := func(context.Context, string, string, string) error { return nil }
 
-	notFoundStorage := &mockFreightStorage{
+	notFoundStorage := &testutil.MockFreightStorage{
 		PatchFreightAliasFun: func(_ context.Context, _, nameOrAlias, _ string) error {
 			return apierrors.NewNotFound(freightGR, nameOrAlias)
 		},
 	}
-	byNameStorage := &mockFreightStorage{PatchFreightAliasFun: patchSucceeds}
-	byAliasStorage := &mockFreightStorage{PatchFreightAliasFun: patchSucceeds}
-	missingAliasStorage := &mockFreightStorage{}
-	forbiddenStorage := &mockFreightStorage{PatchFreightAliasFun: patchSucceeds}
+	byNameStorage := &testutil.MockFreightStorage{PatchFreightAliasFun: patchSucceeds}
+	byAliasStorage := &testutil.MockFreightStorage{PatchFreightAliasFun: patchSucceeds}
+	missingAliasStorage := &testutil.MockFreightStorage{}
+	forbiddenStorage := &testutil.MockFreightStorage{PatchFreightAliasFun: patchSucceeds}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -95,7 +96,7 @@ func Test_server_patchFreightAliasHandler(t *testing.T) {
 			{
 				name:          "new alias already in use by another piece of Freight",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					PatchFreightAliasFun: func(_ context.Context, _, nameOrAlias, _ string) error {
 						return apierrors.NewConflict(
 							freightGR,
@@ -111,7 +112,7 @@ func Test_server_patchFreightAliasHandler(t *testing.T) {
 			{
 				name:          "error patching alias",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					PatchFreightAliasFun: func(context.Context, string, string, string) error {
 						return errors.New("something went wrong")
 					},

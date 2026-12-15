@@ -123,7 +123,7 @@ func (o *garbageCollectorOptions) run(ctx context.Context) error {
 	}
 	defer pool.Close()
 	db = database.New(pool)
-	storageClient := freightstore.NewFreightStore(mgr.GetClient(), nil, db, nil)
+	storageClient := freightstore.NewWaitingForMigrationStore(mgr.GetClient(), nil, db, nil)
 
 	cfg := garbage.CollectorConfigFromEnv()
 	return garbage.NewCollector(mgr.GetClient(), storageClient, cfg).Run(ctx)

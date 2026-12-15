@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -29,11 +30,11 @@ func Test_server_patchFreightMetadata(t *testing.T) {
 	url := "/v1beta1/projects/" + testProject.Name +
 		"/internal/freight/" + testFreight.Name + "/metadata"
 
-	missingBodyStorage := &mockFreightStorage{}
-	emptyMetadataStorage := &mockFreightStorage{}
-	emptyKeyStorage := &mockFreightStorage{}
-	forbiddenStorage := &mockFreightStorage{}
-	notFoundStorage := &mockFreightStorage{
+	missingBodyStorage := &testutil.MockFreightStorage{}
+	emptyMetadataStorage := &testutil.MockFreightStorage{}
+	emptyKeyStorage := &testutil.MockFreightStorage{}
+	forbiddenStorage := &testutil.MockFreightStorage{}
+	notFoundStorage := &testutil.MockFreightStorage{
 		PatchFreightMetadataFun: func(
 			_ context.Context,
 			_, freightName string,
@@ -45,7 +46,7 @@ func Test_server_patchFreightMetadata(t *testing.T) {
 			)
 		},
 	}
-	upsertStorage := &mockFreightStorage{
+	upsertStorage := &testutil.MockFreightStorage{
 		PatchFreightMetadataFun: func(
 			context.Context,
 			string,
@@ -117,7 +118,7 @@ func Test_server_patchFreightMetadata(t *testing.T) {
 			{
 				name:          "error patching metadata",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					PatchFreightMetadataFun: func(
 						context.Context,
 						string,

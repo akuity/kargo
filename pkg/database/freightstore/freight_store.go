@@ -86,7 +86,7 @@ type store struct {
 	aliasNamer namer.Namer
 }
 
-func NewFreightStore(
+func newFreightStore(
 	cl client.Client,
 	eventSender event.Sender,
 	db *database.Queries,

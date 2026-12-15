@@ -218,7 +218,7 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	// TODO: we create a store with event sender for specific use.
 	// We might want to rework that to use a single store per process.
 	promoEventSender := event.NewDefaultingSender(eventSender, "promotion-webhook")
-	promoFreightStore := freightstore.NewFreightStore(mgr.GetClient(), promoEventSender, db, nil)
+	promoFreightStore := freightstore.NewWaitingForMigrationStore(mgr.GetClient(), promoEventSender, db, nil)
 	if err != nil {
 		return fmt.Errorf("setup freight store for promotions: %w", err)
 	}

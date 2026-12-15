@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -39,12 +40,12 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 	marks := func(context.Context, string, string, []string, time.Time) error {
 		return nil
 	}
-	invalidBodyStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
-	forbiddenStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
-	singleStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
-	multiStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
-	emptyStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
-	notFoundStorage := &mockFreightStorage{
+	invalidBodyStorage := &testutil.MockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
+	forbiddenStorage := &testutil.MockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
+	singleStorage := &testutil.MockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
+	multiStorage := &testutil.MockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
+	emptyStorage := &testutil.MockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
+	notFoundStorage := &testutil.MockFreightStorage{
 		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 			return apierrors.NewNotFound(
 				kargoapi.GroupVersion.WithResource("freights").GroupResource(),
@@ -52,7 +53,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 			)
 		},
 	}
-	failingStorage := &mockFreightStorage{
+	failingStorage := &testutil.MockFreightStorage{
 		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 			return errors.New("something went wrong")
 		},
@@ -169,22 +170,22 @@ func Test_server_clearStageFreights(t *testing.T) {
 	}
 	url := "/v1beta1/projects/" + testProject.Name + "/internal/stage-freight/" + stageName
 
-	clearStorageNoProject := &mockFreightStorage{
+	clearStorageNoProject := &testutil.MockFreightStorage{
 		ClearStageFreightsFun: func(context.Context, string, string) error {
 			return nil
 		},
 	}
-	clearStorage := &mockFreightStorage{
+	clearStorage := &testutil.MockFreightStorage{
 		ClearStageFreightsFun: func(context.Context, string, string) error {
 			return nil
 		},
 	}
-	failingStorage := &mockFreightStorage{
+	failingStorage := &testutil.MockFreightStorage{
 		ClearStageFreightsFun: func(context.Context, string, string) error {
 			return errors.New("something went wrong")
 		},
 	}
-	forbiddenStorage := &mockFreightStorage{
+	forbiddenStorage := &testutil.MockFreightStorage{
 		ClearStageFreightsFun: func(context.Context, string, string) error {
 			return nil
 		},
@@ -258,11 +259,11 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 	marks := func(context.Context, string, string, []string, time.Time) error {
 		return nil
 	}
-	invalidBodyStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
-	forbiddenStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
-	verifiedStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
-	multiStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
-	failingStorage := &mockFreightStorage{
+	invalidBodyStorage := &testutil.MockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
+	forbiddenStorage := &testutil.MockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
+	verifiedStorage := &testutil.MockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
+	multiStorage := &testutil.MockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
+	failingStorage := &testutil.MockFreightStorage{
 		MarkFreightsVerifiedInStageFun: func(
 			context.Context,
 			string,
