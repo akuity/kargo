@@ -92,6 +92,21 @@ spec:
           backoffLimit: 1
 ```
 
+:::warning
+
+An `AnalysisTemplate` can run any container as a Kubernetes `Job`, and that
+`Job` may run as any `ServiceAccount` in the project's namespace. Anyone who can
+create or update `AnalysisTemplate`s in a project can therefore read every
+`Secret` in the project's namespace and act with the permissions of any
+`ServiceAccount` there, including `kargo-admin`.
+
+Of the
+[pre-defined Kargo roles](../50-security/20-access-controls/index.md#managing-mappings-and-permissions),
+only `kargo-admin` has this permission. Grant it in a custom role only to users
+you would trust as project admins.
+
+:::
+
 :::info
 
 For further documentation and examples of `AnalysisTemplate`s, refer to the
