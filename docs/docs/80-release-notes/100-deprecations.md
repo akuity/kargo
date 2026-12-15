@@ -41,4 +41,31 @@ absolute minimum.__
 
 | Change | Version | Impact | Migration Path |
 |--------|---------|--------|----------------|
+| `repoCredentials()` returns only a Project's own credentials | v1.12.9 | The `repoCredentials()` expression function no longer returns credentials stored in the shared resources namespace, nor credentials obtained using the Kargo controller's own cloud identity (its own IAM role for ECR, its own service account for GAR, or its workload identity for ACR). It returns `nil` instead, just as it does when no credentials are found. Built-in promotion steps and `Warehouse`s are unaffected and continue to use these credentials. | [Make the credentials the Project's own](#making-credentials-available-to-repocredentials). |
 | Global Credential Store Changes | [v1.0.0](./99-v1.0.0.md#breaking-changes) | Affects installations using `controller.globalCredentials.namespaces` | Manually create a `RoleBinding`s to permit controller access to "global" credential namespaces _or_ set `controller.serviceAccount.clusterWideSecretReadingEnabled` to `true` at install time (not recommended). [more info](./99-v1.0.0.md#breaking-changes) |
+
+### Making credentials available to `repoCredentials()`
+
+`repoCredentials()` returns only credentials that belong to the Project. Values
+of credentials in the shared resources namespace, and credentials obtained using
+the controller's own cloud identity, must never be exposed to the users of any
+one Project, and anything `repoCredentials()` returns can be written wherever
+those users can read it, such as a step's output.
+
+If a Project's promotion process relied on `repoCredentials()` returning such
+credentials, make the credentials the Project's own:
+
+* **Credentials stored in the shared resources namespace:** Create the
+  credentials in the Project's own namespace instead. Alternatively, an
+  operator may restore the old behavior by
+  [replicating](../40-operator-guide/40-security/40-managing-secrets.md#replicating-shared-resources-to-project-namespaces)
+  the shared `Secret` to every Project namespace with the
+  `kargo.akuity.io/replicate-to: "*"` annotation. Do so at your own risk: there
+  is then a potential that every Project's users can read the `Secret`'s values.
+
+* **Ambient credentials:** Grant the Project a cloud identity of its own: a
+  Project-specific IAM role for ECR, or a Project-specific service account for
+  GAR. See
+  [Ambient Credentials](../40-operator-guide/40-security/50-ambient-credentials.md).
+  ACR has no Project-specific identity, so use credentials stored in the
+  Project's own namespace instead.

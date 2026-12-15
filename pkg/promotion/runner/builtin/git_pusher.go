@@ -148,6 +148,7 @@ func (g *gitPushPusher) run(
 		stepCtx.Project,
 		credentials.TypeGit,
 		workTree.URL(),
+		&credentials.GetOptions{AllowFallback: true},
 	)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},

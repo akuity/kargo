@@ -91,9 +91,10 @@ func (s *server) createResources(c *gin.Context) {
 			// spoofed value could bypass authorization there. Confirm real scope via
 			// the RESTMapper before trusting it.
 			if namespaced, err := s.client.IsObjectNamespaced(&resource); err == nil && namespaced {
-				// Creating the Project made the user its owner/admin, but RBAC for it
-				// is wired up asynchronously by the management controller. Use the API
-				// server's own permissions here so this isn't blocked by that race.
+				// Creating the Project made the user its admin, because Kargo also
+				// created its namespace, but RBAC for it is wired up asynchronously
+				// by the management controller. Use the API server's own permissions
+				// here so this isn't blocked by that race.
 				cl = s.client.InternalClient()
 			}
 		}
@@ -102,9 +103,13 @@ func (s *server) createResources(c *gin.Context) {
 			_ = c.Error(err)
 			return
 		}
-		// If we just created a Project successfully, keep track of this Project
-		// being one that was created in the course of this API call.
-		if err == nil && resource.GroupVersionKind() == projectGVK {
+		// If we just created a Project successfully, along with its namespace,
+		// keep track of this Project being one that was created in the course of
+		// this API call. resource now reflects the Project as the Kubernetes API
+		// server returned it, including the annotation set by its mutating
+		// webhook.
+		if err == nil && resource.GroupVersionKind() == projectGVK &&
+			isNamespaceCreated(&resource) {
 			createdProjects[resource.GetName()] = struct{}{}
 		}
 		results = append(results, result)
@@ -165,6 +170,14 @@ func (s *server) createResource(
 	// Annotate the object with information about the user who created it, if
 	// it is of a type for which that annotation is load-bearing.
 	annotateResourceWithCreator(ctx, obj)
+
+	// Only the Project mutating webhook may set this annotation, and it already
+	// discards any value a client supplies. Removing it here as well is belt and
+	// suspenders: if the webhook were not registered, a client-supplied value
+	// would make the creator of a Project that adopts an existing namespace an
+	// admin of that namespace. With this, a missing webhook means only that no
+	// creator is made admin.
+	removeNamespaceCreatedAnnotation(obj)
 
 	if err = cl.Create(ctx, obj); err != nil {
 		return createResourceResult{

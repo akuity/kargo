@@ -108,7 +108,13 @@ func Test_ociDownloader_resolveImage(t *testing.T) {
 				ImageRef: "registry.example.com/image:tag",
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(context.Context, string, credentials.Type, string) (*credentials.Credentials, error) {
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("credentials error")
 				},
 			},
@@ -128,6 +134,7 @@ func Test_ociDownloader_resolveImage(t *testing.T) {
 					_ string,
 					credType credentials.Type,
 					repoURL string,
+					_ *credentials.GetOptions,
 				) (*credentials.Credentials, error) {
 					// Verify the credential type and URL format for OCI Helm
 					assert.Equal(t, credentials.TypeHelm, credType)

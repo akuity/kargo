@@ -479,7 +479,15 @@ func (em *EphemeralDependencyManager) setupRepositories(ctx context.Context, dep
 				URL:  dep.Repository,
 			}
 
-			creds, err := em.credsDB.Get(ctx, em.project, credentials.TypeHelm, dep.Repository)
+			creds, err := em.credsDB.Get(
+				ctx,
+				em.project,
+				credentials.TypeHelm,
+				dep.Repository,
+				// Credentials are used only to fetch dependencies and are never
+				// exposed to users, so fallback is permitted.
+				&credentials.GetOptions{AllowFallback: true},
+			)
 			if err != nil {
 				return fmt.Errorf("obtain credentials for repository %q: %w", dep.Repository, err)
 			}
@@ -504,7 +512,15 @@ func (em *EphemeralDependencyManager) setupRepositories(ctx context.Context, dep
 			}
 
 			credURL := "oci://" + path.Join(urls.NormalizeChart(dep.Repository), dep.Name)
-			creds, err := em.credsDB.Get(ctx, em.project, credentials.TypeHelm, credURL)
+			creds, err := em.credsDB.Get(
+				ctx,
+				em.project,
+				credentials.TypeHelm,
+				credURL,
+				// Credentials are used only to fetch dependencies and are never
+				// exposed to users, so fallback is permitted.
+				&credentials.GetOptions{AllowFallback: true},
+			)
 			if err != nil {
 				return fmt.Errorf("obtain credentials for repository %q: %w", dep.Repository, err)
 			}

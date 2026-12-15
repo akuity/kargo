@@ -28,9 +28,15 @@ const (
 	// forcible termination of a command. It also bounds how long Wait can
 	// remain blocked on the command's output pipes after cancellation:
 	// killing the command does not unblock Wait if a grandchild process
-	// (e.g. ssh or an askpass helper) inherited the pipes and holds them
+	// (e.g. ssh or a credential helper) inherited the pipes and holds them
 	// open, so a non-zero WaitDelay is required to guarantee Wait returns.
 	cmdWaitDelay = 10 * time.Second
+
+	// credentialHelperPath is the path of the git credential helper that
+	// supplies a repository's credentials to git.
+	//
+	// #nosec G101 -- This is not a credential, just the path to a program.
+	credentialHelperPath = "/usr/local/bin/credential-helper"
 
 	// gitHTTPLowSpeedLimit and gitHTTPLowSpeedTime together configure git's stall
 	// detector for HTTP(S) transfers: git aborts any transfer whose throughput
@@ -360,11 +366,11 @@ func (b *baseRepo) setupAuth(homeDir string) error {
 	}
 
 	// Nothing guarantees the URL was normalized, which would have removed any
-	// credentials embedded in it, so remove them here. git then asks
-	// GIT_ASKPASS for both the username and the password, so the configured
-	// credentials take precedence. Given a username without a password, git's
-	// HTTP client would first try an empty password, which servers record as a
-	// failed login...
+	// credentials embedded in it, so remove them here. git then asks the
+	// credential helper for both the username and the password, so the
+	// configured credentials take precedence. Given a username without a
+	// password, git's HTTP client would first try an empty password, which
+	// servers record as a failed login...
 	lowerURL := strings.ToLower(b.url)
 	if strings.HasPrefix(lowerURL, "http://") || strings.HasPrefix(lowerURL, "https://") {
 		u, err := url.Parse(b.url)
@@ -538,15 +544,15 @@ func (b *baseRepo) buildGitCommand(
 		cmd.Env,
 		"GIT_HTTP_LOW_SPEED_LIMIT="+gitHTTPLowSpeedLimit,
 		"GIT_HTTP_LOW_SPEED_TIME="+gitHTTPLowSpeedTime,
+		// Fail instead of prompting when no credentials are available
+		"GIT_TERMINAL_PROMPT=0",
 	)
 	// TODO(v1.13.0): Remove this line when SSH support is removed.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("GIT_SSH_COMMAND=ssh -F %s/.ssh/config", b.homeDir))
 	if b.creds != nil && b.creds.Password != "" {
 		cmd.Env = append(
 			cmd.Env,
-			"GIT_ASKPASS=/usr/local/bin/credential-helper",
-			fmt.Sprintf("GIT_USERNAME=%s", b.creds.Username),
-			fmt.Sprintf("GIT_PASSWORD=%s", b.creds.Password),
+			credentialHelperEnv(credentialHelperPath, b.url, *b.creds)...,
 		)
 	}
 	if httpProxy := os.Getenv("http_proxy"); httpProxy != "" {
@@ -559,6 +565,33 @@ func (b *baseRepo) buildGitCommand(
 		cmd.Env = append(cmd.Env, fmt.Sprintf("no_proxy=%s", noProxy))
 	}
 	return cmd
+}
+
+// credentialHelperEnv returns environment variables that make git get
+// credentials from the program at helperPath, and no other helper. That
+// program supplies creds only to the scheme, host and port of repoURL. It
+// supplies nothing if repoURL does not parse.
+func credentialHelperEnv(
+	helperPath string,
+	repoURL string,
+	creds RepoCredentials,
+) []string {
+	var origin string
+	if u, err := url.Parse(repoURL); err == nil && u.Host != "" {
+		origin = u.Scheme + "://" + u.Host
+	}
+	return []string{
+		// An empty value clears helpers set in every git config file, so it
+		// must come first
+		"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=credential.helper",
+		"GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=credential.helper",
+		"GIT_CONFIG_VALUE_1=" + helperPath,
+		"GIT_CREDENTIAL_ORIGIN=" + origin,
+		"GIT_USERNAME=" + creds.Username,
+		"GIT_PASSWORD=" + creds.Password,
+	}
 }
 
 func (b *baseRepo) Dir() string {

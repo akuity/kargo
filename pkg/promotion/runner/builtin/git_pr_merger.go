@@ -94,6 +94,7 @@ func (g *gitPRMerger) run(
 		stepCtx.Project,
 		credentials.TypeGit,
 		cfg.RepoURL,
+		&credentials.GetOptions{AllowFallback: true},
 	)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -591,6 +592,112 @@ func Test_server_updateResources_clusterScopedNamespaceSpoofing(t *testing.T) {
 						&kargoapi.ClusterPromotionTask{},
 					)
 					require.True(t, apierrors.IsNotFound(err), "ClusterPromotionTask must not have been persisted")
+				},
+			},
+		},
+	)
+}
+
+// Test_server_updateResources_namespaceAdoption is the updateResources
+// (PUT .../resources?upsert=true) counterpart to
+// Test_server_createResources_namespaceAdoption in create_resource_test.go;
+// see that test's doc comment for the full explanation.
+func Test_server_updateResources_namespaceAdoption(t *testing.T) {
+	const projectName = "fake-project"
+
+	projectCreatorUser := user.Info{
+		KubernetesUserInfo: &authnv1.UserInfo{
+			Username: "system:serviceaccount:kargo:kargo-project-creator",
+		},
+	}
+
+	project := &kargoapi.Project{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kargoapi.GroupVersion.String(),
+			Kind:       "Project",
+		},
+		ObjectMeta: metav1.ObjectMeta{Name: projectName},
+	}
+	warehouse := &kargoapi.Warehouse{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kargoapi.GroupVersion.String(),
+			Kind:       "Warehouse",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "fake-warehouse",
+			Namespace: projectName,
+		},
+	}
+
+	// capturedClient is reassigned by each serverSetup before assertions reads
+	// it. Test cases are run sequentially, so this is safe.
+	var capturedClient client.WithWatch
+
+	testRESTEndpoint(
+		t, &config.ServerConfig{},
+		http.MethodPut, "/v1beta1/resources?upsert=true",
+		[]restTestCase{
+			{
+				name: "namespace created with the Project",
+				serverSetup: func(t *testing.T, s *server) {
+					s.client, capturedClient = newProjectCreatorClient(t, fake.NewClientBuilder())
+					s.authorizeFn = s.client.Authorize
+				},
+				ctxSetup: func(ctx context.Context) context.Context {
+					return user.ContextWithInfo(ctx, projectCreatorUser)
+				},
+				body: mustJSONArrayBody(project, warehouse),
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusOK, w.Code)
+
+					var res createOrUpdateResourceResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+					require.Len(t, res.Results, 2)
+					require.Empty(t, res.Results[0].Error)
+					require.Empty(t, res.Results[1].Error)
+
+					require.NoError(t, capturedClient.Get(
+						t.Context(),
+						client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+						&kargoapi.Warehouse{},
+					))
+				},
+			},
+			{
+				name: "Project adopts an existing namespace",
+				serverSetup: func(t *testing.T, s *server) {
+					s.client, capturedClient = newProjectCreatorClient(
+						t,
+						fake.NewClientBuilder().WithObjects(&corev1.Namespace{
+							ObjectMeta: metav1.ObjectMeta{
+								Name: projectName,
+								Labels: map[string]string{
+									kargoapi.LabelKeyProject: kargoapi.LabelValueTrue,
+								},
+							},
+						}),
+					)
+					s.authorizeFn = s.client.Authorize
+				},
+				ctxSetup: func(ctx context.Context) context.Context {
+					return user.ContextWithInfo(ctx, projectCreatorUser)
+				},
+				body: mustJSONArrayBody(project, warehouse),
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusOK, w.Code)
+
+					var res createOrUpdateResourceResponse
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+					require.Len(t, res.Results, 2)
+					require.Empty(t, res.Results[0].Error, "Project creation should succeed")
+					require.Contains(t, res.Results[1].Error, "forbidden")
+
+					err := capturedClient.Get(
+						t.Context(),
+						client.ObjectKey{Namespace: projectName, Name: "fake-warehouse"},
+						&kargoapi.Warehouse{},
+					)
+					require.True(t, apierrors.IsNotFound(err), "Warehouse must not have been persisted")
 				},
 			},
 		},

@@ -394,6 +394,76 @@ func Test_annotateResourceWithCreator(t *testing.T) {
 	}
 }
 
+func Test_removeNamespaceCreatedAnnotation(t *testing.T) {
+	newObj := func(kind string, annotations map[string]any) *unstructured.Unstructured {
+		metadata := map[string]any{"name": "fake-resource"}
+		if annotations != nil {
+			metadata["annotations"] = annotations
+		}
+		return &unstructured.Unstructured{
+			Object: map[string]any{
+				"apiVersion": kargoapi.GroupVersion.String(),
+				"kind":       kind,
+				"metadata":   metadata,
+			},
+		}
+	}
+
+	testCases := []struct {
+		name   string
+		obj    *unstructured.Unstructured
+		assert func(*testing.T, *unstructured.Unstructured)
+	}{
+		{
+			name: "nil object does not panic",
+		},
+		{
+			name: "annotation on a Project is removed",
+			obj: newObj("Project", map[string]any{
+				kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+				kargoapi.AnnotationKeyCreateActor:      kargoapi.EventActorAdmin,
+			}),
+			assert: func(t *testing.T, obj *unstructured.Unstructured) {
+				require.Equal(
+					t,
+					map[string]string{
+						kargoapi.AnnotationKeyCreateActor: kargoapi.EventActorAdmin,
+					},
+					obj.GetAnnotations(),
+				)
+			},
+		},
+		{
+			name: "Project without annotations is left untouched",
+			obj:  newObj("Project", nil),
+			assert: func(t *testing.T, obj *unstructured.Unstructured) {
+				require.Empty(t, obj.GetAnnotations())
+			},
+		},
+		{
+			name: "other kinds are left untouched",
+			obj: newObj("Stage", map[string]any{
+				kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+			}),
+			assert: func(t *testing.T, obj *unstructured.Unstructured) {
+				require.Equal(
+					t,
+					kargoapi.AnnotationValueTrue,
+					obj.GetAnnotations()[kargoapi.AnnotationKeyNamespaceCreated],
+				)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			removeNamespaceCreatedAnnotation(testCase.obj)
+			if testCase.assert != nil {
+				testCase.assert(t, testCase.obj)
+			}
+		})
+	}
+}
+
 func Test_server_authorizeResourceCreate(t *testing.T) {
 	const project = "fake-project"
 	const stage = "fake-stage"

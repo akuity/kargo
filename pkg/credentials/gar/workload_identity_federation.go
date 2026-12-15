@@ -50,7 +50,8 @@ func init() {
 
 // projectToken is what this provider's token cache holds: either an access
 // token scoped to a Kargo Project, or a signal that the Project has no service
-// account of its own and the controller's identity is to be used instead.
+// account of its own and the controller's identity is to be used instead, if
+// fallback is permitted.
 type projectToken struct {
 	accessToken string
 	useDefault  bool
@@ -190,6 +191,21 @@ func (p *WorkloadIdentityFederationProvider) GetCredentials(
 
 	accessToken := cachedToken.accessToken
 	if cachedToken.useDefault {
+		// The Project has no service account of its own. The controller's own
+		// identity is not the Project's own, so it is used only if fallback is
+		// permitted.
+		//
+		// Note: Whether fallback is permitted need not be part of the cache key.
+		// The cache only ever holds what is known about the Project's own service
+		// account. The controller's own token is never cached here, so no lookup
+		// that does not permit fallback can be served one.
+		if !req.AllowFallback {
+			logger.Debug(
+				"no Project-specific service account found and fallback to " +
+					"the controller's own identity is not permitted",
+			)
+			return nil, nil
+		}
 		// Obtained anew on every call, for the reason given where tokenSource is
 		// declared.
 		var defaultToken *oauth2.Token

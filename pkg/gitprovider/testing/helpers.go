@@ -417,17 +417,20 @@ func SetupConflictingPR(
 	return prNumber, func() { deleteBranchAndClose(cfg, featureRepo, branchName) }
 }
 
-// fetchMain fetches the latest main branch from the remote.
+// fetchMain fetches the latest main branch from the remote. It fetches over an
+// authenticated URL with interactive prompts disabled, so it authenticates
+// without relying on ambient credentials and never blocks waiting for input.
 func fetchMain(t *testing.T, cfg RepoConfig, repo git.Repo) {
 	t.Helper()
-	cmd := exec.Command("git", "fetch", "origin", "main")
+	// nolint:gosec // Test helper; the fetch URL is built from test config, not
+	// external input. The authed URL avoids depending on the credential-helper
+	// binary path, which is not present on developer hosts.
+	cmd := exec.Command("git", "fetch", cfg.authedRepoURL(), "main")
 	cmd.Dir = repo.Dir()
 	cmd.Env = append(
 		os.Environ(),
 		fmt.Sprintf("HOME=%s", repo.HomeDir()),
-		"GIT_ASKPASS=/usr/local/bin/credential-helper",
-		fmt.Sprintf("GIT_USERNAME=%s", cfg.GitUsername),
-		fmt.Sprintf("GIT_PASSWORD=%s", cfg.Token),
+		"GIT_TERMINAL_PROMPT=0",
 	)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))

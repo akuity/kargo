@@ -169,6 +169,7 @@ func (i *imageSubscriber) DiscoverArtifacts(
 		project,
 		credentials.TypeImage,
 		imgSub.RepoURL,
+		&credentials.GetOptions{AllowFallback: true},
 	)
 	if err != nil {
 		return nil, fmt.Errorf(

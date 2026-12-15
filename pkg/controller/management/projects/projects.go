@@ -836,7 +836,11 @@ func (r *reconciler) ensureDefaultUserRoles(
 	saAnnotations := map[string]string{
 		rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
 	}
+	// The creator is mapped to the default roles only when Kargo created the
+	// Project's namespace. A namespace that already existed may hold resources
+	// and grants that belong to someone else.
 	if creator, ok := project.Annotations[kargoapi.AnnotationKeyCreateActor]; ok &&
+		project.Annotations[kargoapi.AnnotationKeyNamespaceCreated] == kargoapi.AnnotationValueTrue &&
 		!strings.HasPrefix(creator, kargoapi.EventActorKubernetesUserPrefix) {
 		if parts := strings.SplitN(creator, ":", 2); len(parts) == 2 {
 			saAnnotations[rbacapi.AnnotationKeyOIDCClaims] = fmt.Sprintf("{%q:[%q]}", parts[0], parts[1])

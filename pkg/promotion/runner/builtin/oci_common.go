@@ -92,7 +92,13 @@ func ociAuthOption(
 		repoURL = "oci://" + repoURL
 	}
 
-	creds, err := credsDB.Get(ctx, project, credType, repoURL)
+	creds, err := credsDB.Get(
+		ctx,
+		project,
+		credType,
+		repoURL,
+		&credentials.GetOptions{AllowFallback: true},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("error obtaining credentials for image repo %q: %w", repoURL, err)
 	}

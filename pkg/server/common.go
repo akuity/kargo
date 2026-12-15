@@ -196,6 +196,26 @@ func annotateResourceWithCreator(
 	}
 }
 
+// removeNamespaceCreatedAnnotation removes the AnnotationKeyNamespaceCreated
+// annotation from obj if obj is a Project.
+func removeNamespaceCreatedAnnotation(obj *unstructured.Unstructured) {
+	if obj == nil || obj.GroupVersionKind() != projectGVK {
+		return
+	}
+	unstructured.RemoveNestedField(
+		obj.Object,
+		"metadata", "annotations", kargoapi.AnnotationKeyNamespaceCreated,
+	)
+}
+
+// isNamespaceCreated returns true if obj, a Project as returned by the
+// Kubernetes API server, carries the annotation recording that its namespace
+// was created along with it.
+func isNamespaceCreated(obj *unstructured.Unstructured) bool {
+	return obj.GetAnnotations()[kargoapi.AnnotationKeyNamespaceCreated] ==
+		kargoapi.AnnotationValueTrue
+}
+
 // authorizeResourceCreate enforces authorization checks that Kargo's authorizing
 // client cannot perform implicitly. That client authorizes only standard
 // Kubernetes verbs, but creating a Promotion additionally requires the custom

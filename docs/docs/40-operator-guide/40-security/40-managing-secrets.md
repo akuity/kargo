@@ -307,6 +307,23 @@ resources namespace are eligible.
 
 :::
 
+:::warning
+
+A replicated `Secret` gives up the protection that the shared resources
+namespace affords. Once copied into a Project namespace, there's a potential
+that the Project's users can read its values: directly, if they may read
+`Secret`s in that namespace, or indirectly, by authoring a promotion process
+that uses the
+[`secret()`](../../50-user-guide/60-reference-docs/40-expressions.md#secretname)
+or, for repository credentials,
+[`repoCredentials()`](../../50-user-guide/60-reference-docs/40-expressions.md#repocredentialsrepourl-type)
+expression function to write them somewhere readable, such as a step's output.
+
+Replicate a `Secret` only if its values may be seen by the users of _every_
+Project.
+
+:::
+
 #### How Replication Works
 
 When a resource in the shared resources namespace is annotated for replication,

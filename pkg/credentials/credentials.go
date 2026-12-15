@@ -34,6 +34,12 @@ type Request struct {
 	RepoURL  string
 	Data     map[string][]byte
 	Metadata map[string]string
+	// AllowFallback indicates whether a Provider may obtain credentials using an
+	// identity that is not specific to the Project, such as the controller's own
+	// cloud identity. When false, a Provider must use only the Data it was given
+	// or an identity specific to the Project, and must return nil if it has
+	// neither. See GetOptions.AllowFallback.
+	AllowFallback bool
 }
 
 // Credentials generically represents any type of repository credential.

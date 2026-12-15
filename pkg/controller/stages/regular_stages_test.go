@@ -6013,6 +6013,7 @@ func TestRegularStageReconciler_startVerification(t *testing.T) {
 					string,
 					credentials.Type,
 					string,
+					*credentials.GetOptions,
 				) (*credentials.Credentials, error) {
 					return &credentials.Credentials{Password: "s3cr3t"}, nil
 				},
