@@ -643,17 +643,6 @@ Users with credentials for and sufficient permissions within the Kargo control p
 </TabItem>
 </Tabs>
 
-### Viewing a Stage's update strategy
-
-For a Stage that governs Targets, open the Stage in the dashboard and select
-<Hlt>Targets</Hlt>. The <Hlt>Update strategy</Hlt> tile shows the limits from
-`spec.targets.updateStrategy`. For example, with `maxConcurrent: 10` and
-`maxFailures: 5%`, Kargo promotes to at most 10 Targets at a time and tolerates
-failures on up to 5% of the Targets, rounded up to a whole number.
-
-By default, <Hlt>Max concurrent</Hlt> is <Hlt>All</Hlt> and
-<Hlt>Max failures</Hlt> is zero.
-
 ### Promoting Freight to a Stage
 
 <Tabs groupId="promoting">
