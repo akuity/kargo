@@ -18,7 +18,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
     - name: Create backport PRs
-      uses: korthout/backport-action@42c9c2aa6519526a6fcfa05ce29e4a8b1520905b # v4.7.2
+      uses: korthout/backport-action@620641e191543f07b02a89c6526d1621cf30e276 # v4.8.0
       # xref: https://github.com/korthout/backport-action#inputs
       with:
         # Use token to allow workflows to be triggered for the created PR
