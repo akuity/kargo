@@ -18,7 +18,7 @@ import { Stage } from '@ui/gen/api/v2/models';
 
 import { freightMarking } from './marks';
 import { TargetMatrix } from './target-matrix';
-import { TargetTiles } from './tiles';
+import { TargetStatusTiles, UpdateStrategyTile } from './tiles';
 import { useMarkColors } from './use-mark-colors';
 
 type Props = {
@@ -103,34 +103,37 @@ export const StageTargets = ({ projectName, stage, round }: Props) => {
     return <StatusesError error={statuses.error} />;
   }
 
-  if (rows.length === 0) {
-    return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="No Targets match this Stage's selectors"
-      />
-    );
-  }
-
   return (
     <Flex vertical gap={16}>
-      <TargetTiles
-        project={projectName}
-        stageName={stageName}
-        rows={rows}
-        figures={figures}
-        round={round}
-        stageFreight={stageFreight}
-        freightMarks={freightMarks}
-        freightLabel={freightLabel}
-      />
-      <TargetMatrix
-        project={projectName}
-        stageName={stageName}
-        rows={rows}
-        stageFreight={stageFreight}
-        freightLabel={freightLabel}
-      />
+      <Flex gap={12} wrap>
+        {rows.length > 0 && (
+          <TargetStatusTiles
+            project={projectName}
+            stageName={stageName}
+            rows={rows}
+            figures={figures}
+            round={round}
+            stageFreight={stageFreight}
+            freightMarks={freightMarks}
+            freightLabel={freightLabel}
+          />
+        )}
+        <UpdateStrategyTile strategy={stage.spec?.targets?.updateStrategy} />
+      </Flex>
+      {rows.length > 0 ? (
+        <TargetMatrix
+          project={projectName}
+          stageName={stageName}
+          rows={rows}
+          stageFreight={stageFreight}
+          freightLabel={freightLabel}
+        />
+      ) : (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="No Targets match this Stage's selectors"
+        />
+      )}
     </Flex>
   );
 };

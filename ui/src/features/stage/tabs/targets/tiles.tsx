@@ -9,6 +9,7 @@ import { totalStateCount } from '@ui/features/project/targets/model/target-state
 import { Figures } from '@ui/features/project/targets/model/target-status';
 import { surfaceClassName } from '@ui/features/project/targets/shared/surface';
 import { Round, roundPath } from '@ui/features/stage/utils/promotion-rollout';
+import { TargetUpdateStrategy } from '@ui/gen/api/v2/models';
 
 import { MarkBar, MarkDot } from './mark-visuals';
 import { Marking, tally } from './marks';
@@ -36,16 +37,33 @@ const Figure = ({ value, suffix }: { value: ReactNode; suffix?: ReactNode }) => 
   </div>
 );
 
-/**
- * TargetTiles answers, in one row, the four questions a Stage's fleet raises:
- * what Freight is on it, how much of it is up to date and what is keeping the
- * rest, how healthy it is when anything has said, and how much of it has never
- * been promoted to at all.
- *
- * The counts are the server's for this Stage, read by the same rules as the
- * squares below, so the two agree.
- */
-export const TargetTiles = ({
+// The generated client types IntOrString as unknown. Show the Stage's
+// configured percentages even when the latest rollout resolved them to counts.
+const limit = (value: unknown, fallback: string) =>
+  typeof value === 'number' || (typeof value === 'string' && value !== '') ? value : fallback;
+
+export const UpdateStrategyTile = ({ strategy }: { strategy?: TargetUpdateStrategy }) => (
+  <Tile heading='Update strategy'>
+    <Flex gap={12}>
+      <div>
+        <Figure value={limit(strategy?.maxConcurrent, 'All')} />
+        <Typography.Text type='secondary' className='text-xs'>
+          Max concurrent
+        </Typography.Text>
+      </div>
+      <div>
+        <Figure value={limit(strategy?.maxFailures, '0')} />
+        <Typography.Text type='secondary' className='text-xs'>
+          Max failures
+        </Typography.Text>
+      </div>
+    </Flex>
+  </Tile>
+);
+
+// The counts are the server's for this Stage, read by the same rules as the
+// squares below, so the two agree.
+export const TargetStatusTiles = ({
   project,
   stageName,
   rows,
@@ -93,14 +111,14 @@ export const TargetTiles = ({
   ];
 
   return (
-    <Flex gap={12} wrap>
+    <>
       <Tile heading='Freight on Targets'>
         <MarkBar tallies={freight} className='mt-3 mb-2' />
         <Flex gap={10} wrap align='center'>
           {freight.map(({ mark, count }) => (
-            <Flex key={mark.key} gap={5} align='center'>
+            <Flex key={mark.key} gap={5} align='center' className='min-w-0'>
               <MarkDot mark={mark} />
-              <span className='text-xs whitespace-nowrap'>
+              <span className='text-xs [overflow-wrap:anywhere]'>
                 <span className='font-semibold'>{count}</span> {mark.label}
               </span>
             </Flex>
@@ -158,6 +176,6 @@ export const TargetTiles = ({
           {neverPromotedNote(counts.NeverPromoted, rows)}
         </Typography.Text>
       </Tile>
-    </Flex>
+    </>
   );
 };
