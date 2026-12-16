@@ -29,8 +29,17 @@ export const PromotionProgress = ({
   onCurrentStepClick?: (key: string) => void;
   extra?: ReactNode;
 }) => {
-  const { phase, tasks, currentStep, currentStepIndex, currentTask, stepCount, doneStepCount } =
-    useGetPromotionProgress(promotion);
+  const {
+    phase,
+    tasks,
+    running,
+    currentStep,
+    currentStepIndex,
+    currentTask,
+    stepCount,
+    stepNumber,
+    percent
+  } = useGetPromotionProgress(promotion);
   const currentAlias = getUserStepAlias(currentStep?.as);
   const terminal = isPromotionPhaseTerminal(phase);
   const stoppedShort = terminal && phase !== PromotionStatusPhase.SUCCEEDED;
@@ -40,9 +49,18 @@ export const PromotionProgress = ({
       <Flex vertical gap={8}>
         <Flex align='center' gap={8}>
           {extra}
-          <Typography.Text strong>
-            {doneStepCount} / {stepCount} steps done
-          </Typography.Text>
+          {running ? (
+            <Typography.Text strong>
+              Step {stepNumber}{' '}
+              <Typography.Text type='secondary' className='text-xs font-normal'>
+                of {stepCount}
+              </Typography.Text>
+            </Typography.Text>
+          ) : (
+            <Typography.Text strong>
+              {stepNumber} / {stepCount} steps
+            </Typography.Text>
+          )}
           <ExecutionDuration
             meta={{
               startedAt: getPromotionStartedAt(promotion),
@@ -53,7 +71,7 @@ export const PromotionProgress = ({
         </Flex>
 
         <Progress
-          percent={currentStep ? Math.round(((currentStepIndex + 1) / stepCount) * 100) : 0}
+          percent={percent}
           status={stoppedShort ? 'exception' : undefined}
           showInfo={false}
         />
