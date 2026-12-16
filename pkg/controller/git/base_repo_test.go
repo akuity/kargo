@@ -756,7 +756,7 @@ func TestReconcileGPGState(t *testing.T) {
 		// Short path: UNIX socket paths are limited to ~104 bytes on macOS.
 		homeDir, err := os.MkdirTemp("", "gpg")
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = os.RemoveAll(homeDir) })
+		t.Cleanup(func() { require.NoError(t, os.RemoveAll(homeDir)) })
 		gnupgDir := filepath.Join(homeDir, ".gnupg")
 		require.NoError(t, os.MkdirAll(filepath.Join(gnupgDir, "public-keys.d"), 0o700))
 

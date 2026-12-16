@@ -918,7 +918,7 @@ func Test_workTree_ListTags(t *testing.T) {
 		repoURL, clientOpts, author := setupRemoteWithAuthor(t)
 		consumer, err := Clone(t.Context(), repoURL, clientOpts, nil)
 		require.NoError(t, err)
-		defer consumer.Close(t.Context())
+		t.Cleanup(func() { require.NoError(t, consumer.Close(context.Background())) })
 
 		firstID, err := author.LastCommitID(t.Context())
 		require.NoError(t, err)
