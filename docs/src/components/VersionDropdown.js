@@ -94,13 +94,14 @@ function VersionDropdown() {
     }
   };
 
-  // Hold the dropdown's place while the list loads, so the navbar links
-  // next to it do not jump when it appears. The edge label is the widest
-  // one in the list.
-  if (loading) {
+  // Hold the dropdown's place while the list loads, and when it cannot be
+  // loaded, so the navbar links next to it do not jump. The edge label is
+  // the widest one on the docs sites. Previews and local builds also get
+  // the unrecognized label, which is a little wider.
+  if (loading || versions.length === 0) {
     return (
       <select
-        className="version_dropdown version_dropdown--loading"
+        className="version_dropdown version_dropdown--placeholder"
         disabled
         aria-hidden="true"
       >
