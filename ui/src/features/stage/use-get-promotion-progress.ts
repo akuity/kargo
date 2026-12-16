@@ -22,31 +22,17 @@ export const useGetPromotionProgress = (promotion: Promotion) =>
     const currentStepIndex = progressStepIndex ?? 0;
     const hasCurrentStep = progressStepIndex !== undefined;
     const running = hasCurrentStep && !isPromotionPhaseTerminal(phase);
-    let stepNumber = 0;
-    if (phase === PromotionStatusPhase.SUCCEEDED) {
-      stepNumber = steps.length;
-    } else if (hasCurrentStep) {
-      stepNumber = currentStepIndex + 1;
-    }
-
-    let stepsCovered = stepNumber;
-    if (running) {
-      stepsCovered = stepNumber - 1 + 1 / FIX_PROGRESS_PER_STEP;
-    }
-
     let percent = 0;
-    if (steps.length) {
-      percent = Math.round((stepsCovered / steps.length) * 100);
+    if (running && steps.length) {
+      percent = Math.round(((currentStepIndex + 1 / FIX_PROGRESS_PER_STEP) / steps.length) * 100);
     }
 
     return {
       phase,
       tasks,
-      running,
       currentStepIndex,
       currentStep: hasCurrentStep ? steps[currentStepIndex] : undefined,
       stepCount: steps.length,
-      stepNumber,
       percent,
       currentTask: hasCurrentStep
         ? tasks.find((task) => task.steps.some(({ index }) => index === currentStepIndex))
