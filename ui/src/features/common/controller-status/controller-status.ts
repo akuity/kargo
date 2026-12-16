@@ -39,6 +39,16 @@ export const getControllerStatus = (
   };
 };
 
+// How often a page re-reads controller heartbeats. Stages and Warehouses
+// arrive by watch, but heartbeats are only ever read, so a page that read them
+// once would go on reporting the controllers as they were when it loaded: a
+// controller started after that is shown dead or nonexistent for as long as
+// the page stays open, even while it reconciles everything on it. A controller
+// renews its heartbeat every 40s by default (a third of a 120s TTL), so reading
+// every 30s shows a controller that has come up or gone silent within about one
+// renewal of it doing so.
+export const HEARTBEATS_POLL_INTERVAL_MS = 30_000;
+
 // Where the docs explain shards and the controller each one is reconciled by.
 export const shardsDocsURL = 'https://docs.kargo.io/operator-guide/architecture/#topology';
 
