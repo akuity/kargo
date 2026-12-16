@@ -94,7 +94,20 @@ function VersionDropdown() {
     }
   };
 
-  if (loading) return null;
+  // Hold the dropdown's place while the list loads, so the navbar links
+  // next to it do not jump when it appears. The edge label is the widest
+  // one in the list.
+  if (loading) {
+    return (
+      <select
+        className="version_dropdown version_dropdown--loading"
+        disabled
+        aria-hidden="true"
+      >
+        <option>{edgeVersionLabel}</option>
+      </select>
+    );
+  }
 
   return (
     <select

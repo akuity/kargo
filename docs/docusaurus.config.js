@@ -43,7 +43,6 @@ const config = {
   onBrokenLinks: 'throw',
   onBrokenAnchors: 'throw',
   favicon: 'img/kargo.png',
-  clientModules: [require.resolve('./src/clientModules/navbarCtaTracking.js')],
   markdown: {
     hooks: {
       onBrokenMarkdownLinks: 'throw',
@@ -234,42 +233,27 @@ const config = {
           target: '_self',
         },
         items: [
-          // Desktop navbar has two rows (see src/css/custom.css). "left" items
-          // go on row 2: the two docs tabs on the left, Akuity.io, Kargo.io
-          // and the version picker on the right. "right" items stay on row 1.
+          // Everything sits on the right: links, version, search, then the
+          // GitHub and Discord icons (see src/css/custom.css).
           {
-            to: '/',
-            label: 'Kargo OSS',
-            position: 'left',
-            // Every page on this site is Kargo OSS docs, so the tab is always
-            // highlighted. It marks the section, not the page: without this
-            // screen readers would call every page "current page" here.
-            activeBaseRegex: '.*',
-            'aria-current': 'true',
-          },
-          {
-            href: 'https://docs.akuity.io/kargo/getting-started/',
-            label: 'Kargo Enterprise',
-            position: 'left',
-          },
-          {
-            href: 'https://akuity.io/',
+            href: 'https://akuity.io/platform/promote?utm_source=website&utm_medium=direct&utm_campaign=2026-11-19-Website-Docs-Demo-Request&utm_content=kargo-docs',
             label: 'Akuity.io',
-            position: 'left',
-            // First item of the group at the right end of row 2.
-            className: 'navbar-row2-right',
+            position: 'right',
           },
           {
             href: 'https://kargo.io/',
             label: 'Kargo.io',
-            position: 'left',
+            position: 'right',
           },
           {
             type: 'custom-version-dropdown',
-            position: 'left',
+            position: 'right',
           },
-          // GitHub and Discord render as icons in the desktop navbar. The
-          // labels are kept for the mobile menu and for screen readers.
+          {
+            type: 'search',
+            position: 'right',
+          },
+          // The labels are kept for the mobile menu and for screen readers.
           {
             href: 'https://github.com/akuity/kargo',
             label: 'GitHub',
@@ -281,20 +265,6 @@ const config = {
             label: 'Discord Community',
             position: 'right',
             className: 'navbar-icon-link navbar-icon-link--discord',
-          },
-          {
-            href: 'https://akuity.cloud/api/auth/signup',
-            label: 'Sign Up',
-            position: 'right',
-            className: 'navbar-cta navbar-cta--secondary',
-            'data-cta': 'sign_up',
-          },
-          {
-            href: 'https://akuity.io/get-in-touch?utm_source=website&utm_medium=direct&utm_content=kargo-docs',
-            label: 'Request a Demo',
-            position: 'right',
-            className: 'navbar-cta navbar-cta--primary',
-            'data-cta': 'request_demo',
           },
         ],
       },
