@@ -249,6 +249,46 @@ func (s *fakeStore) UpdateStatus(
 	return database.AnalysisRunBatchRow{}, errors.New("not used by the handlers")
 }
 
+func (s *fakeStore) Abort(
+	_ context.Context,
+	project string,
+	name string,
+	requestedBy string,
+) (database.AnalysisRunBatchRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	if s.err != nil {
+		return database.AnalysisRunBatchRow{}, s.err
+	}
+	row, ok := s.project(project)[name]
+	if !ok {
+		return database.AnalysisRunBatchRow{}, fmt.Errorf(
+			"AnalysisRunBatch %q: %w", name, database.ErrNotFound,
+		)
+	}
+	switch kargoapi.VerificationPhase(row.StatusPhase) {
+	case kargoapi.VerificationPhasePending:
+		now := s.tick()
+		row.StatusPhase = string(kargoapi.VerificationPhaseAborted)
+		row.StatusFinishedAt = &now
+	case kargoapi.VerificationPhaseRunning:
+	default:
+		return database.AnalysisRunBatchRow{}, fmt.Errorf(
+			"%w: the AnalysisRunBatch has already finished as %s",
+			database.ErrConflict, row.StatusPhase,
+		)
+	}
+	if row.AbortRequestedAt == nil {
+		now := s.tick()
+		row.AbortRequestedAt = &now
+		row.AbortRequestedBy = requestedBy
+	}
+	row.UpdatedAt = s.tick()
+	s.project(project)[name] = row
+	return row, nil
+}
+
 // recordAuthorizations returns an authorize function that records every
 // access it is asked about and grants it.
 func recordAuthorizations(calls *[]can.Access) func(context.Context, can.Access) error {

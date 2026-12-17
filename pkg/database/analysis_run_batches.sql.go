@@ -12,6 +12,79 @@ import (
 	"github.com/google/uuid"
 )
 
+const abortAnalysisRunBatch = `-- name: AbortAnalysisRunBatch :one
+UPDATE analysis_run_batches SET
+    abort_requested_at = COALESCE(abort_requested_at, clock_timestamp()),
+    abort_requested_by = CASE
+        WHEN abort_requested_at IS NULL THEN $1::text
+        ELSE abort_requested_by
+    END,
+    status_phase = CASE
+        WHEN status_phase = 'Pending' THEN 'Aborted'
+        ELSE status_phase
+    END,
+    status_message = CASE
+        WHEN status_phase = 'Pending' THEN $2::text
+        ELSE status_message
+    END,
+    status_finished_at = CASE
+        WHEN status_phase = 'Pending' THEN clock_timestamp()
+        ELSE status_finished_at
+    END,
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+WHERE project_name = $3
+    AND name = $4
+    AND status_phase IN ('Pending', 'Running')
+RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
+`
+
+type AbortAnalysisRunBatchParams struct {
+	RequestedBy   string
+	StatusMessage string
+	ProjectName   string `json:"projectName"`
+	Name          string `json:"name"`
+}
+
+// Records a request to abort an AnalysisRunBatch that has not finished and
+// returns the row. One that has finished is left alone and no row is
+// returned. The first request is kept.
+//
+// A Pending one has created no AnalysisRuns, so it ends here as Aborted. A
+// Running one keeps its status for the reconciler to end. Either way the
+// version advances, so a status computed before the request cannot be
+// written over it.
+func (q *Queries) AbortAnalysisRunBatch(ctx context.Context, arg AbortAnalysisRunBatchParams) (AnalysisRunBatchRow, error) {
+	row := q.db.QueryRow(ctx, abortAnalysisRunBatch,
+		arg.RequestedBy,
+		arg.StatusMessage,
+		arg.ProjectName,
+		arg.Name,
+	)
+	var i AnalysisRunBatchRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectName,
+		&i.Name,
+		&i.StageID,
+		&i.StageName,
+		&i.FreightCollectionID,
+		&i.PromotionName,
+		&i.RolloutsControllerInstanceID,
+		&i.MaxConcurrent,
+		&i.MaxFailures,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StatusPhase,
+		&i.StatusMessage,
+		&i.StatusStartedAt,
+		&i.StatusFinishedAt,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
+	)
+	return i, err
+}
+
 const createAnalysisRunBatch = `-- name: CreateAnalysisRunBatch :one
 WITH stage AS (
     -- clock_timestamp(), not now(): the newest batch must be the one created
@@ -49,7 +122,7 @@ WITH stage AS (
         stage.created_at,
         stage.created_at
     FROM stage
-    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at
+    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
 ), snapshot AS (
     INSERT INTO analysis_run_batch_targets (analysis_run_batch_id, target_name, target_id)
     SELECT batch.id, targets.name, requested.id
@@ -58,7 +131,7 @@ WITH stage AS (
     LEFT JOIN targets
         ON targets.id = requested.id AND targets.project_name = batch.project_name
 )
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM batch
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM batch
 `
 
 type CreateAnalysisRunBatchParams struct {
@@ -93,6 +166,8 @@ type CreateAnalysisRunBatchRow struct {
 	StatusMessage                string
 	StatusStartedAt              *time.Time
 	StatusFinishedAt             *time.Time
+	AbortRequestedAt             *time.Time
+	AbortRequestedBy             string
 }
 
 // Inserts an AnalysisRunBatch and one row for each Target id given.
@@ -134,12 +209,14 @@ func (q *Queries) CreateAnalysisRunBatch(ctx context.Context, arg CreateAnalysis
 		&i.StatusMessage,
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }
 
 const getAnalysisRunBatch = `-- name: GetAnalysisRunBatch :one
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM analysis_run_batches
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
 WHERE project_name = $1 AND name = $2
 `
 
@@ -169,6 +246,8 @@ func (q *Queries) GetAnalysisRunBatch(ctx context.Context, arg GetAnalysisRunBat
 		&i.StatusMessage,
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }
@@ -253,7 +332,7 @@ func (q *Queries) ListOpenAnalysisRunBatches(ctx context.Context) ([]ListOpenAna
 
 const listStageAnalysisRunBatches = `-- name: ListStageAnalysisRunBatches :many
 
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM analysis_run_batches
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -312,6 +391,8 @@ func (q *Queries) ListStageAnalysisRunBatches(ctx context.Context, arg ListStage
 			&i.StatusMessage,
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -324,7 +405,7 @@ func (q *Queries) ListStageAnalysisRunBatches(ctx context.Context, arg ListStage
 }
 
 const listStageAnalysisRunBatchesOfFreightCollection = `-- name: ListStageAnalysisRunBatchesOfFreightCollection :many
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM analysis_run_batches
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM analysis_run_batches
 WHERE stage_id = (
     SELECT id FROM stages
     WHERE stages.project_name = $1
@@ -382,6 +463,8 @@ func (q *Queries) ListStageAnalysisRunBatchesOfFreightCollection(ctx context.Con
 			&i.StatusMessage,
 			&i.StatusStartedAt,
 			&i.StatusFinishedAt,
+			&i.AbortRequestedAt,
+			&i.AbortRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -408,7 +491,7 @@ WITH batch AS (
             $8::timestamptz IS NULL
             OR updated_at = $8
         )
-    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at
+    RETURNING id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by
 ), progress AS (
     UPDATE analysis_run_batch_targets AS recorded SET
         analysis_run_name = observed.analysis_run_name,
@@ -436,7 +519,7 @@ WITH batch AS (
     WHERE recorded.analysis_run_batch_id = batch.id
         AND recorded.target_name = observed.target_name
 )
-SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at FROM batch
+SELECT id, project_name, name, stage_id, stage_name, freight_collection_id, promotion_name, rollouts_controller_instance_id, max_concurrent, max_failures, created_by, created_at, updated_at, status_phase, status_message, status_started_at, status_finished_at, abort_requested_at, abort_requested_by FROM batch
 `
 
 type UpdateAnalysisRunBatchStatusParams struct {
@@ -472,6 +555,8 @@ type UpdateAnalysisRunBatchStatusRow struct {
 	StatusMessage                string
 	StatusStartedAt              *time.Time
 	StatusFinishedAt             *time.Time
+	AbortRequestedAt             *time.Time
+	AbortRequestedBy             string
 }
 
 // Writes the batch's status and the given Targets' rows in one statement.
@@ -517,6 +602,8 @@ func (q *Queries) UpdateAnalysisRunBatchStatus(ctx context.Context, arg UpdateAn
 		&i.StatusMessage,
 		&i.StatusStartedAt,
 		&i.StatusFinishedAt,
+		&i.AbortRequestedAt,
+		&i.AbortRequestedBy,
 	)
 	return i, err
 }

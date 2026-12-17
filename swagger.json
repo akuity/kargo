@@ -314,6 +314,49 @@
         ]
       }
     },
+    "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/abort": {
+      "post": {
+        "description": "Abort an AnalysisRunBatch by name. A Pending one has created\nno AnalysisRuns, so it ends at once, as Aborted. A Running one\nis asked to stop: it creates no more AnalysisRuns, those still\nrunning are terminated, and it ends as Aborted once they have\nstopped. Until then the request is served as its\nabortRequestedAt and abortRequestedBy. Asking again changes\nnothing. One that has already finished cannot be aborted,\nand the response is a 409. The response is the\nAnalysisRunBatch as it now stands.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Abort an AnalysisRunBatch",
+        "operationId": "AbortAnalysisRunBatch",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "AnalysisRunBatch name",
+            "name": "analysis-run-batch",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The AnalysisRunBatch as stored",
+            "schema": {
+              "$ref": "#/definitions/AnalysisRunBatch"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets": {
       "get": {
         "description": "List the Targets an AnalysisRunBatch verifies, by name:\neach with the AnalysisRun verifying it, if one has been\ncreated, and that run's phase. The Targets are the ones the\nStage governed when the AnalysisRunBatch was created, and\none that has since been deleted is still listed.",
@@ -10357,6 +10400,12 @@
     "AnalysisRunBatch": {
       "type": "object",
       "properties": {
+        "abortRequestedAt": {
+          "type": "string"
+        },
+        "abortRequestedBy": {
+          "type": "string"
+        },
         "createdAt": {
           "type": "string"
         },
