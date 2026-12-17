@@ -9,6 +9,17 @@ This section provides guidance on configuring Kargo and various cloud platforms
 to support "ambient" credentials — credentials automatically available based on
 the execution environment rather than stored in `Secret`s.
 
+:::note
+
+Ambient credentials obtained using the controller's _own_ identity are used
+only internally by Kargo (e.g. by built-in promotion steps and `Warehouse`s).
+They are never returned by the
+[`repoCredentials()`](../../50-user-guide/60-reference-docs/40-expressions.md#repocredentialsrepourl-type)
+expression function, which returns only credentials obtained using a
+Project-specific IAM role (ECR) or service account (GAR).
+
+:::
+
 ## Amazon Elastic Container Registry (ECR)
 
 Kargo can be configured to authenticate to ECR repositories using EKS Pod

@@ -1,12 +1,15 @@
 package project
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
+	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -14,11 +17,336 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libWebhook "github.com/akuity/kargo/pkg/webhook/kubernetes"
 )
+
+func Test_webhook_Default(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+
+	const testProjectName = "test-project"
+	const testUsername = "alice"
+	testNs := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: testProjectName,
+			Labels: map[string]string{
+				kargoapi.LabelKeyProject: kargoapi.LabelValueTrue,
+			},
+		},
+	}
+	erroringReader := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(
+				context.Context,
+				client.WithWatch,
+				client.ObjectKey,
+				client.Object,
+				...client.GetOption,
+			) error {
+				return errors.New("something went wrong")
+			},
+		}).
+		Build()
+
+	tests := []struct {
+		name             string
+		noRequest        bool
+		operation        admissionv1.Operation
+		oldObject        runtime.RawExtension
+		objects          []client.Object
+		apiReader        client.Reader
+		fromControlplane bool
+		project          *kargoapi.Project
+		assertions       func(*testing.T, *kargoapi.Project, error)
+	}{
+		{
+			name:      "no admission request in context",
+			noRequest: true,
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+			},
+			assertions: func(t *testing.T, _ *kargoapi.Project, err error) {
+				require.True(t, apierrors.IsInternalError(err))
+			},
+		},
+		{
+			name:      "create when namespace does not exist",
+			operation: admissionv1.Create,
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.AnnotationValueTrue,
+					project.Annotations[kargoapi.AnnotationKeyNamespaceCreated],
+				)
+			},
+		},
+		{
+			name:      "create when namespace exists",
+			operation: admissionv1.Create,
+			objects:   []client.Object{testNs},
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.NotContains(
+					t,
+					project.Annotations,
+					kargoapi.AnnotationKeyNamespaceCreated,
+				)
+			},
+		},
+		{
+			name:      "create when namespace exists and client supplied the annotation",
+			operation: admissionv1.Create,
+			objects:   []client.Object{testNs},
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: testProjectName,
+					Annotations: map[string]string{
+						kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+					},
+				},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.NotContains(
+					t,
+					project.Annotations,
+					kargoapi.AnnotationKeyNamespaceCreated,
+				)
+			},
+		},
+		{
+			name:      "create with generateName",
+			operation: admissionv1.Create,
+			// The namespace must not be looked up at all.
+			apiReader: erroringReader,
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{
+					GenerateName: "test-",
+					Annotations: map[string]string{
+						kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+					},
+				},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.NotContains(
+					t,
+					project.Annotations,
+					kargoapi.AnnotationKeyNamespaceCreated,
+				)
+			},
+		},
+		{
+			name:      "create with error getting namespace",
+			operation: admissionv1.Create,
+			apiReader: erroringReader,
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+			},
+			assertions: func(t *testing.T, _ *kargoapi.Project, err error) {
+				require.True(t, apierrors.IsInternalError(err))
+				require.ErrorContains(t, err, "something went wrong")
+			},
+		},
+		{
+			name:      "create from outside the control plane",
+			operation: admissionv1.Create,
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: testProjectName,
+					Annotations: map[string]string{
+						kargoapi.AnnotationKeyCreateActor: "email:bob@example.com",
+					},
+				},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					kargoapi.EventActorKubernetesUserPrefix+testUsername,
+					project.Annotations[kargoapi.AnnotationKeyCreateActor],
+				)
+			},
+		},
+		{
+			name:             "create from the control plane",
+			operation:        admissionv1.Create,
+			fromControlplane: true,
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: testProjectName,
+					Annotations: map[string]string{
+						kargoapi.AnnotationKeyCreateActor: "email:bob@example.com",
+					},
+				},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					"email:bob@example.com",
+					project.Annotations[kargoapi.AnnotationKeyCreateActor],
+				)
+			},
+		},
+		{
+			name:      "update with error decoding old object",
+			operation: admissionv1.Update,
+			oldObject: runtime.RawExtension{Raw: []byte("{")},
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+			},
+			assertions: func(t *testing.T, _ *kargoapi.Project, err error) {
+				require.True(t, apierrors.IsInternalError(err))
+			},
+		},
+		{
+			name:      "update that removes annotations",
+			operation: admissionv1.Update,
+			oldObject: runtime.RawExtension{
+				Object: &kargoapi.Project{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: testProjectName,
+						Annotations: map[string]string{
+							kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+							kargoapi.AnnotationKeyCreateActor:      "email:bob@example.com",
+						},
+					},
+				},
+			},
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					map[string]string{
+						kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+						kargoapi.AnnotationKeyCreateActor:      "email:bob@example.com",
+					},
+					project.Annotations,
+				)
+			},
+		},
+		{
+			name:      "update that adds annotations",
+			operation: admissionv1.Update,
+			oldObject: runtime.RawExtension{
+				Object: &kargoapi.Project{
+					ObjectMeta: metav1.ObjectMeta{Name: testProjectName},
+				},
+			},
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: testProjectName,
+					Annotations: map[string]string{
+						kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+						kargoapi.AnnotationKeyCreateActor:      "email:mallory@example.com",
+						"example.com/unrelated":                "value",
+					},
+				},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					map[string]string{"example.com/unrelated": "value"},
+					project.Annotations,
+				)
+			},
+		},
+		{
+			name:      "update that changes annotations",
+			operation: admissionv1.Update,
+			oldObject: runtime.RawExtension{
+				Object: &kargoapi.Project{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: testProjectName,
+						Annotations: map[string]string{
+							kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+							kargoapi.AnnotationKeyCreateActor:      "email:bob@example.com",
+						},
+					},
+				},
+			},
+			project: &kargoapi.Project{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: testProjectName,
+					Annotations: map[string]string{
+						kargoapi.AnnotationKeyNamespaceCreated: "false",
+						kargoapi.AnnotationKeyCreateActor:      "email:mallory@example.com",
+					},
+				},
+			},
+			assertions: func(t *testing.T, project *kargoapi.Project, err error) {
+				require.NoError(t, err)
+				require.Equal(
+					t,
+					map[string]string{
+						kargoapi.AnnotationKeyNamespaceCreated: kargoapi.AnnotationValueTrue,
+						kargoapi.AnnotationKeyCreateActor:      "email:bob@example.com",
+					},
+					project.Annotations,
+				)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			apiReader := tt.apiReader
+			if apiReader == nil {
+				apiReader = fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(tt.objects...).
+					Build()
+			}
+			w := &webhook{
+				apiReader: apiReader,
+				decoder:   admission.NewDecoder(scheme),
+				isRequestFromKargoControlplaneFn: func(admission.Request) bool {
+					return tt.fromControlplane
+				},
+			}
+
+			// controller-runtime leaves the old object undecoded, so it reaches
+			// the webhook as raw bytes.
+			if tt.oldObject.Object != nil {
+				data, err := json.Marshal(tt.oldObject.Object)
+				require.NoError(t, err)
+				tt.oldObject = runtime.RawExtension{Raw: data}
+			}
+
+			ctx := t.Context()
+			if !tt.noRequest {
+				ctx = admission.NewContextWithRequest(ctx, admission.Request{
+					AdmissionRequest: admissionv1.AdmissionRequest{
+						Operation: tt.operation,
+						UserInfo:  authnv1.UserInfo{Username: testUsername},
+						OldObject: tt.oldObject,
+					},
+				})
+			}
+
+			err := w.Default(ctx, tt.project)
+			tt.assertions(t, tt.project, err)
+		})
+	}
+}
 
 func Test_webhook_ValidateCreate(t *testing.T) {
 	scheme := runtime.NewScheme()

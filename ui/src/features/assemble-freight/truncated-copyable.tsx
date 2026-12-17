@@ -7,7 +7,7 @@ export const TruncatedCopyable = ({ text }: { text?: string }) => {
   return (
     text && (
       <div
-        className='flex items-center cursor-pointer hover:text-blue-500'
+        className='flex items-center cursor-pointer hover:text-[color:var(--kargo-color-link)]'
         onClick={() => {
           navigator.clipboard.writeText(text);
           setCopied(true);

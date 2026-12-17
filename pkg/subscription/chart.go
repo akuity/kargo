@@ -107,6 +107,7 @@ func (c *chartSubscriber) DiscoverArtifacts(
 		project,
 		credentials.TypeHelm,
 		chartSub.RepoURL,
+		&credentials.GetOptions{AllowFallback: true},
 	)
 	if err != nil {
 		return nil, fmt.Errorf(

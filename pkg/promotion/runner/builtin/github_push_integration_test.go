@@ -184,6 +184,7 @@ func TestGitHubPush_Integration(t *testing.T) {
 			string,
 			credentials.Type,
 			string,
+			*credentials.GetOptions,
 		) (*credentials.Credentials, error) {
 			return &credentials.Credentials{
 				Username: "kargo",

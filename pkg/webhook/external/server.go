@@ -70,23 +70,7 @@ func (s *server) Serve(ctx context.Context, l net.Listener) error {
 		ReadHeaderTimeout: time.Minute,
 	}
 	errCh := make(chan error)
-	go func() {
-		if s.cfg.TLSConfig != nil {
-			errCh <- srv.ServeTLS(
-				l,
-				s.cfg.TLSConfig.CertPath,
-				s.cfg.TLSConfig.KeyPath,
-			)
-		} else {
-			errCh <- srv.Serve(l)
-		}
-	}()
-
-	logger.Info(
-		"Server is listening",
-		"tls", s.cfg.TLSConfig != nil,
-		"address", l.Addr().String(),
-	)
+	go func() { errCh <- srv.Serve(l) }()
 
 	select {
 	case <-ctx.Done():

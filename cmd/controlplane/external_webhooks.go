@@ -19,6 +19,7 @@ import (
 	"github.com/akuity/kargo/pkg/os"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/telemetry"
+	tlsutils "github.com/akuity/kargo/pkg/tls"
 	"github.com/akuity/kargo/pkg/types"
 	"github.com/akuity/kargo/pkg/webhook/external"
 	versionpkg "github.com/akuity/kargo/pkg/x/version"
@@ -31,6 +32,7 @@ type externalWebhooksServerOptions struct {
 
 	BindAddress string
 	Port        string
+	TLS         *tlsutils.Config
 
 	MetricsBindAddress string
 
@@ -75,6 +77,7 @@ func (o *externalWebhooksServerOptions) complete() {
 
 	o.BindAddress = os.GetEnv("BIND_ADDRESS", "0.0.0.0")
 	o.Port = os.GetEnv("PORT", "8080")
+	o.TLS = tlsutils.ConfigFromEnv("")
 
 	o.MetricsBindAddress = os.GetEnv("METRICS_BIND_ADDRESS", "0")
 
@@ -170,12 +173,22 @@ func (o *externalWebhooksServerOptions) run(ctx context.Context) error {
 		return fmt.Errorf("error creating metrics server: %w", err)
 	}
 
-	srv := external.NewServer(serverCfg, cluster.GetClient(), cluster.GetAPIReader())
 	l, err := net.Listen("tcp", fmt.Sprintf("%s:%s", o.BindAddress, o.Port))
 	if err != nil {
 		return fmt.Errorf("error creating listener: %w", err)
 	}
 	defer l.Close()
+	if l, err = tlsListener(ctx, l, o.TLS); err != nil {
+		return fmt.Errorf("error setting up TLS: %w", err)
+	}
+
+	o.Logger.Info(
+		"Server is listening",
+		"tls", o.TLS != nil,
+		"address", l.Addr().String(),
+	)
+
+	srv := external.NewServer(serverCfg, cluster.GetClient(), cluster.GetAPIReader())
 
 	// Either server failing stops the other.
 	g, gCtx := errgroup.WithContext(ctx)
