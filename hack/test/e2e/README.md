@@ -98,6 +98,42 @@ By default the tests run against an already-running Kargo instance (see `home_co
 These env functions will be called for each test, but require env configuration with `cluster`, `cert_manager`, `argocd` and `kargo` keys to instruct the functions to actually set up envorinments.
 **See envs/kind_config.yaml file for configuration reference**
 
+## Upgrade tests
+
+The `freight_db_migration` suites upgrade Kargo from a released version, which
+stores Freight as Kubernetes resources, to the local chart, which stores
+Freight in the database. They install Kargo themselves on a fresh kind cluster.
+
+- `freight_db_migration`: builds Freight state on the old version (promotions,
+  verifications, approvals), upgrades, and checks that:
+  - all Freight is migrated unchanged and no Freight resources are left;
+  - Freight writes via the Kubernetes API are blocked;
+  - Warehouses, Stages and Promotions settle in a good state.
+- `freight_db_migration_slow`: like the above, but holds back the policy
+  binding blocking Freight writes and the webhooks server Deployment for a
+  window (`context.slow_upgrade_window`), applying them together at its end.
+  Meanwhile it keeps creating, approving, aliasing, verifying and promoting
+  Freight through the old version. It also checks that:
+  - every write that succeeded is migrated;
+  - every Promotion created in the window succeeds;
+  - no pods of the old version are left.
+
+Run each suite once per version to upgrade from, set by
+`context.upgrade_from_version` in the env file:
+
+```
+make hack-build   # builds kargo:dev, the image of the local chart
+go test -tags e2e ./hack/test/e2e/suites/freight_db_migration/ \
+  -timeout 60m -args -env-file=upgrade_config.yaml        # or upgrade_1.11_config.yaml
+go test -tags e2e ./hack/test/e2e/suites/freight_db_migration_slow/ \
+  -timeout 60m -args -env-file=upgrade_slow_config.yaml   # or upgrade_slow_1.11_config.yaml
+```
+
+The env files use the same kind cluster name, so run them one at a time.
+`kind`, `helm` (v4, for the slow suite's post-renderer), `kargo` and `go` must
+be on `PATH`. When a test fails, its temp dir is kept with Freight snapshots and a
+dump of the Kargo state and pod logs.
+
 ## TODO
 
 - Allow disabling teardown on errors.

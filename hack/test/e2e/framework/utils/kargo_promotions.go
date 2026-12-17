@@ -114,6 +114,9 @@ func StartPromotion(
 			}
 			return *promoteRes.Metadata.Name
 		}
+		if name := CreatedPromotionName(statusCode, promoteErr); name != "" {
+			return name
+		}
 
 		// Only the transient "stage not ready for this freight yet" case is
 		// retried; every other failure is reported immediately.
@@ -128,6 +131,40 @@ func StartPromotion(
 		case <-ticker.C:
 		}
 	}
+}
+
+// CreatedPromotionName returns the name of the Promotion created by a promote
+// request which failed with err, or "" if it created none. Older versions,
+// like v1.9, wrap the created Promotion in a response the generated client
+// can't decode, failing the request although it succeeded.
+func CreatedPromotionName(statusCode int, err error) string {
+	var apiErr *generated.GenericOpenAPIError
+	if statusCode != http.StatusCreated || !errors.As(err, &apiErr) {
+		return ""
+	}
+	return promotionNameFromBody(apiErr.Body())
+}
+
+// promotionNameFromBody returns the name of the Promotion in the body of a
+// promote response, either the Promotion itself or one wrapped as
+// {"promotion": ...}. It returns "" if there is none.
+func promotionNameFromBody(body []byte) string {
+	type promotion struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	var res struct {
+		promotion
+		Promotion promotion `json:"promotion"`
+	}
+	if json.Unmarshal(body, &res) != nil {
+		return ""
+	}
+	if res.Promotion.Metadata.Name != "" {
+		return res.Promotion.Metadata.Name
+	}
+	return res.Metadata.Name
 }
 
 // TryPromoteToStage issues a single promote request for freightName to stage
@@ -191,7 +228,7 @@ func watchPromotionForPhase(
 		select {
 		case event := <-watchChan:
 			if event.Object != nil {
-				promo, err := fromModel[kargoapi.Promotion](event.Object)
+				promo, err := FromModel[kargoapi.Promotion](event.Object)
 				if err != nil {
 					return nil, err
 				}
@@ -231,7 +268,7 @@ func WaitForPullRequestID(
 		select {
 		case event := <-watchChan:
 			if event.Object != nil {
-				promo, err := fromModel[kargoapi.Promotion](event.Object)
+				promo, err := FromModel[kargoapi.Promotion](event.Object)
 				if err != nil {
 					t.Fatalf("error reading promotion %q: %v", name, err)
 				}
@@ -315,7 +352,7 @@ func WaitForLatestFreight(ctx context.Context, project, origin string, timeout t
 			if event.Object == nil {
 				continue
 			}
-			warehouse, err := fromModel[kargoapi.Warehouse](event.Object)
+			warehouse, err := FromModel[kargoapi.Warehouse](event.Object)
 			if err != nil {
 				return "", err
 			}
@@ -345,7 +382,7 @@ func WaitForFreight(
 			if event.Object == nil {
 				continue
 			}
-			freight, err := fromModel[kargoapi.Freight](event.Object)
+			freight, err := FromModel[kargoapi.Freight](event.Object)
 			if err != nil {
 				return nil, err
 			}
@@ -406,7 +443,7 @@ func WaitForStageVerified(
 			if event.Object == nil {
 				continue
 			}
-			stageObj, err := fromModel[kargoapi.Stage](event.Object)
+			stageObj, err := FromModel[kargoapi.Stage](event.Object)
 			if err != nil {
 				t.Fatalf("error reading stage %q: %v", stage, err)
 			}
@@ -458,9 +495,9 @@ func GetFreight(ctx context.Context, project, freightID string) (*generated.Frei
 	return freightOK, nil
 }
 
-// fromModel converts a generated client model into the Kargo API type T by way
+// FromModel converts a generated client model into the Kargo API type T by way
 // of its JSON representation.
-func fromModel[T any](model any) (*T, error) {
+func FromModel[T any](model any) (*T, error) {
 	data, err := json.Marshal(model)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling %T: %w", model, err)

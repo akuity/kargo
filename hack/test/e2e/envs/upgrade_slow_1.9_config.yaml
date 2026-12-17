@@ -1,0 +1,35 @@
+## Environment for upgrade tests with Freight writes during the upgrade
+## (suites/freight_db_migration_slow), upgrading from v1.9.20.
+##
+## A kind cluster with Kargo's prerequisites is provisioned at env setup. There
+## is no `kargo` section, so Kargo is not installed at env setup; the suite
+## installs (and upgrades) it with utils.InstallKargo.
+description: "Provision a kind cluster; Kargo is installed by the test suite"
+
+cluster:
+  name: kargo-e2e-upgrade
+
+cert_manager:
+  timeout: 10m
+
+## argo-rollouts are required for AnalysisTemplate in kargo
+argo-rollouts:
+  namespace: argo-rollouts
+  timeout: 10m
+
+kargo_cli:
+  ## Kargo is not available at env setup; the suite loads the config with
+  ## utils.SetupKargoConfig after installing Kargo.
+  skip_load_config: true
+  kargo_login:
+    use_tmp_config_home: true
+
+context:
+  ## Released Kargo version the test upgrades from.
+  upgrade_from_version: v1.9.20
+  ## Git repository the Warehouses subscribe to. It must have `test` and
+  ## `test1` branches.
+  kargo_demo_gitops_repo: https://github.com/akuity/kargo-demo-gitops.git
+  ## How long Freight is written to the old version before Freight writes
+  ## via the Kubernetes API are blocked and the migration starts.
+  slow_upgrade_window: 60s

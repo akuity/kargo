@@ -32,6 +32,8 @@ const KargoPasswordKey ContextKey = "kargo_password"
 
 const defaultClusterName = "kargo-e2e"
 
+const defaultKargoLocalPort = 3000
+
 // ClusterSetupFuncs returns the ordered env setup functions that create a kind
 // cluster and install cert-manager, Argo CD and Kargo via Helm. Each function
 // no-ops when the env file does not configure a `cluster` section, so the slice
@@ -175,11 +177,11 @@ func InstallArgoCD(ctx context.Context, cfg *envconf.Config) (context.Context, e
 
 	// kubectl port-forward svc/argocd-server -n argocd 8080:443
 	// TODO: make the port configurable
-	err := portForward(ctx, cfg.KubeconfigFile(), chart.namespace, "svc/argocd-server", 8080, 443)
+	err := PortForward(ctx, cfg.KubeconfigFile(), chart.namespace, "svc/argocd-server", 8080, 443)
 	if err != nil {
 		return ctx, fmt.Errorf("port-forwarding Argocd: %w", err)
 	}
-	// Port from portForward above
+	// Port from PortForward above
 	ctx = context.WithValue(ctx, ArgocdHostKey, "localhost:8080")
 	// Auth info.
 	// FIXME: the values require setValues to have configs.secret.argocdServerAdminPassword set
@@ -190,12 +192,12 @@ func InstallArgoCD(ctx context.Context, cfg *envconf.Config) (context.Context, e
 	return ctx, nil
 }
 
-// InstallKargo installs the Kargo Helm chart. When `kargo.image` is set, that
-// image is first loaded into the kind cluster (useful for testing a locally
-// built image). It no-ops when no managed cluster is present in the context.
+// InstallKargo installs the Kargo Helm chart configured in the `kargo` env
+// section. When `kargo.image` is set, that image is first loaded into the kind
+// cluster (useful for testing a locally built image). It no-ops when no
+// managed cluster is present in the context or the env has no `kargo` section.
 func InstallKargo(ctx context.Context, cfg *envconf.Config) (context.Context, error) {
-	name, ok := managedClusterName(ctx)
-	if !ok {
+	if _, ok := managedClusterName(ctx); !ok {
 		return ctx, nil
 	}
 	if _, err := GetEnvMap(ctx, []string{"kargo"}); err != nil {
@@ -203,39 +205,144 @@ func InstallKargo(ctx context.Context, cfg *envconf.Config) (context.Context, er
 		return ctx, nil
 	}
 
-	if image := optionalString(ctx, []string{"kargo", "image"}, ""); image != "" {
-		fmt.Printf("Loading Kargo image %q into cluster %q\n", image, name)
-		var err error
-		if ctx, err = fwenvfuncs.LoadImageToCluster(name, image)(ctx, cfg); err != nil {
-			return ctx, fmt.Errorf("loading Kargo image %q: %w", image, err)
+	return InstallKargoChart(ctx, cfg, KargoChart{
+		ReleaseName: optionalString(ctx, []string{"kargo", "release_name"}, ""),
+		Chart:       optionalString(ctx, []string{"kargo", "chart"}, ""),
+		Namespace:   optionalString(ctx, []string{"kargo", "namespace"}, ""),
+		Version:     optionalString(ctx, []string{"kargo", "version"}, ""),
+		RepoName:    optionalString(ctx, []string{"kargo", "chart_repo_name"}, ""),
+		RepoURL:     optionalString(ctx, []string{"kargo", "chart_repo_url"}, ""),
+		Timeout:     optionalString(ctx, []string{"kargo", "timeout"}, ""),
+		Image:       optionalString(ctx, []string{"kargo", "image"}, ""),
+		ValuesFiles: optionalStringSlice(ctx, []string{"kargo", "values_files"}),
+		Set:         optionalStringSlice(ctx, []string{"kargo", "set"}),
+	})
+}
+
+// KargoChart describes a Kargo Helm release. Empty fields fall back to the
+// defaults used for the `kargo` env section.
+type KargoChart struct {
+	// ReleaseName defaults to "kargo".
+	ReleaseName string
+	// Chart is an OCI reference, a chart in a classic repo (see RepoName and
+	// RepoURL) or a local path. Defaults to the published OCI chart.
+	Chart string
+	// Namespace defaults to "kargo".
+	Namespace string
+	// Version of the chart. Empty means the latest (or the local chart).
+	Version string
+	// RepoName and RepoURL, when both set, add a classic chart repo before
+	// install. Leave empty for OCI or local-path charts.
+	RepoName string
+	RepoURL  string
+	// Timeout of helm install. Defaults to "10m".
+	Timeout string
+	// Image, when set, is loaded into the kind cluster before install, e.g. a
+	// locally built kargo:dev. Pair with values pointing the chart at it.
+	Image string
+	// ValuesFiles are passed as --values. A leading ~ is expanded.
+	ValuesFiles []string
+	// Set entries are passed as --set.
+	Set []string
+	// LocalPort the Kargo API is port-forwarded to. Defaults to 3000. Use a
+	// distinct port for each install in the same test run: port-forwards are
+	// never stopped, so a previous one may still hold the port.
+	LocalPort int
+	// ServerSide, when set, is passed as --server-side ("true", "false" or
+	// "auto"). Requires Helm v4. Empty leaves Helm's default.
+	ServerSide string
+	// NoWait skips --wait, e.g. when some pods only become ready after a later
+	// step of the test.
+	NoWait bool
+	// PostRenderer, when set, post-renders the manifests before they are
+	// applied (see utils.NewDropResourcesPostRenderer).
+	PostRenderer *HelmPostRenderer
+}
+
+// HelmRelease returns the name and namespace of the chart's Helm release,
+// with defaults applied.
+func (k KargoChart) HelmRelease() (name, namespace string) {
+	chart := k.helmChart()
+	return chart.releaseName, chart.namespace
+}
+
+func (k KargoChart) helmChart() helmChart {
+	return helmChart{
+		releaseName:  defaultString(k.ReleaseName, "kargo"),
+		chart:        defaultString(k.Chart, "oci://ghcr.io/akuity/kargo-charts/kargo"),
+		namespace:    defaultString(k.Namespace, "kargo"),
+		version:      k.Version,
+		repoName:     k.RepoName,
+		repoURL:      k.RepoURL,
+		timeout:      defaultString(k.Timeout, "10m"),
+		valuesFiles:  expandHomeAll(k.ValuesFiles),
+		setValues:    k.Set,
+		serverSide:   k.ServerSide,
+		noWait:       k.NoWait,
+		postRenderer: k.PostRenderer,
+	}
+}
+
+// InstallKargoChart installs or upgrades (`helm upgrade --install`) the Kargo
+// chart, then connects to it (see ConnectKargo).
+func InstallKargoChart(
+	ctx context.Context,
+	cfg *envconf.Config,
+	kargoChart KargoChart,
+) (context.Context, error) {
+	if err := InstallKargoRelease(ctx, cfg, kargoChart); err != nil {
+		return ctx, err
+	}
+	return ConnectKargo(ctx, cfg, kargoChart)
+}
+
+// InstallKargoRelease installs or upgrades (`helm upgrade --install`) the
+// Kargo chart, loading its image into the kind cluster first when set.
+func InstallKargoRelease(
+	ctx context.Context,
+	cfg *envconf.Config,
+	kargoChart KargoChart,
+) error {
+	if kargoChart.Image != "" {
+		name, ok := managedClusterName(ctx)
+		if !ok {
+			return fmt.Errorf("cannot load Kargo image %q: no managed kind cluster", kargoChart.Image)
+		}
+		fmt.Printf("Loading Kargo image %q into cluster %q\n", kargoChart.Image, name)
+		if _, err := fwenvfuncs.LoadImageToCluster(name, kargoChart.Image)(ctx, cfg); err != nil {
+			return fmt.Errorf("loading Kargo image %q: %w", kargoChart.Image, err)
 		}
 	}
 
-	chart := helmChart{
-		releaseName: optionalString(ctx, []string{"kargo", "release_name"}, "kargo"),
-		chart:       optionalString(ctx, []string{"kargo", "chart"}, "oci://ghcr.io/akuity/kargo-charts/kargo"),
-		namespace:   optionalString(ctx, []string{"kargo", "namespace"}, "kargo"),
-		version:     optionalString(ctx, []string{"kargo", "version"}, ""),
-		repoName:    optionalString(ctx, []string{"kargo", "chart_repo_name"}, ""),
-		repoURL:     optionalString(ctx, []string{"kargo", "chart_repo_url"}, ""),
-		timeout:     optionalString(ctx, []string{"kargo", "timeout"}, "10m"),
-		valuesFiles: expandHomeAll(optionalStringSlice(ctx, []string{"kargo", "values_files"})),
-		setValues:   optionalStringSlice(ctx, []string{"kargo", "set"}),
-	}
-
-	fmt.Println("Installing Kargo")
+	chart := kargoChart.helmChart()
+	fmt.Printf("Installing Kargo chart %q version %q\n", chart.chart, chart.version)
 	if err := chart.install(cfg.KubeconfigFile()); err != nil {
-		return ctx, fmt.Errorf("installing Kargo: %w", err)
+		return fmt.Errorf("installing Kargo: %w", err)
 	}
+	return nil
+}
 
-	// kubectl port-forward --namespace kargo svc/kargo-api 3000:80
-	// TODO: make the port configurable
-	err := portForward(ctx, cfg.KubeconfigFile(), chart.namespace, "svc/kargo-api", 3000, 80)
+// ConnectKargo port-forwards the Kargo API of the chart's release and stores
+// its host and admin password in the context under KargoHostKey and
+// KargoPasswordKey.
+func ConnectKargo(
+	ctx context.Context,
+	cfg *envconf.Config,
+	kargoChart KargoChart,
+) (context.Context, error) {
+	chart := kargoChart.helmChart()
+
+	// kubectl port-forward --namespace kargo svc/kargo-api <localPort>:80
+	localPort := kargoChart.LocalPort
+	if localPort == 0 {
+		localPort = defaultKargoLocalPort
+	}
+	err := PortForward(ctx, cfg.KubeconfigFile(), chart.namespace, "svc/kargo-api", localPort, 80)
 	if err != nil {
 		return ctx, fmt.Errorf("port-forwarding Kargo API: %w", err)
 	}
-	// Port from portForward above
-	ctx = context.WithValue(ctx, KargoHostKey, "http://localhost:3000")
+	// Port from PortForward above
+	ctx = context.WithValue(ctx, KargoHostKey, fmt.Sprintf("http://localhost:%d", localPort))
 	// FIXME: "admin" value requires passwordHash set in values
 	// Currently set in values.test.yaml
 	ctx = context.WithValue(ctx, KargoPasswordKey, "admin")
@@ -276,7 +383,9 @@ func InstallArgoRollouts(ctx context.Context, cfg *envconf.Config) (context.Cont
 	return ctx, nil
 }
 
-func portForward(ctx context.Context, kubeconfig, namespace, service string, outport, inport int) error {
+// PortForward forwards localhost:outport to inport of the service in the
+// background. The port-forward is never stopped and may fail silently.
+func PortForward(ctx context.Context, kubeconfig, namespace, service string, outport, inport int) error {
 	// Run port-forward in background.
 	// This is a simplified approach when we just run a background shell.
 	// There is no error handling here, it might fail silently.
@@ -315,6 +424,11 @@ type helmChart struct {
 	timeout     string
 	valuesFiles []string
 	setValues   []string
+	// serverSide, when set, is passed as --server-side (Helm v4 only).
+	serverSide string
+	noWait     bool
+	// postRenderer, when set, is passed as --post-renderer (Helm v4 only).
+	postRenderer *HelmPostRenderer
 }
 
 // install performs an idempotent `helm upgrade --install` of the chart, adding
@@ -331,20 +445,23 @@ func (h helmChart) install(kubeconfig string) error {
 		}
 	}
 
-	args := []string{"--install", "--create-namespace"}
-	for _, valuesFile := range h.valuesFiles {
-		args = append(args, "--values", valuesFile)
-	}
-	for _, setValue := range h.setValues {
-		args = append(args, "--set", setValue)
+	if h.postRenderer != nil {
+		// The helm runner has no per-command environment
+		restore, err := setEnv(helmPluginsEnv, h.postRenderer.PluginsDir)
+		if err != nil {
+			return err
+		}
+		defer restore()
 	}
 
 	opts := []helm.Option{
 		helm.WithName(h.releaseName),
 		helm.WithChart(h.chart),
 		helm.WithNamespace(h.namespace),
-		helm.WithArgs(args...),
-		helm.WithWait(),
+		helm.WithArgs(h.upgradeArgs()...),
+	}
+	if !h.noWait {
+		opts = append(opts, helm.WithWait())
 	}
 	if h.version != "" {
 		opts = append(opts, helm.WithVersion(h.version))
@@ -353,6 +470,28 @@ func (h helmChart) install(kubeconfig string) error {
 		opts = append(opts, helm.WithTimeout(h.timeout))
 	}
 	return m.RunUpgrade(opts...)
+}
+
+// upgradeArgs are the `helm upgrade` arguments other than the release, chart,
+// namespace, version, --wait and --timeout.
+func (h helmChart) upgradeArgs() []string {
+	args := []string{"--install", "--create-namespace"}
+	for _, valuesFile := range h.valuesFiles {
+		args = append(args, "--values", valuesFile)
+	}
+	for _, setValue := range h.setValues {
+		args = append(args, "--set", setValue)
+	}
+	if h.serverSide != "" {
+		args = append(args, "--server-side="+h.serverSide)
+	}
+	if h.postRenderer != nil {
+		args = append(args, "--post-renderer", h.postRenderer.Name)
+		for _, arg := range h.postRenderer.Args {
+			args = append(args, "--post-renderer-args", arg)
+		}
+	}
+	return args
 }
 
 func managedClusterName(ctx context.Context) (string, bool) {
@@ -387,6 +526,14 @@ func optionalStringSlice(ctx context.Context, path []string) []string {
 		}
 	}
 	return out
+}
+
+// defaultString returns value when non-empty, otherwise def.
+func defaultString(value, def string) string {
+	if value != "" {
+		return value
+	}
+	return def
 }
 
 // defaultStrings returns values when non-empty, otherwise the provided defaults.

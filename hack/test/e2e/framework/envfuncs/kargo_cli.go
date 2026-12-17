@@ -101,7 +101,39 @@ func processLoginConfig(ctx context.Context, loginConfigVal any) (context.Contex
 	return ctx, nil, nil
 }
 
+// LoadKargoConfig loads the Kargo CLI config into the context at env setup.
+// It no-ops when the env file sets `kargo_cli.skip_load_config: true`, e.g.
+// when Kargo is installed by the test itself, which then loads the config with
+// ReadKargoConfig once Kargo is available.
 func LoadKargoConfig(ctx context.Context, _ *envconf.Config) (context.Context, error) {
+	skip, err := skipLoadKargoConfig(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	if skip {
+		fmt.Println("kargo_cli.skip_load_config is set; skipping kargo config loading")
+		return ctx, nil
+	}
+	return ReadKargoConfig(ctx)
+}
+
+func skipLoadKargoConfig(ctx context.Context) (bool, error) {
+	rawSkip, err := GetEnv(ctx, []string{"kargo_cli", "skip_load_config"})
+	if err != nil {
+		// Not set
+		return false, nil
+	}
+	skip, ok := rawSkip.(bool)
+	if !ok {
+		return false, fmt.Errorf("kargo_cli.skip_load_config must be a boolean, got %T", rawSkip)
+	}
+	return skip, nil
+}
+
+// ReadKargoConfig loads the Kargo CLI config into the context. A config file
+// set in the context (e.g. by KargoLogin) takes precedence over `config_file`
+// and `kargo_config` from the `kargo_cli` env section.
+func ReadKargoConfig(ctx context.Context) (context.Context, error) {
 	if kargoConfig := ctx.Value(KargoConfigKey); kargoConfig != nil {
 		// Config already set
 		if fileName, ok := kargoConfig.(string); ok {
