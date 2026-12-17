@@ -1,0 +1,159 @@
+# Template project. The suite seeds it once per project, replacing the
+# "kargo-demo" namespace and the Project/ProjectConfig names with the target
+# project name (see utils.MutateProject).
+#
+# Both Warehouses subscribe to branches of the same repository, the test env's
+# kargo_demo_gitops_repo, which replaces the placeholder repoURL and gitRepo
+# vars below. Promotions pick the commit by Warehouse, as prod and prod-match
+# request Freight from both; they use the gits1 commit, so gits1 Freight must be
+# promoted to them before gits Freight.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-demo
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: gits
+  namespace: kargo-demo
+spec:
+  freightCreationPolicy: Automatic
+  subscriptions:
+  - git:
+      discoveryLimit: 20
+      repoURL: https://github.com/example/kargo-demo-gitops.git
+      branch: test
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: gits1
+  namespace: kargo-demo
+spec:
+  freightCreationPolicy: Automatic
+  subscriptions:
+  - git:
+      discoveryLimit: 20
+      repoURL: https://github.com/example/kargo-demo-gitops.git
+      branch: test1
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: wait5
+  namespace: kargo-demo
+spec:
+  metrics:
+  - name: test
+    provider:
+      job:
+        metadata:
+        spec:
+          backoffLimit: 1
+          template:
+            spec:
+              containers:
+              - name: test
+                image: alpine:latest
+                command:
+                - sleep
+                - "5"
+              restartPolicy: Never
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: test
+  namespace: kargo-demo
+spec:
+  promotionTemplate:
+    spec:
+      vars:
+      - name: gitRepo
+        value: https://github.com/example/kargo-demo-gitops.git
+      steps:
+      - as: compose-output
+        uses: compose-output
+        config:
+          commit: ${{ commitFrom(vars.gitRepo, warehouse("gits")).ID }}
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: gits
+    sources:
+      direct: true
+      stages: []
+  verification:
+    analysisTemplates:
+    - name: wait5
+      kind: AnalysisTemplate
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: kargo-demo
+spec:
+  promotionTemplate:
+    spec:
+      vars:
+      - name: gitRepo
+        value: https://github.com/example/kargo-demo-gitops.git
+      steps:
+      - as: compose-output
+        uses: compose-output
+        config:
+          commit: ${{ commitFrom(vars.gitRepo, warehouse("gits1")).ID }}
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: gits1
+    sources:
+      direct: true
+  - origin:
+      kind: Warehouse
+      name: gits
+    sources:
+      stages: [test]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-match
+  namespace: kargo-demo
+spec:
+  promotionTemplate:
+    spec:
+      vars:
+      - name: gitRepo
+        value: https://github.com/example/kargo-demo-gitops.git
+      steps:
+      - as: compose-output
+        uses: compose-output
+        config:
+          commit: ${{ commitFrom(vars.gitRepo, warehouse("gits1")).ID }}
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: gits1
+    sources:
+      direct: true
+  - origin:
+      kind: Warehouse
+      name: gits
+    sources:
+      stages: [test]
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: kargo-demo
+  namespace: kargo-demo
+spec:
+  promotionPolicies:
+  - stageSelector:
+      name: glob:prod*
+    autoPromotionEnabled: true
