@@ -19,7 +19,7 @@ var _ MappedNullable = &TargetVerificaitonSpec{}
 
 // TargetVerificaitonSpec struct for TargetVerificaitonSpec
 type TargetVerificaitonSpec struct {
-	// VerificationRunMode controls whether verifications run per-target or per-stage +optional
+	// VerificationRunMode controls whether the Stage's Freight is verified on each Target the Stage governs (PerTarget) or once for the whole Stage (PerStage). Defaults to PerTarget. +optional
 	RunMode *string `json:"runMode,omitempty"`
 	// UpdateStrategy configures the pace of verification runs +optional
 	UpdateStrategy *TargetUpdateStrategy `json:"updateStrategy,omitempty"`

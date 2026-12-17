@@ -173,6 +173,21 @@ func (s *Stage) IsTargetAware() bool {
 	return s != nil && s.Spec.Targets != nil
 }
 
+// VerifiesPerTarget returns true if the Stage's Freight is verified on each
+// of the Targets the Stage governs, rather than once for the whole Stage.
+// That is the default for a target-aware Stage: only one whose
+// spec.targets.verification.runMode says otherwise does not. A Stage that
+// is not target-aware has no Targets to verify on.
+func (s *Stage) VerifiesPerTarget() bool {
+	if !s.IsTargetAware() {
+		return false
+	}
+	verification := s.Spec.Targets.Verification
+	return verification == nil ||
+		verification.VerificationRunMode == "" ||
+		verification.VerificationRunMode == VerificationRunModePerTarget
+}
+
 // PromotionInProgress returns true if there is a promotion currently in-flight
 // according to the stage status. A PromotionRollout the Stage has let start
 // counts from the moment the Stage names it, whether or not it has started
@@ -325,7 +340,9 @@ type StageTargets struct {
 }
 
 type TargetVerificaitonSpec struct {
-	// VerificationRunMode controls whether verifications run per-target or per-stage
+	// VerificationRunMode controls whether the Stage's Freight is verified on
+	// each Target the Stage governs (PerTarget) or once for the whole Stage
+	// (PerStage). Defaults to PerTarget.
 	// +optional
 	VerificationRunMode VerificationRunMode `json:"runMode,omitempty"`
 	// UpdateStrategy configures the pace of verification runs
