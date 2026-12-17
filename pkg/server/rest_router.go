@@ -309,7 +309,7 @@ func (s *server) setupRESTRouter(
 
 			project.POST("/internal/stage-freight/:stage/current", s.markFreightsCurrentlyInStage)
 			project.POST("/internal/stage-freight/:stage/verified", s.markFreightsVerifiedInStage)
-			project.DELETE("/internal/stage-freight/:stage", s.clearStageFreights)
+			
 
 			// Promotions
 			project.GET("/promotions", s.listPromotions)
@@ -390,6 +390,10 @@ func (s *server) setupRESTRouter(
 			project.GET("/api-tokens/:apitoken", s.getProjectAPIToken)
 			project.DELETE("/api-tokens/:apitoken", s.deleteProjectAPIToken)
 		}
+
+		// NOTE: this one is deliberately not in project group because it's called when stage is deleted.
+		// Stage deletion might happen after project is deleted and RequireProject middleware will fail in that case
+		v1beta1.DELETE("/projects/:project/internal/stage-freight/:stage", s.clearStageFreights)
 	}
 
 	return router, nil
