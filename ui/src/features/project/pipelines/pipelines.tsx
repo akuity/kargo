@@ -11,7 +11,8 @@ import { ColorContext } from '@ui/context/colors';
 import { WarehouseExpanded } from '@ui/extend/types';
 import {
   getControllerStatus,
-  HEARTBEATS_POLL_INTERVAL_MS
+  HEARTBEATS_POLL_INTERVAL_MS,
+  selectControllerLiveness
 } from '@ui/features/common/controller-status/controller-status';
 import { mapToNames } from '@ui/features/common/utils';
 import FreightDetails from '@ui/features/freight/freight-details';
@@ -75,11 +76,12 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
     query: {
       refetchInterval: HEARTBEATS_POLL_INTERVAL_MS,
       // a read on a timer fails on every tick while whatever broke it lasts
-      meta: { notifyErrorOnce: true }
+      meta: { notifyErrorOnce: true },
+      select: selectControllerLiveness
     }
   });
-  const heartbeatsByController = heartbeatsQuery.data?.data?.heartbeats;
-  const defaultControllerName = heartbeatsQuery.data?.data?.defaultController;
+  const heartbeatsByController = heartbeatsQuery.data?.heartbeats;
+  const defaultControllerName = heartbeatsQuery.data?.defaultController;
 
   const projectQuery = useGetProject(name);
 

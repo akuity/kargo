@@ -1,4 +1,5 @@
 import { Heartbeat, HeartbeatStatus } from '@ui/gen/api/v2/models';
+import { getControllerHeartbeatsResponse } from '@ui/gen/api/v2/system/system';
 
 export type ControllerStatus = {
   controllerName: string;
@@ -48,6 +49,16 @@ export const getControllerStatus = (
 // every 30s shows a controller that has come up or gone silent within about one
 // renewal of it doing so.
 export const HEARTBEATS_POLL_INTERVAL_MS = 30_000;
+
+export const selectControllerLiveness = (response: getControllerHeartbeatsResponse) => ({
+  defaultController: response.data?.defaultController,
+  heartbeats: Object.fromEntries(
+    Object.entries(response.data?.heartbeats ?? {}).map(([name, heartbeat]) => [
+      name,
+      { controller: heartbeat.controller, status: heartbeat.status }
+    ])
+  ) as Record<string, Heartbeat>
+});
 
 // Where the docs explain shards and the controller each one is reconciled by.
 export const shardsDocsURL = 'https://docs.kargo.io/operator-guide/architecture/#topology';
