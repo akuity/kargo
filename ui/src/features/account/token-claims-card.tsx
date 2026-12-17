@@ -3,8 +3,9 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Card, Flex, Segmented, Table, TableColumnsType, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 
+import { useNow } from '@ui/features/common/use-now';
+
 import { Claim, claimExpired, claimRows, formatClaimTime, relativeTime } from './claims';
-import { useNow } from './use-now';
 
 // Relative times read to the minute at best ("less than a minute ago"), so
 // refreshing them twice a minute is enough to keep them, and expiry, true.

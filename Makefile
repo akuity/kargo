@@ -111,9 +111,11 @@ HELM_UNITTEST_VERSION ?= v1.1.0
 .PHONY: test-chart
 test-chart: install-helm
 	@# stdout of the install is redirected to silence the plugin's usage
-	@# banner; errors still surface on stderr.
+	@# banner; errors still surface on stderr. Helm 4 verifies plugins by
+	@# default, which a Git source can't support, so it is skipped: the plugin
+	@# is still pinned to HELM_UNITTEST_VERSION.
 	$(HELM) plugin list | grep -q unittest || \
-		$(HELM) plugin install --version $(HELM_UNITTEST_VERSION) https://github.com/helm-unittest/helm-unittest >/dev/null
+		$(HELM) plugin install --verify=false --version $(HELM_UNITTEST_VERSION) https://github.com/helm-unittest/helm-unittest >/dev/null
 	cd charts/kargo && \
 	$(HELM) dep up && \
 	$(HELM) unittest .

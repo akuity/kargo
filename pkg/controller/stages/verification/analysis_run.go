@@ -99,9 +99,12 @@ func (ver Verifier) findExistingAnalysisRun(
 	runs := []AnalysisRun{}
 	validateErrs := []error{}
 	for _, runner := range ver.analysisRunners {
-		// Since we scan all runners, some might be invalid. Only return validate error if no runs found.
+		// Since we scan all runners, some might be invalid. An invalid runner
+		// cannot be asked for its runs, so it is skipped. Only return validate
+		// error if no runs found.
 		if validateErr := runner.Validate("find verification"); validateErr != nil {
 			validateErrs = append(validateErrs, validateErr)
+			continue
 		}
 		run, err := runner.FindExistingAnalysisRun(
 			ctx,

@@ -10,6 +10,7 @@ import { LoadingState } from '@ui/features/common';
 import { useDocumentTitle } from '@ui/features/common/document-title/use-document-title';
 import { KargoLogo } from '@ui/features/common/logo/logo';
 import { KargoLogoVariants } from '@ui/features/common/logo/types';
+import { useTheme } from '@ui/features/common/theme/use-theme';
 import { useGetPublicConfig } from '@ui/gen/api/v2/system/system';
 
 // The footer is plain markup rather than Typography.Text, whose link reset would
@@ -52,6 +53,7 @@ export const Login = () => {
   const safeRedirectTo = isSafeRedirectPath(redirectTo) ? redirectTo : null;
 
   const { token } = theme.useToken();
+  const { isDark } = useTheme();
 
   const isOIDCCallback = params.has('code') && params.has('state');
 
@@ -92,13 +94,14 @@ export const Login = () => {
               components: {
                 // The large controls' height, at the body text's size.
                 Button: { contentFontSizeLG: token.fontSize, fontWeight: 600 },
-                // Set into the card in the page's color: darker than the card in
-                // dark, greyer than it in light.
-                Input: {
-                  colorBgContainer: token.colorBgLayout,
-                  hoverBg: token.colorBgLayout,
-                  activeBg: token.colorBgLayout
-                }
+                // On dark, set the field into the card in the page's color.
+                ...(isDark && {
+                  Input: {
+                    colorBgContainer: token.colorBgLayout,
+                    hoverBg: token.colorBgLayout,
+                    activeBg: token.colorBgLayout
+                  }
+                })
               }
             }}
           >

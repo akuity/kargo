@@ -14,10 +14,10 @@ import (
 	"time"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
-	"helm.sh/helm/v3/pkg/cli"
-	"helm.sh/helm/v3/pkg/downloader"
-	"helm.sh/helm/v3/pkg/getter"
-	"helm.sh/helm/v3/pkg/repo"
+	"helm.sh/helm/v4/pkg/cli"
+	"helm.sh/helm/v4/pkg/downloader"
+	"helm.sh/helm/v4/pkg/getter"
+	repo "helm.sh/helm/v4/pkg/repo/v1"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
 	"oras.land/oras-go/v2/registry"
 
@@ -228,6 +228,7 @@ func (em *EphemeralDependencyManager) update(
 		RegistryClient:   regClient,
 		RepositoryConfig: em.repositoryConfig(),
 		RepositoryCache:  em.repositoryCache(),
+		ContentCache:     em.contentCache(),
 	}
 	if err = m.Update(); err != nil {
 		return nil, fmt.Errorf("update chart dependencies: %w", err)
@@ -303,6 +304,7 @@ func (em *EphemeralDependencyManager) build(
 		RegistryClient:   regClient,
 		RepositoryConfig: em.repositoryConfig(),
 		RepositoryCache:  em.repositoryCache(),
+		ContentCache:     em.contentCache(),
 	}
 	if err = m.Build(); err != nil {
 		return fmt.Errorf("build chart dependencies: %w", err)
@@ -479,7 +481,15 @@ func (em *EphemeralDependencyManager) setupRepositories(ctx context.Context, dep
 				URL:  dep.Repository,
 			}
 
-			creds, err := em.credsDB.Get(ctx, em.project, credentials.TypeHelm, dep.Repository)
+			creds, err := em.credsDB.Get(
+				ctx,
+				em.project,
+				credentials.TypeHelm,
+				dep.Repository,
+				// Credentials are used only to fetch dependencies and are never
+				// exposed to users, so fallback is permitted.
+				&credentials.GetOptions{AllowFallback: true},
+			)
 			if err != nil {
 				return fmt.Errorf("obtain credentials for repository %q: %w", dep.Repository, err)
 			}
@@ -504,7 +514,15 @@ func (em *EphemeralDependencyManager) setupRepositories(ctx context.Context, dep
 			}
 
 			credURL := "oci://" + path.Join(urls.NormalizeChart(dep.Repository), dep.Name)
-			creds, err := em.credsDB.Get(ctx, em.project, credentials.TypeHelm, credURL)
+			creds, err := em.credsDB.Get(
+				ctx,
+				em.project,
+				credentials.TypeHelm,
+				credURL,
+				// Credentials are used only to fetch dependencies and are never
+				// exposed to users, so fallback is permitted.
+				&credentials.GetOptions{AllowFallback: true},
+			)
 			if err != nil {
 				return fmt.Errorf("obtain credentials for repository %q: %w", dep.Repository, err)
 			}
@@ -576,6 +594,13 @@ func (em *EphemeralDependencyManager) repositoryConfig() string {
 // manager to resolve chart dependencies.
 func (em *EphemeralDependencyManager) repositoryCache() string {
 	return filepath.Join(em.helmHome, "cache")
+}
+
+// contentCache returns the path to the directory Helm uses to cache
+// downloaded charts by digest. Like the other paths, it lives under the
+// ephemeral Helm home, so nothing is shared between runs.
+func (em *EphemeralDependencyManager) contentCache() string {
+	return filepath.Join(em.helmHome, "content")
 }
 
 // backupFile is a struct that represents a backup of a file.

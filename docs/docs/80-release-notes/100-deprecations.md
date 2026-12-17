@@ -62,4 +62,73 @@ absolute minimum.__
 |--------|---------|--------|----------------|
 | SSH URLs and SSH private keys removed | v2.0.0 | Creating or updating a `Warehouse` that subscribes to an `ssh://` or SCP-style (`git@host:path`) URL is rejected, including refreshing it or changing its labels or annotations. It can still be deleted. Artifact discovery for a `Warehouse` already stored with such a URL fails. Promotion steps that are given such a URL fail. `Secret`s that contain only an `sshPrivateKey` yield no credentials. `argocd-update` no longer treats differently spelled SSH URLs (e.g. with and without `.git`) as the same repository. On clusters older than Kubernetes v1.30, which lack CRD validation ratcheting, status updates for a `Warehouse` whose last discovered artifacts came from an SSH URL may be rejected. | Switch `repoURL`s in `Warehouse`s, promotion steps, and credential `Secret`s to HTTP(S) URLs, and replace `sshPrivateKey` with `username` and `password` (e.g. a personal access token) or GitHub App credentials, before upgrading. |
 | `allowTags` and `ignoreTags` subscription fields removed | v2.0.0 | Creating a `Warehouse` that uses these fields, or changing the spec of one that does, is rejected. Artifact discovery for a `Warehouse` already stored with them runs without that tag filtering. | [Find affected `Warehouse`s](#finding-warehouses-that-use-allowtags-or-ignoretags) and migrate them to `allowTagsRegexes` and `ignoreTagsRegexes` before upgrading. |
+| Default freight availability strategy changed to `All` | v2.0.0 | A freight request that lists more than one upstream `Stage` and leaves `sources.availabilityStrategy` unset now makes `Freight` available only after it has been verified (and, if applicable, soaked) in _all_ of those `Stage`s, rather than in _any one_ of them. Freight requests with a single upstream `Stage` are unaffected. Promoting `Freight` downstream from a `Stage` is rejected if the `Freight` is not yet available to every `Stage` immediately downstream of it. `Promotion`s created before the upgrade that have not yet run may fail if their `Freight` is not yet available under the new default. | [Find affected `Stage`s](#finding-stages-that-rely-on-the-oneof-default) and set `availabilityStrategy: OneOf` on any freight request that should keep the previous behavior, before upgrading. |
+| `kustomize-build` no longer sets the `Kustomization`'s namespace on Helm chart resources | v2.0.0 | Kargo now uses Kustomize v5.8. When a `kustomization.yaml` inflates a Helm chart (`helmCharts` or a `HelmChartInflationGenerator`), its `namespace` field, including one set in an overlay, is no longer applied to resources rendered from the chart. Chart resources keep the namespace their templates give them: none if the templates set no `metadata.namespace`, the chart's own value if they take it from `.Values`, and `.Release.Namespace` if they use that, which can differ from the `namespace` Kustomize used to set, for example in a shared base or a generator file. Promotions still succeed, so a GitOps agent will apply resources without a namespace to its own default namespace. | [Find affected `kustomization.yaml` files](#finding-kustomizations-that-rely-on-namespace-for-helm-charts) and set the namespace on chart resources another way, before upgrading. |
+| `helm-template` uses Helm 4 | v2.0.0 | When `kubeVersion` is unset, charts now see the Kubernetes version that matches Kargo's Kubernetes client (v1.37.0 for this release) as `.Capabilities.KubeVersion`, rather than v1.20.0. Charts that render differently by Kubernetes version may produce different manifests, and charts whose `kubeVersion` constraint excludes v1.20.0 now render instead of failing. With `outLayout: helm`, each rendered file now ends with an extra blank line. | Set `kubeVersion` to your cluster's Kubernetes version to keep rendering independent of Kargo's version. |
+| `repoCredentials()` returns only a Project's own credentials | v1.12.9 | The `repoCredentials()` expression function no longer returns credentials stored in the shared resources namespace, nor credentials obtained using the Kargo controller's own cloud identity (its own IAM role for ECR, its own service account for GAR, or its workload identity for ACR). It returns `nil` instead, just as it does when no credentials are found. Built-in promotion steps and `Warehouse`s are unaffected and continue to use these credentials. | [Make the credentials the Project's own](#making-credentials-available-to-repocredentials). |
 | Global Credential Store Changes | [v1.0.0](./99-v1.0.0.md#breaking-changes) | Affects installations using `controller.globalCredentials.namespaces` | Manually create a `RoleBinding`s to permit controller access to "global" credential namespaces _or_ set `controller.serviceAccount.clusterWideSecretReadingEnabled` to `true` at install time (not recommended). [more info](./99-v1.0.0.md#breaking-changes) |
+
+### Finding `Stage`s that rely on the `OneOf` default
+
+Before upgrading to v2.0.0, find any freight requests that list more than one
+upstream `Stage` and leave `availabilityStrategy` unset:
+
+```shell
+kubectl get stages -A -o json | jq -r '
+  .items[] | . as $s | .spec.requestedFreight[]?
+  | select((.sources.direct | not)
+      and (.sources.stages | length) > 1
+      and ((.sources.availabilityStrategy // "") == ""))
+  | "\($s.metadata.namespace)/\($s.metadata.name): \(.origin.name)"'
+```
+
+For each one, decide whether `Freight` should become available after being
+verified in _any_ of its upstream `Stage`s. If so, set
+`availabilityStrategy: OneOf` on that freight request, in Git if the `Stage` is
+managed that way. Otherwise, no change is needed.
+
+### Finding kustomizations that rely on `namespace` for Helm charts
+
+Before upgrading to v2.0.0, search the Git repositories that `kustomize-build`
+steps read for files that inflate a Helm chart. That covers the `helmCharts`
+and legacy `helmChartInflationGenerator` fields of a kustomization, and
+`HelmChartInflationGenerator` resources in files listed under `generators`:
+
+```shell
+grep -rliE --include='*.yaml' --include='*.yml' --include=Kustomization \
+  "helmCharts[\"']?[[:space:]]*:|helmChartInflationGenerator" .
+```
+
+When a match is a generator file, look at the kustomization that lists it under
+`generators`. For each kustomization that sets `namespace`, or is used by an
+overlay that does, add the namespace to the chart's resources with a patch in
+that kustomization or overlay, as shown
+in [Setting the Namespace of Helm Chart Resources](../50-user-guide/60-reference-docs/30-promotion-steps/kustomize-build.md#setting-the-namespace-of-helm-chart-resources).
+A patch works however the chart's templates set the namespace, and a patch in
+each overlay gives each overlay its own namespace even when they share a base.
+
+### Making credentials available to `repoCredentials()`
+
+`repoCredentials()` returns only credentials that belong to the Project. Values
+of credentials in the shared resources namespace, and credentials obtained using
+the controller's own cloud identity, must never be exposed to the users of any
+one Project, and anything `repoCredentials()` returns can be written wherever
+those users can read it, such as a step's output.
+
+If a Project's promotion process relied on `repoCredentials()` returning such
+credentials, make the credentials the Project's own:
+
+* **Credentials stored in the shared resources namespace:** Create the
+  credentials in the Project's own namespace instead. Alternatively, an
+  operator may restore the old behavior by
+  [replicating](../40-operator-guide/40-security/40-managing-secrets.md#replicating-shared-resources-to-project-namespaces)
+  the shared `Secret` to every Project namespace with the
+  `kargo.akuity.io/replicate-to: "*"` annotation. Do so at your own risk: there
+  is then a potential that every Project's users can read the `Secret`'s values.
+
+* **Ambient credentials:** Grant the Project a cloud identity of its own: a
+  Project-specific IAM role for ECR, or a Project-specific service account for
+  GAR. See
+  [Ambient Credentials](../40-operator-guide/40-security/50-ambient-credentials.md).
+  ACR has no Project-specific identity, so use credentials stored in the
+  Project's own namespace instead.

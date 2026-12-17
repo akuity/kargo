@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -62,12 +63,18 @@ type managedIdentityInput struct {
 	region    string
 	accountID string
 	project   string
+	// allowFallback indicates whether the controller's own role may be used if
+	// no Project-specific role is authorized. It MUST be part of the cache key.
+	// Otherwise, a token obtained as the controller's own role by a lookup that
+	// permitted fallback would be served to a lookup that did not.
+	allowFallback bool
 }
 
 type ManagedIdentityProvider struct {
-	// tokenCache holds authorization tokens keyed by a hash of the region and
-	// Kargo Project they were obtained for. It fills its own misses, coalescing
-	// concurrent loads for any given key.
+	// tokenCache holds authorization tokens keyed by a hash of the region, AWS
+	// account, and Kargo Project they were obtained for, and of whether fallback
+	// to the controller's own role was permitted. It fills its own misses,
+	// coalescing concurrent loads for any given key.
 	tokenCache coalescing.Cache[managedIdentityInput, string]
 
 	accountID string
@@ -86,6 +93,7 @@ type ManagedIdentityProvider struct {
 		region string,
 		accountID string,
 		project string,
+		allowFallback bool,
 	) (string, time.Time, error)
 
 	getAuthTokenAsFn func(
@@ -200,7 +208,12 @@ func (p *ManagedIdentityProvider) GetCredentials(
 
 	accountID := matches[1]
 	region := matches[2]
-	cacheKey := tokenCacheKey(region, accountID, req.Project)
+	cacheKey := tokenCacheKey(
+		region,
+		accountID,
+		req.Project,
+		strconv.FormatBool(req.AllowFallback),
+	)
 
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"provider", "ecrManagedIdentity",
@@ -212,9 +225,10 @@ func (p *ManagedIdentityProvider) GetCredentials(
 		ctx,
 		cacheKey,
 		managedIdentityInput{
-			region:    region,
-			accountID: accountID,
-			project:   req.Project,
+			region:        region,
+			accountID:     accountID,
+			project:       req.Project,
+			allowFallback: req.AllowFallback,
 		},
 	)
 	if err != nil {
@@ -242,6 +256,7 @@ func (p *ManagedIdentityProvider) loadAuthToken(
 		input.region,
 		input.accountID,
 		input.project,
+		input.allowFallback,
 	)
 	if err != nil {
 		// An IAM role not authorized to assume the project-specific role, or a
@@ -279,6 +294,7 @@ func (p *ManagedIdentityProvider) getAuthToken(
 	region string,
 	accountID string,
 	project string,
+	allowFallback bool,
 ) (string, time.Time, error) {
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"registryAWSAccountID", accountID,
@@ -287,7 +303,7 @@ func (p *ManagedIdentityProvider) getAuthToken(
 		"project", project,
 	)
 
-	for _, identity := range p.authIdentities(accountID, project) {
+	for _, identity := range p.authIdentities(accountID, project, allowFallback) {
 		token, expiry, err := p.getAuthTokenAsFn(ctx, region, identity)
 		if err == nil {
 			logger.Debug(
@@ -345,10 +361,11 @@ type authIdentity struct {
 // registry in the specified account. There is no guarantee that any of these
 // exist or that they are authorized to obtain the token. They are simply the
 // identities that the controller will try, in order, until one succeeds or all
-// fail.
+// fail. The controller's own role is included only if allowFallback is true.
 func (p *ManagedIdentityProvider) authIdentities(
 	accountID string,
 	project string,
+	allowFallback bool,
 ) []authIdentity {
 	externalID := fmt.Sprintf(externalIDFormat, project)
 
@@ -367,6 +384,12 @@ func (p *ManagedIdentityProvider) authIdentities(
 			roleARN:     fmt.Sprintf(roleARNFormat, p.accountID, project),
 			externalID:  externalID,
 		})
+	}
+
+	// The controller's own role is not the Project's own, so it is used only if
+	// fallback is permitted.
+	if !allowFallback {
+		return identities
 	}
 
 	// The controller's own role. This forgoes Project-level isolation, so it is

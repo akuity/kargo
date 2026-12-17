@@ -31,6 +31,6 @@ spec:
   tls:
   - hosts:
     - {{ quote .Values.externalWebhooksServer.host }}
-    secretName: {{ .Values.externalWebhooksServer.ingress.tls.secretName }}
+    secretName: {{ .Values.externalWebhooksServer.ingress.tls.existingSecret | default "kargo-external-webhooks-server-ingress-cert" }}
   {{- end }}
 {{- end }}

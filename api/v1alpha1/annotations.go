@@ -82,6 +82,15 @@ const (
 	// contains resources that should not be deleted.
 	AnnotationKeyKeepNamespace = "kargo.akuity.io/keep-namespace"
 
+	// AnnotationKeyNamespaceCreated is an annotation key that the Project
+	// mutating webhook sets, with the value "true", on a Project whose
+	// namespace did not exist when the Project was created. A Project that
+	// adopted an existing namespace never carries it. The webhook discards any
+	// value supplied by a client and keeps the annotation unchanged after
+	// creation. A Project's creator is mapped to its default roles only when
+	// the Project carries this annotation.
+	AnnotationKeyNamespaceCreated = "kargo.akuity.io/namespace-created"
+
 	// AnnotationValueTrue is the value used to indicate that an annotation
 	// is set to true.
 	AnnotationValueTrue = "true"

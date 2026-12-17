@@ -121,7 +121,7 @@ spec:
         projected:
           sources:
           - secret:
-              name: {{ .Values.api.oidc.dex.tls.secretName }}
+              name: {{ .Values.api.oidc.dex.tls.existingSecret | default "kargo-dex-server-cert" }}
               items:
               - key: tls.crt
                 path: tls.crt

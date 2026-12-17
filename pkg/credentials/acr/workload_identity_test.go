@@ -106,11 +106,12 @@ func TestWorkloadIdentityProvider_GetCredentials(t *testing.T) {
 	const testToken = "fake-access-token"
 
 	testCases := []struct {
-		name       string
-		provider   *WorkloadIdentityProvider
-		credType   credentials.Type
-		repoURL    string
-		assertions func(*testing.T, *credentials.Credentials, error)
+		name          string
+		provider      *WorkloadIdentityProvider
+		credType      credentials.Type
+		repoURL       string
+		allowFallback bool
+		assertions    func(*testing.T, *credentials.Credentials, error)
 	}{
 		{
 			name:     "not supported",
@@ -139,8 +140,9 @@ func TestWorkloadIdentityProvider_GetCredentials(t *testing.T) {
 					return testToken, nil
 				},
 			},
-			credType: credentials.TypeImage,
-			repoURL:  testRepoURL,
+			credType:      credentials.TypeImage,
+			repoURL:       testRepoURL,
+			allowFallback: true,
 			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
 				assert.NoError(t, err)
 				assert.NotNil(t, creds)
@@ -155,8 +157,9 @@ func TestWorkloadIdentityProvider_GetCredentials(t *testing.T) {
 					return "", errors.New("access token error")
 				},
 			},
-			credType: credentials.TypeImage,
-			repoURL:  testRepoURL,
+			credType:      credentials.TypeImage,
+			repoURL:       testRepoURL,
+			allowFallback: true,
 			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
 				assert.ErrorContains(t, err, "error getting ACR access token")
 				assert.Nil(t, creds)
@@ -167,6 +170,22 @@ func TestWorkloadIdentityProvider_GetCredentials(t *testing.T) {
 			provider: &WorkloadIdentityProvider{
 				getAccessTokenFn: func(_ context.Context, _ string) (string, error) {
 					return "", nil
+				},
+			},
+			credType:      credentials.TypeImage,
+			repoURL:       testRepoURL,
+			allowFallback: true,
+			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
+				assert.NoError(t, err)
+				assert.Nil(t, creds)
+			},
+		},
+		{
+			name: "no fallback",
+			provider: &WorkloadIdentityProvider{
+				// The controller's own identity must not be used.
+				getAccessTokenFn: func(_ context.Context, _ string) (string, error) {
+					return "", errors.New("must not be used")
 				},
 			},
 			credType: credentials.TypeImage,
@@ -196,8 +215,9 @@ func TestWorkloadIdentityProvider_GetCredentials(t *testing.T) {
 			creds, err := testCase.provider.GetCredentials(
 				t.Context(),
 				credentials.Request{
-					Type:    testCase.credType,
-					RepoURL: testCase.repoURL,
+					Type:          testCase.credType,
+					RepoURL:       testCase.repoURL,
+					AllowFallback: testCase.allowFallback,
 				},
 			)
 			testCase.assertions(t, creds, err)
@@ -298,8 +318,9 @@ func TestWorkloadIdentityProvider_GetCredentials_perRegistry(t *testing.T) {
 		creds, err := provider.GetCredentials(
 			t.Context(),
 			credentials.Request{
-				Type:    credentials.TypeImage,
-				RepoURL: registry + ".azurecr.io/repo",
+				Type:          credentials.TypeImage,
+				RepoURL:       registry + ".azurecr.io/repo",
+				AllowFallback: true,
 			},
 		)
 		require.NoError(t, err)
@@ -307,4 +328,16 @@ func TestWorkloadIdentityProvider_GetCredentials_perRegistry(t *testing.T) {
 		require.Equal(t, acrTokenUsername, creds.Username)
 		require.Equal(t, "token-for-"+registry, creds.Password)
 	}
+
+	// Every token in the cache was obtained as the controller's own identity, so
+	// none may be served to a lookup that does not permit fallback.
+	creds, credsErr := provider.GetCredentials(
+		t.Context(),
+		credentials.Request{
+			Type:    credentials.TypeImage,
+			RepoURL: "registry-a.azurecr.io/repo",
+		},
+	)
+	require.NoError(t, credsErr)
+	require.Nil(t, creds)
 }

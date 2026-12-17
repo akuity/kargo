@@ -132,28 +132,76 @@ api:
 
 ### API TLS
 
-By default, Kargo will enable TLS directly on the API server using a
-self-signed certificate issued by [cert-manager](https://cert-manager.io/).
+By default, Kargo enables TLS directly on the API server, using a certificate
+that [cert-manager](https://cert-manager.io/) issues from a CA it creates for
+the chart. Clients will not trust that CA unless configured to.
 
 :::note
 
-When making use of the self-signed certificate option, cert-manager must be
-installed in the cluster.
+With the default configuration, cert-manager must be installed in the cluster.
 
 :::
 
-To supply your own certificate, set the following configuration:
+To have cert-manager issue the certificate from an issuer of your choosing,
+reference that issuer in the same form as a cert-manager `Certificate`'s
+`spec.issuerRef`. The certificate names only the API server's public host, so
+an ACME issuer, such as one backed by Let's Encrypt, works here:
 
 ```yaml
 api:
   tls:
-    selfSignedCert: false
+    certManager:
+      issuerRef:
+        name: letsencrypt
+        kind: ClusterIssuer
 ```
 
-When setting `selfSignedCert` to `false`, a
+To supply your own certificate instead, name an existing
 [TLS `Secret`](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets)
-with the name `kargo-api-cert` is expected to exist in the same namespace as
-the API server.
+in the same namespace as the API server. The chart then creates no certificate
+for the API server.
+
+```yaml
+api:
+  tls:
+    existingSecret: my-api-cert
+```
+
+#### Internal TLS
+
+Kargo's components inside the cluster, such as the controller, reach the API
+server on a separate, internal port, through the `kargo-api-internal` `Service`,
+which is never exposed outside the cluster. That port has its own TLS settings,
+under `api.internal.tls`, which are independent of `api.tls`. By default, its
+certificate comes from the same CA that cert-manager creates for the chart, and
+the controller trusts it automatically.
+
+The same options are available as for the API server's public port, but a
+certificate from your own issuer or `Secret` must be valid for
+`kargo-api-internal.<namespace>.svc`. Public certificate authorities do not
+issue certificates for in-cluster names, so it must come from a private CA. If
+the controller does not already trust that CA, supply it using
+`controller.cabundle`.
+
+```yaml
+api:
+  internal:
+    tls:
+      certManager:
+        issuerRef:
+          name: my-private-issuer
+          kind: ClusterIssuer
+```
+
+To serve plain HTTP on the internal port, regardless of the public port's
+settings:
+
+```yaml
+api:
+  internal:
+    tls:
+      enabled: false
+```
 
 #### Terminating TLS
 
@@ -216,29 +264,42 @@ api:
 
 #### Ingress TLS
 
-By default, Kargo will enable TLS on the `Ingress` resource using a self-signed
-certificate using [cert-manager](https://cert-manager.io).
+By default, Kargo enables TLS on the `Ingress` resource, using a certificate
+that [cert-manager](https://cert-manager.io/) issues from a CA it creates for
+the chart. Browsers will not trust that CA.
 
 :::note
 
-When making use of the self-signed certificate option, cert-manager must be
-installed in the cluster.
+With the default configuration, cert-manager must be installed in the cluster.
 
 :::
 
-To supply your own certificate, set the following configuration:
+To have cert-manager issue the certificate from an issuer of your choosing,
+reference that issuer in the same form as a cert-manager `Certificate`'s
+`spec.issuerRef`. This certificate names only the API server's public host, so
+an ACME issuer, such as one backed by Let's Encrypt, works here:
 
 ```yaml
 api:
   ingress:
     tls:
-      selfSignedCert: false
+      certManager:
+        issuerRef:
+          name: letsencrypt
+          kind: ClusterIssuer
 ```
 
-When setting `selfSignedCert` to `false`, the `Ingress` resource expects a
+To supply your own certificate instead, name an existing
 [TLS `Secret`](https://kubernetes.io/docs/concepts/services-networking/ingress/#tls)
-with the name `kargo-api-ingress-cert` to exist in the same namespace as the
-API server.
+in the same namespace as the API server. The chart then creates no certificate
+for the `Ingress` resource.
+
+```yaml
+api:
+  ingress:
+    tls:
+      existingSecret: my-api-ingress-cert
+```
 
 ### API Request Logs
 

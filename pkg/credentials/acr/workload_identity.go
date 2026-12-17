@@ -132,6 +132,17 @@ func (p *WorkloadIdentityProvider) GetCredentials(
 	)
 	ctx = logging.ContextWithLogger(ctx, logger)
 
+	// This provider has no identity but the controller's own, which is not the
+	// Project's own, so it provides nothing unless fallback is permitted. This
+	// is checked before the cache is consulted, as every token in the cache was
+	// obtained as the controller's own identity.
+	if !req.AllowFallback {
+		logger.Debug(
+			"fallback to the controller's own identity is not permitted",
+		)
+		return nil, nil
+	}
+
 	accessToken, err := p.tokenCache.Get(ctx, registryName, registryName)
 	if err != nil {
 		return nil, err

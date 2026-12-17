@@ -215,6 +215,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return nil, errors.New("something went wrong")
 					},
@@ -236,6 +237,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return nil, nil
 					},
@@ -258,6 +260,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return &credentials.Credentials{}, nil
 					},
@@ -280,6 +283,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return &credentials.Credentials{Password: "fake-token"}, nil
 					},
@@ -1698,6 +1702,7 @@ func Test_githubPusher_run_subdirectoryPath(t *testing.T) {
 							string,
 							credentials.Type,
 							string,
+							*credentials.GetOptions,
 						) (*credentials.Credentials, error) {
 							return &credentials.Credentials{Password: "fake-token"}, nil
 						},

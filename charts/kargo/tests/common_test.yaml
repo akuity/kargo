@@ -54,3 +54,393 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+---
+suite: common/cert-issuer.yaml
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/common/cert-issuer.yaml
+tests:
+  - it: is not rendered when the chart renders no Certificates
+    set:
+      api.tls.existingSecret: my-api-cert
+      api.internal.tls.existingSecret: my-internal-cert
+      externalWebhooksServer.tls.existingSecret: my-external-webhooks-cert
+      webhooksServer.tls.existingSecret: my-webhooks-cert
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is not rendered when every chart Certificate names another issuer
+    set:
+      api.tls.certManager.issuerRef.name: my-issuer
+      api.internal.tls.certManager.issuerRef.name: my-issuer
+      externalWebhooksServer.tls.certManager.issuerRef.name: my-issuer
+      webhooksServer.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is rendered when any chart Certificate uses the chart's CA
+    set:
+      api.tls.certManager.issuerRef.name: my-issuer
+      externalWebhooksServer.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: is rendered when only the API server's internal cert uses the chart's CA
+    set:
+      api.tls.certManager.issuerRef.name: my-issuer
+      externalWebhooksServer.tls.certManager.issuerRef.name: my-issuer
+      webhooksServer.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: renders a long-lived CA and an Issuer for it
+    asserts:
+      - hasDocuments:
+          count: 3
+      - documentSelector:
+          path: metadata.name
+          value: kargo-selfsigned
+        isKind:
+          of: Issuer
+      - documentSelector:
+          path: metadata.name
+          value: kargo-selfsigned
+        isNotNull:
+          path: spec.selfSigned
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
+          path: metadata.name
+          value: kargo-ca
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
+          path: spec.isCA
+          value: true
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
+          path: spec.duration
+          value: 87600h
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
+          path: spec.privateKey.rotationPolicy
+          value: Never
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
+          path: spec.secretName
+          value: kargo-ca
+      - documentSelector:
+          path: kind
+          value: Certificate
+        equal:
+          path: spec.issuerRef.name
+          value: kargo-selfsigned
+      - documentSelector:
+          path: spec.ca.secretName
+          value: kargo-ca
+        isKind:
+          of: Issuer
+      - documentSelector:
+          path: spec.ca.secretName
+          value: kargo-ca
+        equal:
+          path: metadata.name
+          value: kargo-ca
+
+---
+# By default, cert-manager issues every chart Certificate's cert from one
+# long-lived CA, which keeps each cert's ca.crt the same across renewals, so
+# anything that trusts it keeps trusting it.
+suite: chart Certificates
+values:
+  - ../test/values-unittest.yaml
+templates:
+  - templates/api/certs.yaml
+  - templates/dex-server/cert.yaml
+  - templates/external-webhooks-server/certs.yaml
+  - templates/kubernetes-webhooks-server/cert.yaml
+set:
+  api.ingress.enabled: true
+  api.oidc.enabled: true
+  api.oidc.dex.enabled: true
+  externalWebhooksServer.enabled: true
+  externalWebhooksServer.ingress.enabled: true
+tests:
+  - it: issues the API server cert from the CA Issuer
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the API server internal cert from the CA Issuer
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-internal
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the API server Ingress cert from the CA Issuer
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-ingress
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the Dex cert from the CA Issuer
+    template: templates/dex-server/cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the external webhooks server cert from the CA Issuer
+    template: templates/external-webhooks-server/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-external-webhooks-server
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the external webhooks server Ingress cert from the CA Issuer
+    template: templates/external-webhooks-server/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-external-webhooks-server-ingress
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the Kubernetes webhooks server cert from the CA Issuer
+    template: templates/kubernetes-webhooks-server/cert.yaml
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: kargo-ca
+
+  - it: issues the API server cert from the configured issuer
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api
+    set:
+      api.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: issues the API server internal cert from the configured issuer
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-internal
+    set:
+      api.internal.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: issues the API server Ingress cert from the configured issuer
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-ingress
+    set:
+      api.ingress.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: issues the Dex cert from the configured issuer
+    template: templates/dex-server/cert.yaml
+    set:
+      api.oidc.dex.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: issues the external webhooks server cert from the configured issuer
+    template: templates/external-webhooks-server/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-external-webhooks-server
+    set:
+      externalWebhooksServer.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: issues the external webhooks server Ingress cert from the configured issuer
+    template: templates/external-webhooks-server/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-external-webhooks-server-ingress
+    set:
+      externalWebhooksServer.ingress.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: issues the Kubernetes webhooks server cert from the configured issuer
+    template: templates/kubernetes-webhooks-server/cert.yaml
+    set:
+      webhooksServer.tls.certManager.issuerRef:
+        name: my-issuer
+        kind: ClusterIssuer
+        group: example.com
+    asserts:
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: my-issuer
+            kind: ClusterIssuer
+            group: example.com
+
+  - it: writes the API server Ingress cert to the chart's own Secret
+    template: templates/api/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-api-ingress
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-api-ingress-cert
+
+  - it: writes the external webhooks server cert to the chart's own Secret
+    template: templates/external-webhooks-server/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-external-webhooks-server
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-external-webhooks-server-cert
+
+  - it: writes the external webhooks server Ingress cert to the chart's own Secret
+    template: templates/external-webhooks-server/certs.yaml
+    documentSelector:
+      path: metadata.name
+      value: kargo-external-webhooks-server-ingress
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-external-webhooks-server-ingress-cert
+
+  - it: writes the Kubernetes webhooks server cert to the chart's own Secret
+    template: templates/kubernetes-webhooks-server/cert.yaml
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: kargo-webhooks-server-cert
+
+  - it: renders no API server Ingress cert when the Ingress uses an existing Secret
+    template: templates/api/certs.yaml
+    set:
+      api.ingress.tls.existingSecret: my-api-ingress-cert
+    asserts:
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-api-ingress
+          any: true
+        not: true
+
+  - it: renders no external webhooks server cert when it uses an existing Secret
+    template: templates/external-webhooks-server/certs.yaml
+    set:
+      externalWebhooksServer.tls.existingSecret: my-external-webhooks-cert
+    asserts:
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-external-webhooks-server
+          any: true
+        not: true
+
+  - it: renders no external webhooks server Ingress cert when the Ingress uses an existing Secret
+    template: templates/external-webhooks-server/certs.yaml
+    set:
+      externalWebhooksServer.ingress.tls.existingSecret: my-external-webhooks-ingress-cert
+    asserts:
+      - containsDocument:
+          kind: Certificate
+          apiVersion: cert-manager.io/v1
+          name: kargo-external-webhooks-server-ingress
+          any: true
+        not: true
+
+  - it: renders no Kubernetes webhooks server cert when it uses an existing Secret
+    template: templates/kubernetes-webhooks-server/cert.yaml
+    set:
+      webhooksServer.tls.existingSecret: my-webhooks-cert
+    asserts:
+      - hasDocuments:
+          count: 0
