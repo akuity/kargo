@@ -1,5 +1,3 @@
-import { faTruck } from '@fortawesome/free-solid-svg-icons';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Descriptions, Flex, Select, Space, Table, Tag, Typography } from 'antd';
 import { formatDistance } from 'date-fns';
 import { useMemo } from 'react';
@@ -201,7 +199,6 @@ export const FreightHistory = ({
             freightMap[record?.name || ''] && (
               <Button
                 size='small'
-                icon={<FontAwesomeIcon icon={faTruck} />}
                 onClick={() =>
                   navigate(
                     generatePath(paths.promote, {

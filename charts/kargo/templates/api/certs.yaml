@@ -1,0 +1,56 @@
+{{- if and .Values.workloads.install .Values.api.enabled }}
+{{- include "kargo.tls.validateNoLegacyValues" . }}
+{{- if and .Values.api.tls.enabled (not .Values.api.tls.existingSecret) }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kargo-api
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+    {{- include "kargo.api.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" . "annotations" .Values.api.annotations) | nindent 2 }}
+spec:
+  dnsNames:
+  - {{ quote .Values.api.host }}
+  issuerRef:
+    {{- include "kargo.tls.issuerRef" .Values.api.tls.certManager.issuerRef | nindent 4 }}
+  secretName: kargo-api-cert
+{{- end }}
+{{- if and .Values.api.internal.tls.enabled (not .Values.api.internal.tls.existingSecret) }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kargo-api-internal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+    {{- include "kargo.api.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" . "annotations" .Values.api.annotations) | nindent 2 }}
+spec:
+  dnsNames:
+  - kargo-api-internal.{{ .Release.Namespace }}.svc
+  issuerRef:
+    {{- include "kargo.tls.issuerRef" .Values.api.internal.tls.certManager.issuerRef | nindent 4 }}
+  secretName: kargo-api-internal-cert
+{{- end }}
+{{- if and .Values.api.ingress.enabled .Values.api.ingress.tls.enabled (not .Values.api.ingress.tls.existingSecret) }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kargo-api-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+    {{- include "kargo.api.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" . "annotations" .Values.api.annotations) | nindent 2 }}
+spec:
+  dnsNames:
+  - {{ quote .Values.api.host }}
+  issuerRef:
+    {{- include "kargo.tls.issuerRef" .Values.api.ingress.tls.certManager.issuerRef | nindent 4 }}
+  secretName: kargo-api-ingress-cert
+{{- end }}
+{{- end }}

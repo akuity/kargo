@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -17,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/logging"
 	libWebhook "github.com/akuity/kargo/pkg/webhook/kubernetes"
 )
@@ -29,16 +31,124 @@ var projectGroupResource = schema.GroupResource{
 type webhook struct {
 	cfg    libWebhook.Config
 	client client.Client
+	// apiReader reads directly from the API server, bypassing the cache.
+	apiReader client.Reader
+	decoder   admission.Decoder
+
+	isRequestFromKargoControlplaneFn libWebhook.IsRequestFromKargoControlplaneFn
 }
 
 func SetupWebhookWithManager(mgr ctrl.Manager, cfg libWebhook.Config) error {
 	w := &webhook{
-		cfg:    cfg,
-		client: mgr.GetClient(),
+		cfg:       cfg,
+		client:    mgr.GetClient(),
+		apiReader: mgr.GetAPIReader(),
+		decoder:   admission.NewDecoder(mgr.GetScheme()),
+		isRequestFromKargoControlplaneFn: libWebhook.IsRequestFromKargoControlplane(
+			cfg.ControlplaneUserRegex,
+		),
 	}
-	return ctrl.NewWebhookManagedBy(mgr, &kargoapi.Project{}).
-		WithValidator(w).
-		Complete()
+	return libWebhook.SetupValidatingAndDefaultingWebhook(
+		mgr,
+		&kargoapi.Project{},
+		w,
+	)
+}
+
+// Default records, when a Project is created, whether its namespace has yet
+// to be created and, for requests from outside the Kargo control plane, who
+// requested the Project. When a Project is updated, it restores both
+// annotations from the existing Project, so neither can be added, removed, or
+// changed after creation.
+func (w *webhook) Default(
+	ctx context.Context,
+	project *kargoapi.Project,
+) error {
+	req, err := admission.RequestFromContext(ctx)
+	if err != nil {
+		return apierrors.NewInternalError(
+			fmt.Errorf("error getting admission request from context: %w", err),
+		)
+	}
+	if project.Annotations == nil {
+		project.Annotations = map[string]string{}
+	}
+	switch req.Operation {
+	case admissionv1.Create:
+		return w.defaultOnCreate(ctx, req, project)
+	case admissionv1.Update:
+		return w.defaultOnUpdate(req, project)
+	}
+	return nil
+}
+
+func (w *webhook) defaultOnCreate(
+	ctx context.Context,
+	req admission.Request,
+	project *kargoapi.Project,
+) error {
+	// Whether the namespace was created for this Project is decided here and
+	// nowhere else, so any value supplied by the client is discarded.
+	delete(project.Annotations, kargoapi.AnnotationKeyNamespaceCreated)
+
+	// A Project created with generateName has no name yet, so there is no
+	// namespace to look up, and it is left unannotated.
+	if project.Name != "" {
+		// A cache that has not caught up could report an existing namespace as
+		// absent, so this reads from the API server directly.
+		err := w.apiReader.Get(
+			ctx,
+			types.NamespacedName{Name: project.Name},
+			&corev1.Namespace{},
+		)
+		switch {
+		case apierrors.IsNotFound(err):
+			project.Annotations[kargoapi.AnnotationKeyNamespaceCreated] =
+				kargoapi.AnnotationValueTrue
+		case err != nil:
+			return apierrors.NewInternalError(
+				fmt.Errorf("error getting namespace %q: %w", project.Name, err),
+			)
+		}
+	}
+
+	// The Kargo API server creates Projects with its own identity, so it sets
+	// this annotation to the user it acts for. For any other client, the
+	// creator is the identity Kubernetes authenticated, whatever the client
+	// supplied.
+	if !w.isRequestFromKargoControlplaneFn(req) {
+		project.Annotations[kargoapi.AnnotationKeyCreateActor] =
+			api.FormatEventKubernetesUserActor(req.UserInfo)
+	}
+
+	return nil
+}
+
+func (w *webhook) defaultOnUpdate(
+	req admission.Request,
+	project *kargoapi.Project,
+) error {
+	// controller-runtime decodes only the new object.
+	oldProject := &kargoapi.Project{}
+	if err := w.decoder.DecodeRaw(req.OldObject, oldProject); err != nil {
+		return apierrors.NewInternalError(
+			fmt.Errorf("error decoding old object: %w", err),
+		)
+	}
+	// These annotations describe the Project's creation. Restoring them, rather
+	// than rejecting the update, keeps updates working for clients whose
+	// manifests omit them.
+	for _, key := range []string{
+		kargoapi.AnnotationKeyNamespaceCreated,
+		kargoapi.AnnotationKeyCreateActor,
+	} {
+		if oldValue, ok := oldProject.Annotations[key]; ok {
+			project.Annotations[key] = oldValue
+		} else {
+			delete(project.Annotations, key)
+		}
+	}
+	return nil
 }
 
 func (w *webhook) ValidateCreate(

@@ -44,6 +44,6 @@ spec:
   tls:
   - hosts:
     - {{ quote .Values.api.host }}
-    secretName: {{ .Values.api.ingress.tls.secretName }}
+    secretName: {{ .Values.api.ingress.tls.existingSecret | default "kargo-api-ingress-cert" }}
   {{- end }}
 {{- end }}

@@ -770,6 +770,7 @@ func TestVerifier_startVerification(t *testing.T) {
 					string,
 					credentials.Type,
 					string,
+					*credentials.GetOptions,
 				) (*credentials.Credentials, error) {
 					return &credentials.Credentials{Password: "s3cr3t"}, nil
 				},
@@ -1940,4 +1941,40 @@ func requireOneSentEvent(
 	require.NoError(t, err)
 	require.Equal(t, expectedSubject, sent[0].Subject())
 	return sent[0]
+}
+
+func TestVerifier_startVerification_rolloutsNotInstalled(t *testing.T) {
+	// The scheme deliberately lacks the Argo Rollouts API, as the controller's
+	// does when the integration is disabled.
+	scheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+
+	startTime := time.Now()
+	ver := Verifier{
+		client: c,
+		analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
+			kargoapi.AnalysisRunKindRun: &analysisRunnerRollouts{client: c},
+		},
+		selectRunnerForCreateFn: selectRunnerForCreate,
+	}
+
+	vi, err := ver.startVerification(
+		t.Context(),
+		&kargoapi.Stage{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "fake-project",
+				Name:      "test-stage",
+			},
+			Spec: kargoapi.StageSpec{Verification: &kargoapi.Verification{}},
+		},
+		kargoapi.FreightCollection{ID: "test-collection"},
+		nil,
+		startTime,
+		func() time.Time { return startTime.Add(time.Minute) },
+	)
+	require.NoError(t, err)
+	require.NotNil(t, vi)
+	require.Equal(t, kargoapi.VerificationPhaseError, vi.Phase)
+	require.Contains(t, vi.Message, "Rollouts integration is disabled")
 }

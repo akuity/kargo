@@ -123,12 +123,13 @@ func TestWorkloadIdentityFederationProvider_GetCredentials(t *testing.T) {
 	)
 
 	testCases := []struct {
-		name       string
-		provider   *WorkloadIdentityFederationProvider
-		project    string
-		credType   credentials.Type
-		repoURL    string
-		assertions func(
+		name          string
+		provider      *WorkloadIdentityFederationProvider
+		project       string
+		credType      credentials.Type
+		repoURL       string
+		allowFallback bool
+		assertions    func(
 			t *testing.T,
 			creds *credentials.Credentials,
 			err error,
@@ -178,6 +179,30 @@ func TestWorkloadIdentityFederationProvider_GetCredentials(t *testing.T) {
 			},
 		},
 		{
+			name: "no fallback: token obtained",
+			provider: &WorkloadIdentityFederationProvider{
+				projectID: fakeProjectID,
+				getAccessTokenFn: func(context.Context, string) (string, time.Time, error) {
+					return fakeToken, time.Now().Add(time.Hour), nil
+				},
+				// The controller's own identity must not be used.
+				tokenSource: newFailingTokenSource(fmt.Errorf("must not be used")),
+			},
+			project:  fakeProject,
+			credType: credentials.TypeImage,
+			repoURL:  fakeGCRRepoURL,
+			assertions: func(
+				t *testing.T,
+				creds *credentials.Credentials,
+				err error,
+			) {
+				assert.NoError(t, err)
+				assert.NotNil(t, creds)
+				assert.Equal(t, accessTokenUsername, creds.Username)
+				assert.Equal(t, fakeToken, creds.Password)
+			},
+		},
+		{
 			name: "error in getAccessToken",
 			provider: &WorkloadIdentityFederationProvider{
 				projectID: fakeProjectID,
@@ -207,9 +232,10 @@ func TestWorkloadIdentityFederationProvider_GetCredentials(t *testing.T) {
 				},
 				tokenSource: newFakeTokenSource(fakeToken),
 			},
-			project:  fakeProject,
-			credType: credentials.TypeImage,
-			repoURL:  fakeGCRRepoURL,
+			project:       fakeProject,
+			credType:      credentials.TypeImage,
+			repoURL:       fakeGCRRepoURL,
+			allowFallback: true,
 			assertions: func(
 				t *testing.T,
 				creds *credentials.Credentials,
@@ -230,6 +256,30 @@ func TestWorkloadIdentityFederationProvider_GetCredentials(t *testing.T) {
 				},
 				tokenSource: newFailingTokenSource(fmt.Errorf("token source error")),
 			},
+			project:       fakeProject,
+			credType:      credentials.TypeImage,
+			repoURL:       fakeGCRRepoURL,
+			allowFallback: true,
+			assertions: func(
+				t *testing.T,
+				creds *credentials.Credentials,
+				err error,
+			) {
+				assert.ErrorContains(t, err, "error getting GCP access token")
+				assert.ErrorContains(t, err, "token source error")
+				assert.Nil(t, creds)
+			},
+		},
+		{
+			name: "no fallback: empty token from getAccessToken yields no credentials",
+			provider: &WorkloadIdentityFederationProvider{
+				projectID: fakeProjectID,
+				getAccessTokenFn: func(context.Context, string) (string, time.Time, error) {
+					return "", time.Time{}, nil
+				},
+				// The controller's own identity must not be used.
+				tokenSource: newFailingTokenSource(fmt.Errorf("must not be used")),
+			},
 			project:  fakeProject,
 			credType: credentials.TypeImage,
 			repoURL:  fakeGCRRepoURL,
@@ -238,8 +288,7 @@ func TestWorkloadIdentityFederationProvider_GetCredentials(t *testing.T) {
 				creds *credentials.Credentials,
 				err error,
 			) {
-				assert.ErrorContains(t, err, "error getting GCP access token")
-				assert.ErrorContains(t, err, "token source error")
+				assert.NoError(t, err)
 				assert.Nil(t, creds)
 			},
 		},
@@ -266,9 +315,10 @@ func TestWorkloadIdentityFederationProvider_GetCredentials(t *testing.T) {
 			creds, err := testCase.provider.GetCredentials(
 				t.Context(),
 				credentials.Request{
-					Type:    testCase.credType,
-					Project: testCase.project,
-					RepoURL: testCase.repoURL,
+					Type:          testCase.credType,
+					Project:       testCase.project,
+					RepoURL:       testCase.repoURL,
+					AllowFallback: testCase.allowFallback,
 				},
 			)
 			testCase.assertions(t, creds, err)
@@ -308,9 +358,10 @@ func TestWorkloadIdentityFederationProvider_GetCredentials_noProjectToken(t *tes
 		creds, credsErr := provider.GetCredentials(
 			t.Context(),
 			credentials.Request{
-				Type:    credentials.TypeImage,
-				Project: "project-without-a-service-account",
-				RepoURL: fakeRepoURL,
+				Type:          credentials.TypeImage,
+				Project:       "project-without-a-service-account",
+				RepoURL:       fakeRepoURL,
+				AllowFallback: true,
 			},
 		)
 		require.NoError(t, credsErr)
@@ -318,6 +369,20 @@ func TestWorkloadIdentityFederationProvider_GetCredentials_noProjectToken(t *tes
 		require.Equal(t, accessTokenUsername, creds.Username)
 		require.Equal(t, "token-from-default-source", creds.Password)
 	}
+	require.Equal(t, 1, lookups)
+
+	// What was cached on behalf of lookups that permitted fallback must never
+	// result in the controller's own token being served to one that does not.
+	creds, err := provider.GetCredentials(
+		t.Context(),
+		credentials.Request{
+			Type:    credentials.TypeImage,
+			Project: "project-without-a-service-account",
+			RepoURL: fakeRepoURL,
+		},
+	)
+	require.NoError(t, err)
+	require.Nil(t, creds)
 	require.Equal(t, 1, lookups)
 }
 

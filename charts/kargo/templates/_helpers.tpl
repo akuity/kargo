@@ -118,30 +118,100 @@ Generate the base URL for the API service.
 
 {{/*
 Generate the address at which the controller reaches the API server, from
-which it reads Targets: the operator's, else the API server's in-cluster
-Service when the chart installs one. Empty when there is neither.
+which it reads Targets: the operator's, else the API server's internal Service
+when the chart installs one. Empty when there is neither.
 */}}
 {{- define "kargo.controller.apiServerAddress" -}}
 {{- if .Values.controller.apiServer.address -}}
 {{- .Values.controller.apiServer.address -}}
 {{- else if .Values.api.enabled -}}
-{{- if .Values.api.tls.enabled -}}
-{{- printf "https://kargo-api.%s.svc" .Release.Namespace -}}
+{{- if .Values.api.internal.tls.enabled -}}
+{{- printf "https://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- else -}}
-{{- printf "http://kargo-api.%s.svc" .Release.Namespace -}}
+{{- printf "http://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Whether the controller must be given the API server's self-signed CA to reach
-it in-cluster: it does when it uses the in-cluster address and the chart
-generated the certificate.
+Whether the controller must be given the chart's own CA to reach the API
+server: it does when it uses the API server's internal Service and the chart's
+own CA issued the internal port's certificate.
 */}}
 {{- define "kargo.controller.mountsAPIServerCA" -}}
-{{- if and (not .Values.controller.apiServer.address) .Values.api.enabled .Values.api.tls.enabled .Values.api.tls.selfSignedCert -}}
+{{- if and (not .Values.controller.apiServer.address) .Values.api.enabled .Values.api.internal.tls.enabled (include "kargo.tls.usesChartCA" .Values.api.internal.tls) -}}
 true
 {{- end -}}
+{{- end -}}
+
+{{/*
+Whether the API server must be given the chart's own CA to reach Dex: it does
+when the chart installs Dex and the chart's own CA issued Dex's certificate.
+*/}}
+{{- define "kargo.api.trustsDexCA" -}}
+{{- if and .Values.api.oidc.enabled .Values.api.oidc.dex.enabled (include "kargo.tls.usesChartCA" .Values.api.oidc.dex.tls) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+kargo.tls.usesChartCA returns the string "true" when the passed TLS settings
+leave both the cert and its issuer to the chart, so that the chart's own
+self-signed CA issues the cert; empty string otherwise.
+
+Usage:
+  {{- if (include "kargo.tls.usesChartCA" .Values.api.tls) }}
+*/}}
+{{- define "kargo.tls.usesChartCA" -}}
+{{- if and (not .existingSecret) (empty .certManager.issuerRef) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+kargo.tls.issuerRef renders the issuerRef of a chart-generated Certificate: the
+passed issuerRef when it is set, otherwise a reference to the chart's own CA
+Issuer.
+
+Usage:
+  issuerRef:
+    {{- include "kargo.tls.issuerRef" .Values.api.tls.certManager.issuerRef | nindent 4 }}
+*/}}
+{{- define "kargo.tls.issuerRef" -}}
+{{- if . -}}
+{{- toYaml . -}}
+{{- else -}}
+group: cert-manager.io
+kind: Issuer
+name: kargo-ca
+{{- end -}}
+{{- end -}}
+
+{{/*
+kargo.tls.validateNoLegacyValues fails the render if any server's TLS settings
+still contain selfSignedCert or secretName. Both were part of Kargo 1.x's TLS
+configuration, which changed in 2.0. This check is out of an abundance of
+caution, so that anyone who upgrades without realizing their old configuration
+is incompatible is not silently harmed. Without it, the chart would ignore those
+settings, and its own Certificate could overwrite a cert Secret they provided.
+
+Usage:
+  {{- include "kargo.tls.validateNoLegacyValues" . }}
+*/}}
+{{- define "kargo.tls.validateNoLegacyValues" -}}
+{{- $settings := dict
+      "api.tls" .Values.api.tls
+      "api.ingress.tls" .Values.api.ingress.tls
+      "api.oidc.dex.tls" .Values.api.oidc.dex.tls
+      "externalWebhooksServer.tls" .Values.externalWebhooksServer.tls
+      "externalWebhooksServer.ingress.tls" .Values.externalWebhooksServer.ingress.tls
+      "webhooksServer.tls" .Values.webhooksServer.tls
+}}
+{{- range $path, $tls := $settings }}
+{{- if or (hasKey $tls "selfSignedCert") (hasKey $tls "secretName") }}
+{{- fail (printf "%[1]s.selfSignedCert and %[1]s.secretName are no longer supported. Remove them from your values. To use a cert Secret you provide, set %[1]s.existingSecret to its name." $path) }}
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -510,35 +580,101 @@ is set, otherwise the chart's own.
 {{- end -}}
 
 {{/*
-kargo.cabundle.enabled returns the string "true" when the passed cabundle dict
-has either `configMapName` or `secretName` set; empty string otherwise. Useful
-inside `or` expressions in callers' outer guards.
+kargo.cabundle.sources returns, as a YAML list of projected volume sources,
+the CA certs that the named component trusts beyond its image's own:
+
+  controller           — controller.cabundle; the chart's CA, when the
+                         controller reaches the API server's internal port and
+                         the chart's CA issued that port's certificate; and
+                         the NATS CA
+  api                  — api.cabundle; the chart's CA, when the chart installs
+                         Dex and the chart's CA issued Dex's certificate; and
+                         the NATS CA
+  managementController — the NATS CA
+  webhooksServer       — the NATS CA
+
+The NATS CA is nats.external.tls.caSecret, when NATS is external. The chart's
+CA is read from the `ca.crt` of the certificate Secret it issued.
+
+Args (dict):
+  component — one of the names above
+  context   — the chart context. Templates inside this chart pass `.` (their
+              chart root). Templates in a parent chart that depends on this
+              one as a subchart pass `.Subcharts.kargo` to point at this
+              chart's context.
+*/}}
+{{- define "kargo.cabundle.sources" -}}
+{{- if not (has .component (list "controller" "api" "managementController" "webhooksServer")) -}}
+{{- fail (printf "kargo.cabundle.sources: unknown component %q" .component) -}}
+{{- end -}}
+{{- $values := .context.Values -}}
+{{- $sources := list -}}
+{{- if eq .component "controller" -}}
+{{- with $values.controller.cabundle -}}
+{{- if .secretName -}}
+{{- $sources = append $sources (dict "secret" (dict "name" .secretName)) -}}
+{{- else if .configMapName -}}
+{{- $sources = append $sources (dict "configMap" (dict "name" .configMapName)) -}}
+{{- end -}}
+{{- end -}}
+{{- if include "kargo.controller.mountsAPIServerCA" .context -}}
+{{- $sources = append $sources (dict "secret" (dict "name" "kargo-api-internal-cert" "items" (list (dict "key" "ca.crt" "path" "kargo-api-server-ca.crt")))) -}}
+{{- end -}}
+{{- else if eq .component "api" -}}
+{{- with $values.api.cabundle -}}
+{{- if .secretName -}}
+{{- $sources = append $sources (dict "secret" (dict "name" .secretName)) -}}
+{{- else if .configMapName -}}
+{{- $sources = append $sources (dict "configMap" (dict "name" .configMapName)) -}}
+{{- end -}}
+{{- end -}}
+{{- if include "kargo.api.trustsDexCA" .context -}}
+{{- $sources = append $sources (dict "secret" (dict "name" "kargo-dex-server-cert" "items" (list (dict "key" "ca.crt" "path" "kargo-dex-ca.crt")))) -}}
+{{- end -}}
+{{- end -}}
+{{- /* Every component connects to NATS. */ -}}
+{{- $natsCA := dig "tls" "caSecret" dict $values.nats.external -}}
+{{- if and (not $values.nats.enabled) $natsCA.name -}}
+{{- $sources = append $sources (dict "secret" (dict "name" $natsCA.name "items" (list (dict "key" $natsCA.key "path" "kargo-nats-ca.crt")))) -}}
+{{- end -}}
+{{- toYaml $sources -}}
+{{- end -}}
+
+{{/*
+kargo.cabundle.enabled returns the string "true" when the named component
+trusts any CA certs beyond its image's own (see kargo.cabundle.sources); empty
+string otherwise. Useful inside `or` expressions in callers' outer guards.
+
+Args (dict): component, context — as for kargo.cabundle.sources.
 
 Usage:
-  {{- if or $kc (include "kargo.cabundle.enabled" .Values.api.cabundle) }}
+  {{- $trustStore := dict "component" "api" "context" . }}
+  {{- if or $kc (include "kargo.cabundle.enabled" $trustStore) }}
   volumeMounts:
   ...
 */}}
 {{- define "kargo.cabundle.enabled" -}}
-{{- if or .configMapName .secretName -}}
+{{- if fromYamlArray (include "kargo.cabundle.sources" .) -}}
 true
 {{- end -}}
 {{- end -}}
 
 {{/*
-kargo.cabundle.volumeMount renders the volumeMount entry for the
-cabundle-derived trust bundle at /etc/ssl/certs, if either configMapName or
-secretName is set on the passed cabundle dict. Empty otherwise.
+kargo.cabundle.volumeMount renders the volumeMount entry for the trust store
+at /etc/ssl/certs, if the named component trusts any CA certs beyond its
+image's own. Empty otherwise.
 
 Pair with kargo.cabundle.initContainer and kargo.cabundle.volumes.
+
+Args (dict): component, context — as for kargo.cabundle.sources.
 
 Usage:
   volumeMounts:
   ...
-  {{- include "kargo.cabundle.volumeMount" .Values.api.cabundle | nindent 8 }}
+  {{- include "kargo.cabundle.volumeMount" $trustStore | nindent 8 }}
 */}}
 {{- define "kargo.cabundle.volumeMount" -}}
-{{- if or .configMapName .secretName -}}
+{{- if (include "kargo.cabundle.enabled" .) -}}
 - mountPath: /etc/ssl/certs
   name: certs
 {{- end -}}
@@ -546,45 +682,59 @@ Usage:
 
 {{/*
 kargo.cabundle.initContainer renders the `parse-cabundle` init container that
-unpacks the customer-supplied CA cert source (mounted at /tmp/source) into a
-writable trust bundle mounted at /tmp/target. Pair with kargo.cabundle.volumes
-which exposes the `cabundle` and `certs` volumes the init container expects.
-
-The init container uses the kargo image (which has `update-ca-certificates`).
+builds a trust store at /tmp/target from the kargo image's own CA certs and
+those the named component trusts beyond them, mounted at /tmp/source. It
+copies the image's /etc/ssl/certs and appends the whole PEM-encoded certs from
+every source file to its ca-certificates.crt, so it needs no root. Anything
+else a source file holds, such as a private key in a user-supplied Secret, is
+left out. Pair with kargo.cabundle.volumes which exposes the `cabundle` and `certs`
+volumes the init container expects.
 
 Args (dict):
-  cabundle — the per-component cabundle config (configMapName / secretName)
-  context  — the chart context whose .Values.image and .Chart back the kargo
-             image lookup. Templates inside this chart pass `.` (their chart
-             root). Templates in a parent chart that depends on this one as a
-             subchart pass `.Subcharts.kargo` to point at this chart's context.
+  component       — as for kargo.cabundle.sources
+  securityContext — the security context of the component's own container,
+                    which the init container runs with too
+  context         — as for kargo.cabundle.sources. Its .Values.image and
+                    .Chart also back the kargo image lookup.
 
-Empty when the passed cabundle dict has neither configMapName nor secretName.
+Empty when the named component trusts no CA certs beyond its image's own.
 
 Usage:
   initContainers:
   ...
-  {{- include "kargo.cabundle.initContainer" (dict "cabundle" .Values.api.cabundle "context" .) | nindent 6 }}
+  {{- include "kargo.cabundle.initContainer" (dict "component" "api" "securityContext" (.Values.api.securityContext | default .Values.global.securityContext) "context" .) | nindent 6 }}
 */}}
 {{- define "kargo.cabundle.initContainer" -}}
-{{- if or .cabundle.configMapName .cabundle.secretName -}}
+{{- if (include "kargo.cabundle.enabled" .) -}}
 - name: parse-cabundle
   image: {{ include "kargo.image" .context }}
   imagePullPolicy: {{ .context.Values.image.pullPolicy }}
+  {{- with .securityContext }}
   securityContext:
-    runAsUser: 0
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   command:
   - "/bin/sh"
   - "-c"
   args:
   - |
-    for file in /tmp/source/*; do
-      base_filename=$(basename "$file" .crt)
-      awk 'BEGIN {c=0;} /BEGIN CERT/{c++} { print > "/usr/local/share/ca-certificates/" base_filename "." c ".crt"}' base_filename="$base_filename" < $file
+    set -e
+    cp -P /etc/ssl/certs/* /tmp/target/
+    rm -f /tmp/target/ca-certificates.crt
+    awk 1 /etc/ssl/certs/ca-certificates.crt > /tmp/target/ca-certificates.crt
+    for f in /tmp/source/*; do
+      if [ -e "$f" ]; then
+        # Copy only whole certs. Each BEGIN line starts a new block, which is
+        # collected only if it is a cert. A collected block is written out
+        # when its END line arrives. Anything else, such as a key, other text,
+        # or a cert cut off before its END line, is never written.
+        awk '
+          /^-----BEGIN / { cert = ""; keep = ($0 ~ /^-----BEGIN CERTIFICATE-----/) }
+          keep { cert = cert $0 "\n" }
+          keep && /^-----END CERTIFICATE-----/ { printf "%s", cert; keep = 0 }
+        ' "$f" >> /tmp/target/ca-certificates.crt
+      fi
     done
-    /usr/sbin/update-ca-certificates
-    find /etc/ssl/certs -type l -exec cp --remove-destination {} /etc/ssl/certs/ \;
-    cp -r /etc/ssl/certs/* /tmp/target/
   volumeMounts:
   - name: cabundle
     mountPath: /tmp/source
@@ -594,29 +744,25 @@ Usage:
 {{- end -}}
 
 {{/*
-kargo.cabundle.volumes renders the `cabundle` source volume (sourced from a
-Secret if `secretName` is set, otherwise from a ConfigMap by `configMapName`)
-and the writable `certs` emptyDir volume that the init container populates.
+kargo.cabundle.volumes renders the `cabundle` volume, which projects every
+source the named component trusts (see kargo.cabundle.sources), and the
+writable `certs` emptyDir volume that the init container populates.
 
-Empty when the passed cabundle dict has neither configMapName nor secretName.
+Empty when the named component trusts no CA certs beyond its image's own.
+
+Args (dict): component, context — as for kargo.cabundle.sources.
 
 Usage:
   volumes:
   ...
-  {{- include "kargo.cabundle.volumes" .Values.api.cabundle | nindent 6 }}
+  {{- include "kargo.cabundle.volumes" $trustStore | nindent 6 }}
 */}}
 {{- define "kargo.cabundle.volumes" -}}
-{{- if .secretName -}}
+{{- with fromYamlArray (include "kargo.cabundle.sources" .) -}}
 - name: cabundle
-  secret:
-    secretName: {{ .secretName }}
-{{ end -}}
-{{- if and .configMapName (not .secretName) -}}
-- name: cabundle
-  configMap:
-    name: {{ .configMapName }}
-{{ end -}}
-{{- if or .configMapName .secretName -}}
+  projected:
+    sources:
+    {{- toYaml . | nindent 4 }}
 - name: certs
   emptyDir: {}
 {{- end -}}
@@ -688,9 +834,6 @@ An environment variable is fixed for the life of the container.
 {{- with dig "userPasswordSecret" "name" "" $ext -}}
 {{- $files = append $files (dict "env" "NATS_USERNAME_FILE" "path" "username" "secretName" . "key" $ext.userPasswordSecret.usernameKey) -}}
 {{- $files = append $files (dict "env" "NATS_PASSWORD_FILE" "path" "password" "secretName" . "key" $ext.userPasswordSecret.passwordKey) -}}
-{{- end -}}
-{{- with dig "tls" "caSecret" "name" "" $ext -}}
-{{- $files = append $files (dict "env" "NATS_TLS_CA_FILE" "path" "ca.crt" "secretName" . "key" $ext.tls.caSecret.key) -}}
 {{- end -}}
 {{- with dig "tls" "clientCertSecret" "name" "" $ext -}}
 {{- $files = append $files (dict "env" "NATS_TLS_CERT_FILE" "path" "tls.crt" "secretName" . "key" "tls.crt") -}}

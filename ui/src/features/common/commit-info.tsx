@@ -1,7 +1,8 @@
 import { GitCommit } from '@ui/gen/api/v2/models';
 
 export const CommitInfo = ({ commit }: { commit: GitCommit }) => (
-  <div className='grid grid-cols-2'>
+  // Labels take only the width they need so long values (repo URL, author email) get the rest.
+  <div className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 break-words'>
     <div>Repo:</div>
     <div>
       <a href={commit.repoURL}>{commit.repoURL}</a>

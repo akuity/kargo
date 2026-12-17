@@ -556,13 +556,13 @@ ClusterRole. Each token lives for `API_SERVER_TOKEN_LIFETIME` (an hour by
 default) and is replaced once most of that has passed.
 
 The chart points a controller installed beside the API server at the API
-server's `Service` and, when it generated the API server's certificate, hands
-the controller its CA (`API_SERVER_CA_CERT_PATH`). A controller installed
-elsewhere, such as a shard in another cluster, is given the address at which
-it reaches the API server through `controller.apiServer.address`. Each
-request is bounded by `API_SERVER_TIMEOUT` (30 seconds by default), so an
-API server that accepts a connection and then hangs cannot hold a reconcile
-open indefinitely.
+server's internal port, through the `kargo-api-internal` `Service`, and, when
+the chart's own CA issued that port's certificate, adds that CA to the
+controller's trust store. A controller installed elsewhere, such as a shard in
+another cluster, is given the address at which it reaches the API server
+through `controller.apiServer.address`. Each request is bounded by
+`API_SERVER_TIMEOUT` (30 seconds by default), so an API server that accepts a
+connection and then hangs cannot hold a reconcile open indefinitely.
 
 Every component that uses the database finds it through the same settings
 (`DATABASE_URL`, or `DATABASE_HOST` and its companions), which Tilt sets from

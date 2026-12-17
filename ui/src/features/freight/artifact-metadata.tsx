@@ -77,7 +77,8 @@ export const ArtifactMetadata = (props: TableSource) => {
                     {Object.entries(ociPrefixedAnnotations)
                       .concat(showOnlyOci ? [] : Object.entries(restAnnotations))
                       .map(([key, value]) => (
-                        <Tag key={key}>
+                        // Tags don't wrap by default, so a long value would run out of the cell.
+                        <Tag key={key} className='whitespace-normal [overflow-wrap:anywhere]'>
                           {key}: {value}
                         </Tag>
                       ))}

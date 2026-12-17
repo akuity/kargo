@@ -2,15 +2,12 @@ package authn
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 
@@ -309,25 +306,6 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 				cfg.OIDCConfig.IssuerURL,
 				err,
 			)
-		}
-		if cfg.DexProxyConfig.CACertPath != "" {
-			var caCertBytes []byte
-			// #nosec G703 -- Contextually, this was an operator-specified path;
-			// typically having been specified by the chart, and without even a
-			// an option for specifying an alternate path.
-			if caCertBytes, err = os.ReadFile(cfg.DexProxyConfig.CACertPath); err != nil {
-				return nil, fmt.Errorf("error reading CA cert file %q: %w", cfg.DexProxyConfig.CACertPath, err)
-			}
-			caCertPool := x509.NewCertPool()
-			if ok := caCertPool.AppendCertsFromPEM(caCertBytes); !ok {
-				return nil, errors.New("invalid CA cert data")
-			}
-			transport := cleanhttp.DefaultTransport()
-			transport.TLSClientConfig = &tls.Config{
-				MinVersion: tls.VersionTLS12,
-				RootCAs:    caCertPool,
-			}
-			httpClient.Transport = transport
 		}
 	}
 

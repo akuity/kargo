@@ -83,12 +83,14 @@ export const filterFreightByVersion = (versions: string[]) => (_freight: Freight
 };
 
 export const filterFreightBySource = (repoURLs: string[]) => (_freight: Freight) => {
+  // Kept as it is when there is nothing to filter: the same object from one
+  // update to the next, so a memoized card is not re-rendered for it.
+  if (repoURLs.includes('') || !repoURLs.length) {
+    return _freight;
+  }
+
   // clone is must
   const freight = { ..._freight };
-
-  if (repoURLs.includes('') || !repoURLs.length) {
-    return freight;
-  }
 
   freight.images = freight.images?.filter((image) => repoURLs.includes(image.repoURL || ''));
 

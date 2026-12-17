@@ -483,9 +483,35 @@ credentials database used by built-in promotion steps like `git-clone`. It
 returns the **resolved** credentials — not the raw contents of the underlying
 `Secret`. This means it transparently handles credential schemes that yield
 narrowly-scoped, short-lived credentials — such as GitHub App installation
-tokens or a cloud provider's ambient (Pod identity) credentials — instead of
-returning the raw material (e.g. an app ID and private key) from which those
-credentials are derived.
+tokens or a cloud provider's Project-specific ambient (Pod identity)
+credentials — instead of returning the raw material (e.g. an app ID and private
+key) from which those credentials are derived.
+
+:::note
+
+`repoCredentials()` returns only the Project's _own_ credentials. Unlike
+built-in promotion steps, it never returns:
+
+- Credentials stored in the
+  [shared resources namespace](../../40-operator-guide/40-security/40-managing-secrets.md#repository-credentials).
+  These can be used by every Project without their values ever being exposed
+  to users.
+
+- Short-lived tokens Kargo obtains from ECR, GAR, or ACR using the Kargo
+  controller's own cloud identity (see
+  [ambient credentials](../../40-operator-guide/40-security/50-ambient-credentials.md)).
+  Tokens obtained by assuming a Project-specific IAM role (ECR) or
+  impersonating a Project-specific service account (GAR) _are_ returned. For ACR, which has no Project-specific
+  identity, nothing is returned.
+
+In either case, `repoCredentials()` returns `nil`, just as it does when no
+credentials are found.
+
+Anything this function returns can be written wherever an expression's result
+ends up, such as a step's output, where anyone with read access to the
+Project's `Promotion`s can see it.
+
+:::
 
 Because the result is normalized, the set of available fields is **fixed** and
 does not vary by credential type or provider. The returned object always exposes

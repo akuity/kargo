@@ -186,7 +186,9 @@ k8s_resource(
     'kargo-project-creator:clusterrolebinding',
     'kargo-project-creator:serviceaccount',
     'kargo-project-secrets-reader:clusterrole',
-    'kargo-selfsigned-cert-issuer:issuer',
+    'kargo-ca:certificate',
+    'kargo-ca:issuer',
+    'kargo-selfsigned:issuer',
     'kargo-shared-resources-admin:role',
     'kargo-shared-resources-admin:rolebinding',
     'kargo-shared-resources-reader:role',
@@ -231,6 +233,7 @@ k8s_resource(
     'kargo-api:rolebinding',
     'kargo-api:secret',
     'kargo-api:serviceaccount',
+    'kargo-api-internal:certificate',
     'kargo-api-rollouts:clusterrole',
     'kargo-api-rollouts:clusterrolebinding'
   ],

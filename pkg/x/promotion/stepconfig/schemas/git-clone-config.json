@@ -11,7 +11,7 @@
     },
     "recurseSubmodules": {
       "type": "boolean",
-      "description": "Indicates whether to recursively clone submodules. Default is false. Note that any provided credentials must also be valid for the submodules."
+      "description": "Indicates whether to recursively clone submodules. Default is false. Credentials for repoURL are used only for submodules at the same scheme, host, and port as repoURL."
     },
     "blobless": {
       "type": "boolean",

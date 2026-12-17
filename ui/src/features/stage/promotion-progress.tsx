@@ -1,8 +1,12 @@
 import { Button, Card, Flex, Progress, Tag, Typography } from 'antd';
+import classNames from 'classnames';
 import { ReactNode } from 'react';
 
 import { getPromotionDirectiveStepStatus } from '@ui/features/common/promotion-directive-step-status/utils';
-import { isPromotionPhaseTerminal } from '@ui/features/common/promotion-status/utils';
+import {
+  isPromotionPhaseTerminal,
+  PromotionStatusPhase
+} from '@ui/features/common/promotion-status/utils';
 import { Promotion } from '@ui/gen/api/v2/models';
 
 import { ExecutionDuration } from './promotion-step-duration';
@@ -29,9 +33,19 @@ export const PromotionProgress = ({
   const { phase, tasks, currentStep, currentStepIndex, currentTask, stepCount, doneStepCount } =
     useGetPromotionProgress(promotion);
   const currentAlias = getUserStepAlias(currentStep?.as);
+  const terminal = isPromotionPhaseTerminal(phase);
+  const stoppedShort = terminal && phase !== PromotionStatusPhase.SUCCEEDED;
 
   return (
-    <Card size='small' className='mb-5'>
+    <Card
+      size='small'
+      // On light, the steps' fill; ! beats antd's card background.
+      className={classNames(
+        'mb-5',
+        '!bg-[color:var(--kargo-color-fill-alter)]',
+        'dark:!bg-[color:var(--kargo-color-bg-container)]'
+      )}
+    >
       <Flex vertical gap={8}>
         <Flex align='center' gap={8}>
           {extra}
@@ -43,12 +57,13 @@ export const PromotionProgress = ({
               startedAt: getPromotionStartedAt(promotion),
               finishedAt: promotion.status?.finishedAt
             }}
-            progressing={!isPromotionPhaseTerminal(phase)}
+            progressing={!terminal}
           />
         </Flex>
 
         <Progress
           percent={stepCount ? Math.round((doneStepCount / stepCount) * 100) : 0}
+          status={stoppedShort ? 'exception' : undefined}
           showInfo={false}
         />
 

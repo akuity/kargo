@@ -43,12 +43,11 @@ const cardSurface = classNames(
   'shadow-[shadow:var(--stage-node-shadow,0_0_#0000)]'
 );
 
-// The stats sit in a well cut into the card, down to the color of the page
-// behind it -- the same well a Stage carries its freight in. On dark the page
-// sits far below the card, so the well is lifted a little off it.
+// The stats sit in the same well a Stage carries its freight in. On dark the
+// page sits far below the card, so the well is lifted a little off it.
 const statsWell = classNames(
   'mt-4 grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-4 rounded-lg px-3 py-3',
-  'bg-[color:var(--kargo-color-bg-layout)]',
+  'bg-[color:var(--kargo-well-bg)]',
   'dark:bg-[color:color-mix(in_srgb,var(--kargo-color-bg-layout)_70%,var(--kargo-color-bg-container))]'
 );
 

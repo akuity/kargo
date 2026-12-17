@@ -14,6 +14,7 @@ import { WebhookSecrets } from './use-webhook-secrets';
 import {
   artifactoryKey,
   emptySecretData,
+  filledSecretData,
   formValuesFromWebhookReceiver,
   receiverType,
   receiverTypeLabel,
@@ -84,7 +85,7 @@ export const WebhookReceiverModal = ({
       await onSubmit(
         webhookReceiverFromFormValues(values, webhookReceiver),
         values.secretMode === 'new'
-          ? { name: values.secretName, data: values.secretData }
+          ? { name: values.secretName, data: filledSecretData(values.secretData) }
           : undefined
       );
       hide();
@@ -200,7 +201,7 @@ export const WebhookReceiverModal = ({
             control={form.control}
             name={`secretData.${secret.dataKey}`}
             label={secret.dataKey}
-            required
+            required={receiverType(type)?.secretsRequired !== 'any'}
           >
             {({ field }) => (
               <>
