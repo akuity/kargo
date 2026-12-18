@@ -360,7 +360,7 @@ func (ver Verifier) startVerification(
 	// If this is not a re-verification, check if there is an existing
 	// AnalysisRun for the Stage and Freight. If there is, return the status
 	// of the existing AnalysisRun.
-	if !isReverification {
+	if !isReverification && !ver.alwaysRerunVerifications(stage) {
 		existingAnalysisRun, err := ver.findExistingAnalysisRun(
 			ctx,
 			types.NamespacedName{
@@ -378,7 +378,7 @@ func (ver Verifier) startVerification(
 			return newVI, nil
 		}
 
-		if existingAnalysisRun != nil {
+		if existingAnalysisRun != nil && ver.analysisRunReusable(existingAnalysisRun) {
 			logger.Debug("AnalysisRun already exists for FreightCollection")
 
 			newVI.FinishTime = ptr.To(metav1.NewTime(endTime()))
@@ -430,6 +430,15 @@ func (ver Verifier) startVerification(
 		Kind:      run.Kind,
 	}
 	return newVI, nil
+}
+
+func (ver Verifier) analysisRunReusable(existingAnalysisRun *AnalysisRun) bool {
+	verificationPhase := kargoapi.VerificationPhase(existingAnalysisRun.Status.Phase)
+	return verificationPhase == kargoapi.VerificationPhaseSuccessful
+}
+
+func (ver Verifier) alwaysRerunVerifications(stage *kargoapi.Stage) bool {
+	return stage.Spec.Verification.AlwaysRerunVerifications
 }
 
 // getVerificationResult gets the result of the verification for the current
