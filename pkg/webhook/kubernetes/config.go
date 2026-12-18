@@ -11,6 +11,10 @@ type Config struct {
 	// admission request to distinguish if the request is coming from controlplane.
 	RawControlplaneUserRegex string         `envconfig:"CONTROLPLANE_USER_REGEX"`
 	ControlplaneUserRegex    *regexp.Regexp `ignored:"true"`
+	// ManagementControllerUsername is the exact username (typically a service
+	// account name) of the management controller. It is consulted in addition
+	// to ControlplaneUserRegex, which need not match it.
+	ManagementControllerUsername string `envconfig:"MANAGEMENT_CONTROLLER_USERNAME"`
 }
 
 func ConfigFromEnv() Config {

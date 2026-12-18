@@ -49,6 +49,16 @@ rules:
   - roles
   verbs:
   - "*"
+# Lets the ServiceAccount webhook see everything bound to a ServiceAccount
+# that users are being mapped to.
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - clusterrolebindings
+  - clusterroles
+  verbs:
+  - get
+  - list
 - apiGroups:
   - kargo.akuity.io
   resources:

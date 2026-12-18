@@ -386,6 +386,10 @@ The `secret()` function returns the `Data` field of a Kubernetes `Secret` with
 the specified name from the `Project`'s namespace decoded into a
 `map[string]string`. If no such `Secret` exists, an empty map is returned.
 
+An empty map is also returned for a `Secret` of type
+`kubernetes.io/service-account-token`, which is the type of `Secret` that holds
+a Kargo API token.
+
 Examples:
 
 ```yaml
@@ -403,6 +407,9 @@ with the specified name from the shared resources namespace decoded into a
 
 **By design, this function only works for "generic credentials" (i.e. `Secret`s
 labeled with `kargo.akuity.io/cred-type: generic`).**
+
+An empty map is also returned for a `Secret` of type
+`kubernetes.io/service-account-token`.
 
 Examples:
 

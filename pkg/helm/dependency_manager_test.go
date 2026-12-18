@@ -31,6 +31,7 @@ func TestNewEphemeralDependencyManager(t *testing.T) {
 
 	em, err := NewEphemeralDependencyManager(
 		credsDB,
+		RegistryConfig{},
 		"fake-project",
 		workDir,
 	)
@@ -46,11 +47,86 @@ func TestNewEphemeralDependencyManager(t *testing.T) {
 	assert.DirExists(t, em.helmHome)
 }
 
+func TestNewEphemeralDependencyManager_registryConfig(t *testing.T) {
+	const (
+		testUsername = "user"
+		testPassword = "pass"
+	)
+	testCases := []struct {
+		name       string
+		listed     bool
+		assertions func(t *testing.T, username string, err error)
+	}{
+		{
+			name: "unlisted host is not logged in to over plain HTTP",
+			assertions: func(t *testing.T, username string, err error) {
+				require.ErrorContains(t, err, "HTTP response to HTTPS client")
+				require.Empty(t, username)
+			},
+		},
+		{
+			// Proves that the registry configuration reaches the authorizer.
+			name:   "listed host is logged in to over plain HTTP",
+			listed: true,
+			assertions: func(t *testing.T, username string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, testUsername, username)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := newAuthRegistryServer(testUsername, testPassword)
+			server.Start()
+			t.Cleanup(server.Close)
+
+			// "localhost" is not a loopback IP literal, so it may serve plain
+			// HTTP only if listed.
+			host := localhostOf(t, server.URL)
+			var registryCfg RegistryConfig
+			if testCase.listed {
+				registryCfg.PlainHTTPHosts = []string{host}
+			}
+			em, err := NewEphemeralDependencyManager(
+				&credentials.FakeDB{
+					GetFn: func(
+						context.Context,
+						string,
+						credentials.Type,
+						string,
+					) (*credentials.Credentials, error) {
+						return &credentials.Credentials{
+							Username: testUsername,
+							Password: testPassword,
+						}, nil
+					},
+				},
+				registryCfg,
+				"fake-project",
+				t.TempDir(),
+			)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, em.Teardown())
+			})
+
+			err = em.setupRepositories(t.Context(), []ChartDependency{{
+				Name:       "demo",
+				Repository: "oci://" + host + "/charts",
+			}})
+			entry, getErr := em.authorizer.Get(t.Context(), host)
+			require.NoError(t, getErr)
+			testCase.assertions(t, entry.Username, err)
+		})
+	}
+}
+
 func TestEphemeralDependencyManager_Teardown(t *testing.T) {
 	t.Run("teardown removes helm home directory", func(t *testing.T) {
 		workDir := t.TempDir()
 		em, err := NewEphemeralDependencyManager(
 			&credentials.FakeDB{},
+			RegistryConfig{},
 			"fake-project",
 			workDir,
 		)
@@ -110,7 +186,7 @@ func TestEphemeralDependencyManager_update(t *testing.T) {
 				b, err := os.ReadFile("testdata/charts/demo-0.1.0.tgz")
 				require.NoError(t, err)
 
-				client, err := NewRegistryClient(NewEphemeralAuthorizer().Client)
+				client, err := NewRegistryClient(NewEphemeralAuthorizer(RegistryConfig{}).Client)
 				require.NoError(t, err)
 				_, err = client.Push(b, hostForRepositoryURL(server.URL)+"/demo:0.1.0")
 				require.NoError(t, err)
@@ -236,7 +312,7 @@ generated: "2023-01-01T00:00:00Z"
 		t.Run(tt.name, func(t *testing.T) {
 			em := &EphemeralDependencyManager{
 				credsDB:    &credentials.FakeDB{},
-				authorizer: NewEphemeralAuthorizer(),
+				authorizer: NewEphemeralAuthorizer(RegistryConfig{}),
 				workDir:    absoluteTempDir(t),
 				helmHome:   absoluteTempDir(t),
 			}
@@ -824,6 +900,38 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				assert.NotNil(t, entry)
 			},
 		},
+		{
+			name: "OCI credentials are not sent over plain HTTP to a non-loopback host",
+			dependencies: []ChartDependency{
+				{Name: "postgres", Repository: fmt.Sprintf("oci://%s/charts", testOCIHostReplace)},
+			},
+			credsDB: &credentials.FakeDB{
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+				) (*credentials.Credentials, error) {
+					return &credentials.Credentials{
+						Username: testOCIUsername,
+						Password: testOCIPassword,
+					}, nil
+				},
+			},
+			setupOCIRegistry: func(t *testing.T) string {
+				server := newAuthRegistryServer(testOCIUsername, testOCIPassword)
+				server.Start()
+				t.Cleanup(server.Close)
+				return "http://" + localhostOf(t, server.URL)
+			},
+			assertions: func(t *testing.T, ociServer string, em *EphemeralDependencyManager, err error) {
+				require.ErrorContains(t, err, "HTTP response to HTTPS client")
+
+				entry, err := em.authorizer.Get(t.Context(), hostForRepositoryURL(ociServer))
+				require.NoError(t, err)
+				require.Empty(t, entry.Username)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -832,7 +940,7 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 
 			em := &EphemeralDependencyManager{
 				helmHome:   tempDir,
-				authorizer: NewEphemeralAuthorizer(),
+				authorizer: NewEphemeralAuthorizer(RegistryConfig{}),
 				credsDB:    tt.credsDB,
 			}
 

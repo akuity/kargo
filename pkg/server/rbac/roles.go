@@ -22,6 +22,9 @@ import (
 
 type RolesDatabaseConfig struct {
 	KargoNamespace string `envconfig:"KARGO_NAMESPACE" default:"kargo"`
+	// GlobalServiceAccountNamespaces are the namespaces whose ServiceAccounts
+	// the API server consults in every namespace when it authorizes a user.
+	GlobalServiceAccountNamespaces []string `envconfig:"GLOBAL_SERVICE_ACCOUNT_NAMESPACES"`
 }
 
 func RolesDatabaseConfigFromEnv() RolesDatabaseConfig {
@@ -277,6 +280,19 @@ func (c *rolesDatabase) Create(
 		ctx, c.authorizer, kargoRole.Namespace, role.Rules,
 	); err != nil {
 		return nil, err
+	}
+
+	// A new Role that maps users confers more than its own rules if anything
+	// else is bound to a ServiceAccount of its name, or if it takes the name of
+	// a default role, which the management controller will then fill in.
+	if len(kargoRole.Claims) > 0 {
+		if err = c.verifyClaimMappingNotEscalating(
+			ctx,
+			kargoRole.Namespace,
+			kargoRole.Name,
+		); err != nil {
+			return nil, err
+		}
 	}
 
 	// Append the description annotation to the Role if it exists
@@ -542,7 +558,7 @@ func (c *rolesDatabase) GrantRoleToUsers(
 	// conferring the Role's permissions. Reject unless the requester already holds
 	// those permissions (prevents privilege escalation by binding a user --
 	// possibly the requester themselves -- to a more powerful Role).
-	if err = verifyBindingNotEscalating(ctx, c.authorizer, project, roles); err != nil {
+	if err = c.verifyClaimMappingNotEscalating(ctx, project, name); err != nil {
 		return nil, err
 	}
 	if err = amendClaimAnnotations(sa, claimListToMap(claims)); err != nil {
@@ -778,7 +794,31 @@ func (c *rolesDatabase) Update(
 		return nil, err
 	}
 
-	if err = rbacapi.SetOIDCClaimsAnnotation(sa, claimListToMap(kargoRole.Claims)); err != nil {
+	// Mapping a user onto the Role's ServiceAccount confers everything bound to
+	// it. Reject an update that maps anyone new unless the requester already
+	// holds all of that. This looks at what the ServiceAccount holds before the
+	// update, and nothing has been written yet, so it holds however the writes
+	// below turn out. The rules the update itself sets are verified further
+	// down.
+	//
+	// Annotations that cannot be read map no one, so if the existing ones
+	// cannot be read, every claim in the update is treated as added.
+	existingClaims, err := rbacapi.OIDCClaimsFromAnnotationValues(sa.Annotations)
+	if err != nil {
+		existingClaims = nil
+	}
+	updatedClaims := claimListToMap(kargoRole.Claims)
+	if ClaimsAdded(existingClaims, updatedClaims) {
+		if err = c.verifyClaimMappingNotEscalating(
+			ctx,
+			kargoRole.Namespace,
+			kargoRole.Name,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	if err = rbacapi.SetOIDCClaimsAnnotation(sa, updatedClaims); err != nil {
 		return nil, fmt.Errorf("error replacing claim annotations: %w", err)
 	}
 
@@ -836,6 +876,47 @@ func (c *rolesDatabase) Update(
 	}
 
 	return ResourcesToRole(sa, []rbacv1.Role{*newRole}, rbs)
+}
+
+// resolver returns a reader for the bindings, Roles, Project and namespace an
+// escalation check consults. The check must be able to read them whatever the
+// requester may read, so this is the API server's own client when the
+// database was given an authorizing client, and the database's client
+// otherwise.
+func (c *rolesDatabase) resolver() client.Reader {
+	return c.internalClient()
+}
+
+// internalClient returns the API server's own client when the database was
+// given an authorizing client, and the database's client otherwise.
+//
+// SECURITY: nothing asks whether the requester may do what is done with this
+// client. See resolver and apiTokenClient for its only uses.
+func (c *rolesDatabase) internalClient() client.Client {
+	if authorizing, ok := c.client.(interface {
+		InternalClient() client.WithWatch
+	}); ok {
+		return authorizing.InternalClient()
+	}
+	return c.client
+}
+
+// verifyClaimMappingNotEscalating requires the requester to already hold every
+// permission that mapping a user onto the named project-level Kargo Role's
+// ServiceAccount confers. See VerifyClaimMappingNotEscalating.
+func (c *rolesDatabase) verifyClaimMappingNotEscalating(
+	ctx context.Context,
+	project string,
+	name string,
+) error {
+	return VerifyClaimMappingNotEscalating(
+		ctx,
+		c.authorizer,
+		c.resolver(),
+		c.cfg.GlobalServiceAccountNamespaces,
+		project,
+		name,
+	)
 }
 
 // ResourcesToRole converts the provided ServiceAccount, Role, and RoleBinding
@@ -1083,6 +1164,65 @@ func manageableResources(
 	return role, rb, nil
 }
 
+// apiTokensGVR is how API tokens are named when asking whether a user may
+// manage them. Kubernetes serves no such resource: the name exists only in
+// RBAC rules and in the question asked here.
+var apiTokensGVR = kargoapi.GroupVersion.WithResource(rbacapi.ResourceAPITokens)
+
+// apiTokenClient decides whether the requester (bound to ctx) may perform verb
+// on the named API token in the namespace and, if so, returns the client with
+// which to handle the Secret that holds the token. An empty name addresses the
+// namespace's collection of tokens.
+//
+// The requester needs the verb on API tokens, not on Secrets. An API token is
+// a Kubernetes ServiceAccount token, which Kubernetes keeps in a Secret, but
+// permission to manage Secrets must not be permission to manage tokens: anyone
+// who could create and read a Secret could otherwise issue themselves a token
+// for any role in the Project.
+//
+// SECURITY: the client returned on success is the API server's own. It does
+// NOT ask whether the requester may touch the Secret, because the question
+// asked here stands in for that one. Callers must therefore use it for nothing
+// but the Secret of an API token: a Secret they are creating as one, or an
+// existing Secret that isKargoAPIToken has confirmed to be one. No other
+// Secret may be created, changed, or deleted with it, and nothing about any
+// other Secret may be revealed with it. The one exception cannot be avoided:
+// creating a token under a name that another Secret has reveals that the name
+// is taken.
+//
+// When c.client is not the authorizing client there is no requester to ask
+// about and nothing to bypass, so c.client itself is returned.
+func (c *rolesDatabase) apiTokenClient(
+	ctx context.Context,
+	verb string,
+	namespace string,
+	name string,
+) (client.Client, error) {
+	if c.authorizer == nil {
+		return c.client, nil
+	}
+	if err := c.authorizer.Authorize(
+		ctx,
+		verb,
+		apiTokensGVR,
+		"", // No subresource
+		client.ObjectKey{Namespace: namespace, Name: name},
+	); err != nil {
+		return nil, err
+	}
+	return c.internalClient(), nil
+}
+
+// errAPITokenNotFound returns the error for a named API token that does not
+// exist. A Secret of that name that is not an API token gets the same error,
+// so that these endpoints reveal nothing about other Secrets.
+func errAPITokenNotFound(name string) error {
+	return apierrors.NewNotFound(
+		apiTokensGVR.GroupResource(),
+		name,
+	)
+}
+
 // CreateAPIToken implements RolesDatabase.
 func (c *rolesDatabase) CreateAPIToken(
 	ctx context.Context,
@@ -1095,6 +1235,10 @@ func (c *rolesDatabase) CreateAPIToken(
 	if systemLevel {
 		namespace = c.cfg.KargoNamespace
 	}
+	tokenClient, err := c.apiTokenClient(ctx, "create", namespace, tokenName)
+	if err != nil {
+		return nil, err
+	}
 	sa, _, _, err := c.GetAsResources(ctx, systemLevel, project, roleName)
 	if err != nil {
 		return nil, err
@@ -1106,6 +1250,17 @@ func (c *rolesDatabase) CreateAPIToken(
 				roleName, namespace,
 			),
 		)
+	}
+	// Whoever holds the token is the role's ServiceAccount, so issuing one must
+	// not hand the requester permissions they do not already hold.
+	if err = VerifyAPITokenNotEscalating(
+		ctx,
+		c.authorizer,
+		c.resolver(),
+		namespace,
+		roleName,
+	); err != nil {
+		return nil, err
 	}
 	tokenSecret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -1129,7 +1284,7 @@ func (c *rolesDatabase) CreateAPIToken(
 		Type: corev1.SecretTypeServiceAccountToken,
 	}
 	fmt.Println(tokenSecret.OwnerReferences)
-	if err = c.client.Create(ctx, tokenSecret); err != nil {
+	if err = tokenClient.Create(ctx, tokenSecret); err != nil {
 		return nil, fmt.Errorf(
 			"error creating token Secret %q for ServiceAccount %q in namespace %q: %w",
 			tokenName, roleName, namespace, err,
@@ -1141,8 +1296,8 @@ func (c *rolesDatabase) CreateAPIToken(
 	// want to prematurely return the Secret without its data.
 	tokenSecret, err = c.waitForTokenData(
 		ctx,
-		namespace,
-		tokenName,
+		tokenClient,
+		tokenSecret,
 		5, // Up to five attempts
 	)
 	if err != nil {
@@ -1159,12 +1314,17 @@ func (c *rolesDatabase) CreateAPIToken(
 //
 // It does NOT retry on permanent errors like NotFound, BadRequest, Forbidden,
 // etc.
+//
+// created is the token Secret as Kubernetes returned it when it was created.
+// Only that Secret is read: should a different Secret have taken its name in
+// the meantime, an error is returned and nothing about the other Secret is.
 func (c *rolesDatabase) waitForTokenData(
 	ctx context.Context,
-	namespace string,
-	tokenName string,
+	tokenClient client.Client,
+	created *corev1.Secret,
 	maxAttempts int,
 ) (*corev1.Secret, error) {
+	namespace, tokenName := created.Namespace, created.Name
 	var tokenSecret *corev1.Secret
 	backoff := retry.DefaultBackoff
 	backoff.Steps = maxAttempts
@@ -1187,7 +1347,7 @@ func (c *rolesDatabase) waitForTokenData(
 		},
 		func() error {
 			tokenSecret = &corev1.Secret{}
-			if innerErr := c.client.Get(
+			if innerErr := tokenClient.Get(
 				ctx,
 				client.ObjectKey{
 					Namespace: namespace,
@@ -1196,6 +1356,10 @@ func (c *rolesDatabase) waitForTokenData(
 				tokenSecret,
 			); innerErr != nil {
 				return innerErr
+			}
+			if tokenSecret.UID != created.UID {
+				tokenSecret = nil
+				return errAPITokenNotFound(tokenName)
 			}
 			if _, gotToken := tokenSecret.Data["token"]; !gotToken {
 				return &errTokenNotPopulated{}
@@ -1224,8 +1388,12 @@ func (c *rolesDatabase) DeleteAPIToken(
 	if systemLevel {
 		namespace = c.cfg.KargoNamespace
 	}
+	tokenClient, err := c.apiTokenClient(ctx, "delete", namespace, name)
+	if err != nil {
+		return err
+	}
 	tokenSecret := &corev1.Secret{}
-	if err := c.client.Get(
+	if err = tokenClient.Get(
 		ctx,
 		client.ObjectKey{
 			Namespace: namespace,
@@ -1233,20 +1401,16 @@ func (c *rolesDatabase) DeleteAPIToken(
 		},
 		tokenSecret,
 	); err != nil {
+		if apierrors.IsNotFound(err) {
+			return errAPITokenNotFound(name)
+		}
 		return fmt.Errorf(
 			"error getting token Secret %q in namespace %q: %w", name, namespace, err,
 		)
 	}
-	if tokenSecret.Type != corev1.SecretTypeServiceAccountToken {
-		return apierrors.NewConflict(
-			corev1.SchemeGroupVersion.WithResource("secrets").GroupResource(),
-			name,
-			fmt.Errorf( // nolint: staticcheck
-				"Kubernetes Secret %q in namespace %q is not a service account "+
-					"token",
-				tokenSecret.Name, tokenSecret.Namespace,
-			),
-		)
+	// Any other Secret is none of the requester's business here.
+	if !isKargoAPIToken(tokenSecret) {
+		return errAPITokenNotFound(name)
 	}
 	if _, ok := tokenSecret.Annotations["kubernetes.io/service-account.name"]; !ok {
 		return apierrors.NewConflict(
@@ -1255,17 +1419,6 @@ func (c *rolesDatabase) DeleteAPIToken(
 			fmt.Errorf( // nolint: staticcheck
 				"Kubernetes Secret %q in namespace %q is missing the service account "+
 					"annotation",
-				tokenSecret.Name, tokenSecret.Namespace,
-			),
-		)
-	}
-	if !isKargoAPIToken(tokenSecret) {
-		return apierrors.NewConflict(
-			corev1.SchemeGroupVersion.WithResource("secrets").GroupResource(),
-			name,
-			fmt.Errorf( // nolint: staticcheck
-				"Kubernetes Secret %q in namespace %q is not labeled as a Kargo "+
-					"API token",
 				tokenSecret.Name, tokenSecret.Namespace,
 			),
 		)
@@ -1280,7 +1433,13 @@ func (c *rolesDatabase) DeleteAPIToken(
 			),
 		)
 	}
-	if err := c.client.Delete(ctx, tokenSecret); err != nil {
+	// Delete only the Secret that was just confirmed to be an API token, and
+	// not whatever else may have taken its name since.
+	if err = tokenClient.Delete(
+		ctx,
+		tokenSecret,
+		client.Preconditions{UID: &tokenSecret.UID},
+	); err != nil {
 		return fmt.Errorf(
 			"error deleting token Secret %q in namespace %q: %w",
 			tokenSecret.Name, tokenSecret.Namespace, err,
@@ -1300,8 +1459,12 @@ func (c *rolesDatabase) GetAPIToken(
 	if systemLevel {
 		namespace = c.cfg.KargoNamespace
 	}
+	tokenClient, err := c.apiTokenClient(ctx, "get", namespace, name)
+	if err != nil {
+		return nil, err
+	}
 	tokenSecret := &corev1.Secret{}
-	if err := c.client.Get(
+	if err = tokenClient.Get(
 		ctx,
 		client.ObjectKey{
 			Namespace: namespace,
@@ -1309,18 +1472,16 @@ func (c *rolesDatabase) GetAPIToken(
 		},
 		tokenSecret,
 	); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, errAPITokenNotFound(name)
+		}
 		return nil, fmt.Errorf(
 			"error getting token Secret %q in namespace %q: %w", name, namespace, err,
 		)
 	}
+	// Any other Secret is none of the requester's business here.
 	if !isKargoAPIToken(tokenSecret) {
-		return nil, apierrors.NewBadRequest(
-			fmt.Sprintf(
-				"Kubernetes Secret %q in namespace %q is not labeled as a Kargo "+
-					"API token",
-				tokenSecret.Name, tokenSecret.Namespace,
-			),
-		)
+		return nil, errAPITokenNotFound(name)
 	}
 	redactTokenData(tokenSecret)
 	return tokenSecret, nil
@@ -1337,13 +1498,22 @@ func (c *rolesDatabase) ListAPITokens(
 	if systemLevel {
 		namespace = c.cfg.KargoNamespace
 	}
+	tokenClient, err := c.apiTokenClient(
+		ctx,
+		"list",
+		namespace,
+		"", // The namespace's collection of tokens
+	)
+	if err != nil {
+		return nil, err
+	}
 	if roleName != "" {
-		if _, err := c.Get(ctx, systemLevel, project, roleName); err != nil {
+		if _, err = c.Get(ctx, systemLevel, project, roleName); err != nil {
 			return nil, err
 		}
 	}
 	tokenSecretList := &corev1.SecretList{}
-	if err := c.client.List(
+	if err = tokenClient.List(
 		ctx,
 		tokenSecretList,
 		client.InNamespace(namespace),

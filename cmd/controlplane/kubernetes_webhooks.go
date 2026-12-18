@@ -28,6 +28,8 @@ import (
 	"github.com/akuity/kargo/pkg/webhook/kubernetes/projectconfig"
 	"github.com/akuity/kargo/pkg/webhook/kubernetes/promotion"
 	"github.com/akuity/kargo/pkg/webhook/kubernetes/promotiontask"
+	"github.com/akuity/kargo/pkg/webhook/kubernetes/rolebinding"
+	"github.com/akuity/kargo/pkg/webhook/kubernetes/serviceaccount"
 	"github.com/akuity/kargo/pkg/webhook/kubernetes/stage"
 	"github.com/akuity/kargo/pkg/webhook/kubernetes/warehouse"
 	versionpkg "github.com/akuity/kargo/pkg/x/version"
@@ -164,6 +166,12 @@ func (o *kubernetesWebhooksServerOptions) run(ctx context.Context) error {
 	}
 	if err = promotiontask.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("setup PromotionTask webhook: %w", err)
+	}
+	if err = rolebinding.SetupWebhookWithManager(webhookCfg, mgr); err != nil {
+		return fmt.Errorf("setup RoleBinding webhook: %w", err)
+	}
+	if err = serviceaccount.SetupWebhookWithManager(webhookCfg, mgr); err != nil {
+		return fmt.Errorf("setup ServiceAccount webhook: %w", err)
 	}
 	if err = stage.SetupWebhookWithManager(webhookCfg, mgr); err != nil {
 		return fmt.Errorf("setup Stage webhook: %w", err)

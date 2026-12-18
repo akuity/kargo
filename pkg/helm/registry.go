@@ -5,10 +5,15 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/hashicorp/go-cleanhttp"
+	"github.com/kelseyhightower/envconfig"
 	"helm.sh/helm/v3/pkg/registry"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -17,6 +22,29 @@ import (
 
 	"github.com/akuity/kargo/pkg/x/version"
 )
+
+// RegistryConfig is configuration for access to OCI chart registries.
+type RegistryConfig struct {
+	// PlainHTTPHosts lists hosts that may serve plain HTTP in addition to
+	// loopback IP literals. Each must match host[:port] in the oci:// URL
+	// exactly.
+	PlainHTTPHosts []string `envconfig:"PLAIN_HTTP_CHART_REGISTRIES"`
+}
+
+// RegistryConfigFromEnv returns a RegistryConfig populated from environment
+// variables. Blank entries are dropped and the rest trimmed.
+func RegistryConfigFromEnv() RegistryConfig {
+	cfg := RegistryConfig{}
+	envconfig.MustProcess("", &cfg)
+	hosts := make([]string, 0, len(cfg.PlainHTTPHosts))
+	for _, h := range cfg.PlainHTTPHosts {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	cfg.PlainHTTPHosts = hosts
+	return cfg
+}
 
 // NewRegistryClient creates a new registry client using the provided authorizer.
 // This can be combined with an EphemeralAuthorizer to create a client that
@@ -48,10 +76,12 @@ type EphemeralAuthorizer struct {
 // NewEphemeralAuthorizer creates a new EphemeralAuthorizer with an in-memory
 // credentials store. This authorizer does not persist credentials to disk and
 // is suitable for temporary operations where you do not want to store
-// credentials permanently.
-func NewEphemeralAuthorizer() *EphemeralAuthorizer {
+// credentials permanently. cfg controls which hosts may serve plain HTTP.
+func NewEphemeralAuthorizer(cfg RegistryConfig) *EphemeralAuthorizer {
 	httpClient := cleanhttp.DefaultClient()
-	httpClient.Transport = retry.NewTransport(newTransport(httpClient.Transport))
+	httpClient.Transport = retry.NewTransport(
+		newTransport(httpClient.Transport, cfg),
+	)
 
 	store := credentials.NewMemoryStore()
 
@@ -90,22 +120,33 @@ func (a *EphemeralAuthorizer) Login(ctx context.Context, host, username, passwor
 
 // fallbackTransport is a custom HTTP transport that allows for retrying
 // requests that fail with a TLS RecordHeaderError by switching from HTTPS to
-// HTTP.
+// HTTP. It does so only for a host that is a loopback IP literal or is listed
+// in its RegistryConfig. A request to any other host is never retried over
+// plain HTTP, so an endpoint answering in plaintext can never select plain
+// HTTP for that host. Skipping TLS verification does not change this: it
+// accepts any certificate, but still requires TLS.
 //
-// This was the default behavior for ORAS v1, but was removed in v2. We keep
-// this transport to maintain compatibility with existing workflows that
-// expect this behavior.
+// The transport remembers each host it has switched to plain HTTP, so every
+// later request it carries for that host, including a login, uses the same
+// scheme.
+//
+// Retrying over HTTP was the default behavior for ORAS v1, but was removed in
+// v2. We keep this transport to maintain compatibility with existing
+// workflows that expect this behavior.
 type fallbackTransport struct {
 	Base      http.RoundTripper
+	cfg       RegistryConfig
 	httpHosts sync.Map
 }
 
 // newTransport creates a new fallbackTransport with the provided base
 // round tripper. It initializes the transport with a sync.Map to track hosts
-// that should be retried with HTTP instead of HTTPS.
-func newTransport(base http.RoundTripper) *fallbackTransport {
+// that should be retried with HTTP instead of HTTPS. cfg controls which hosts
+// may serve plain HTTP.
+func newTransport(base http.RoundTripper, cfg RegistryConfig) *fallbackTransport {
 	return &fallbackTransport{
 		Base: base,
+		cfg:  cfg,
 	}
 }
 
@@ -123,7 +164,7 @@ func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	}
 
 	resp, err := t.Base.RoundTrip(req)
-	if err != nil && req.URL.Scheme == httpsScheme {
+	if err != nil && req.URL.Scheme == httpsScheme && t.plainHTTPAllowed(host) {
 		var tlsErr tls.RecordHeaderError
 		if errors.As(err, &tlsErr) {
 			if string(tlsErr.RecordHeader[:]) == "HTTP/" {
@@ -134,4 +175,19 @@ func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		}
 	}
 	return resp, err
+}
+
+// plainHTTPAllowed reports whether host is listed in cfg.PlainHTTPHosts or is
+// a loopback IP literal. Names are not resolved.
+func (t *fallbackTransport) plainHTTPAllowed(host string) bool {
+	if slices.ContainsFunc(t.cfg.PlainHTTPHosts, func(h string) bool {
+		return strings.EqualFold(h, host)
+	}) {
+		return true
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && addr.IsLoopback()
 }

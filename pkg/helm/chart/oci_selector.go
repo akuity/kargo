@@ -23,6 +23,7 @@ type ociSelector struct {
 func newOCISelector(
 	sub kargoapi.ChartSubscription,
 	creds *helm.Credentials,
+	registryCfg helm.RegistryConfig,
 ) (Selector, error) {
 	base, err := newBaseSelector(sub)
 	if err != nil {
@@ -35,7 +36,7 @@ func newOCISelector(
 			fmt.Errorf("error parsing repository URL %q: %w", sub.RepoURL, err)
 	}
 
-	authorizer := helm.NewEphemeralAuthorizer()
+	authorizer := helm.NewEphemeralAuthorizer(registryCfg)
 	if creds != nil {
 		if err = authorizer.Login(context.Background(), ref.Host(), creds.Username, creds.Password); err != nil {
 			return nil, fmt.Errorf(

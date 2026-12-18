@@ -111,6 +111,10 @@ rules:
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
+      # clusterrolebindings and clusterroles are read by the escalation check on
+      # ServiceAccounts carrying OIDC claim annotations.
+      - clusterrolebindings
+      - clusterroles
       - rolebindings
       - roles
     verbs:

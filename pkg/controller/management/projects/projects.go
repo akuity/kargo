@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +23,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	rbacapi "github.com/akuity/kargo/api/rbac/v1alpha1"
-	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/conditions"
@@ -30,6 +30,7 @@ import (
 	"github.com/akuity/kargo/pkg/kubeclient"
 	"github.com/akuity/kargo/pkg/kubernetes"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/rbac/defaultroles"
 )
 
 const (
@@ -151,6 +152,19 @@ type reconciler struct {
 		...client.CreateOption,
 	) error
 
+	getRoleFn func(
+		context.Context,
+		client.ObjectKey,
+		client.Object,
+		...client.GetOption,
+	) error
+
+	updateRoleFn func(
+		context.Context,
+		client.Object,
+		...client.UpdateOption,
+	) error
+
 	createRoleBindingFn func(
 		context.Context,
 		client.Object,
@@ -189,6 +203,12 @@ func SetupReconcilerWithManager(
 	kargoMgr manager.Manager,
 	cfg ReconcilerConfig,
 ) error {
+	r := newReconciler(kargoMgr.GetClient(), cfg)
+	// Roles are read directly from the API server and not through the
+	// manager's cache. Nothing else here reads a Role, and one read per
+	// reconciliation is no reason to watch every Role in the cluster.
+	r.getRoleFn = kargoMgr.GetAPIReader().Get
+
 	c, err := ctrl.NewControllerManagedBy(kargoMgr).
 		For(&kargoapi.Project{}).
 		WithEventFilter(
@@ -200,7 +220,7 @@ func SetupReconcilerWithManager(
 			},
 		).
 		WithOptions(controller.CommonOptions(cfg.MaxConcurrentReconciles)).
-		Build(newReconciler(kargoMgr.GetClient(), cfg))
+		Build(r)
 	if err != nil {
 		return fmt.Errorf("error creating Project reconciler: %w", err)
 	}
@@ -255,6 +275,8 @@ func newReconciler(kubeClient client.Client, cfg ReconcilerConfig) *reconciler {
 	r.ensureExtendedPermissionsFn = r.ensureExtendedPermissions
 	r.createServiceAccountFn = r.client.Create
 	r.createRoleFn = r.client.Create
+	r.getRoleFn = r.client.Get
+	r.updateRoleFn = r.client.Update
 	r.createRoleBindingFn = r.client.Create
 	r.createClusterRoleFn = r.client.Create
 	r.createClusterRoleBindingFn = r.client.Create
@@ -788,16 +810,82 @@ func (r *reconciler) ensureControllerPermissions(
 	return nil
 }
 
+// ensureAPITokensRule adds the rule that permits managing API tokens to the
+// existing Role that adminRole names, unless that Role already grants what the
+// rule does.
+//
+// An existing default Role is otherwise left exactly as it is found, whatever
+// has been made of its rules since it was created. This one rule is the
+// exception because the API server requires it of anyone who manages API
+// tokens: in a Project whose admin Role lacks it, no one can. Nothing else
+// about the existing Role is changed.
+func (r *reconciler) ensureAPITokensRule(
+	ctx context.Context,
+	adminRole *rbacv1.Role,
+) error {
+	existing := &rbacv1.Role{}
+	if err := r.getRoleFn(
+		ctx,
+		client.ObjectKeyFromObject(adminRole),
+		existing,
+	); err != nil {
+		return fmt.Errorf(
+			"error getting Role %q in project namespace %q: %w",
+			adminRole.Name, adminRole.Namespace, err,
+		)
+	}
+	rule := defaultroles.APITokensRule()
+	if rulesGrant(existing.Rules, rule) {
+		return nil
+	}
+	existing.Rules = append(existing.Rules, rule)
+	if err := r.updateRoleFn(ctx, existing); err != nil {
+		return fmt.Errorf(
+			"error updating Role %q in project namespace %q: %w",
+			adminRole.Name, adminRole.Namespace, err,
+		)
+	}
+	logging.LoggerFromContext(ctx).Debug(
+		"added API tokens rule to Role in project namespace",
+		"name", adminRole.Name,
+		"namespace", adminRole.Namespace,
+	)
+	return nil
+}
+
+// rulesGrant returns whether rules grant every verb of wanted on every
+// resource of wanted in every API group of wanted. A rule limited to named
+// resources grants nothing here.
+func rulesGrant(rules []rbacv1.PolicyRule, wanted rbacv1.PolicyRule) bool {
+	for _, group := range wanted.APIGroups {
+		for _, resource := range wanted.Resources {
+			for _, verb := range wanted.Verbs {
+				if !slices.ContainsFunc(rules, func(rule rbacv1.PolicyRule) bool {
+					return len(rule.ResourceNames) == 0 &&
+						containsOrAll(rule.APIGroups, group, rbacv1.APIGroupAll) &&
+						containsOrAll(rule.Resources, resource, rbacv1.ResourceAll) &&
+						containsOrAll(rule.Verbs, verb, rbacv1.VerbAll)
+				}) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// containsOrAll returns whether values contains value or the wildcard all.
+func containsOrAll(values []string, value string, all string) bool {
+	return slices.Contains(values, value) || slices.Contains(values, all)
+}
+
 func (r *reconciler) ensureDefaultUserRoles(
 	ctx context.Context,
 	project *kargoapi.Project,
 ) error {
 	logger := logging.LoggerFromContext(ctx).WithValues("project", project.Name)
 
-	const adminRoleName = "kargo-admin"
-	const viewerRoleName = "kargo-viewer"
-	const promoterRoleName = "kargo-promoter"
-	allRoles := []string{adminRoleName, viewerRoleName, promoterRoleName}
+	allRoles := defaultroles.Names()
 	saAnnotations := map[string]string{
 		rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
 	}
@@ -839,141 +927,22 @@ func (r *reconciler) ensureDefaultUserRoles(
 		}
 	}
 
-	roles := []*rbacv1.Role{
-		{
+	roles := make([]*rbacv1.Role, len(allRoles))
+	for i, roleName := range allRoles {
+		rules, err := defaultroles.Rules(ctx, roleName)
+		if err != nil {
+			return err
+		}
+		roles[i] = &rbacv1.Role{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      adminRoleName,
+				Name:      roleName,
 				Namespace: project.Name,
 				Annotations: map[string]string{
 					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
 				},
 			},
-			Rules: []rbacv1.PolicyRule{
-				{ // For viewing events; no need to create, edit, or delete them
-					APIGroups: []string{""},
-					Resources: []string{"events"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // For managing project-level access, credentials, and other config
-					APIGroups: []string{""},
-					Resources: []string{"configmaps", "secrets", "serviceaccounts"},
-					Verbs:     []string{"*"},
-				},
-				{ // For managing project-level access
-					APIGroups: []string{rbacv1.SchemeGroupVersion.Group},
-					Resources: []string{"rolebindings", "roles"},
-					Verbs:     []string{"*"},
-				},
-				{ // Full access to all mutable Kargo resource types
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"freights", "stages", "warehouses", "projectconfigs"},
-					Verbs:     []string{"*"},
-				},
-				{ // Promote permission on all stages
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"stages"},
-					Verbs:     []string{"promote"},
-				},
-				{ // Nearly full access to all Promotions, but they are immutable
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"promotions"},
-					Verbs:     []string{"create", "delete", "get", "list", "watch", "patch"},
-				},
-				{ // Manual approvals involve patching Freight status
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"freights/status"},
-					Verbs:     []string{"patch"},
-				},
-				{
-					// View and delete AnalysisRuns
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysisruns"},
-					Verbs:     []string{"delete", "get", "list", "watch"},
-				},
-				{ // Full access to AnalysisTemplates
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysistemplates"},
-					Verbs:     []string{"*"},
-				},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      viewerRoleName,
-				Namespace: project.Name,
-				Annotations: map[string]string{
-					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
-				},
-			},
-			Rules: []rbacv1.PolicyRule{
-				{
-					APIGroups: []string{""},
-					Resources: []string{"configmaps", "events", "serviceaccounts"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{
-					APIGroups: []string{rbacv1.SchemeGroupVersion.Group},
-					Resources: []string{"rolebindings", "roles"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"freights", "promotions", "stages", "warehouses", "projectconfigs"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysisruns", "analysistemplates"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      promoterRoleName,
-				Namespace: project.Name,
-				Annotations: map[string]string{
-					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
-				},
-			},
-			Rules: []rbacv1.PolicyRule{
-				{ // For viewing configmaps, events, and serviceaccounts
-					APIGroups: []string{""},
-					Resources: []string{"configmaps", "events", "serviceaccounts"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // For viewing project-level access
-					APIGroups: []string{rbacv1.SchemeGroupVersion.Group},
-					Resources: []string{"rolebindings", "roles"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // View access to Kargo resources
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"freights", "stages", "warehouses", "projectconfigs"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // Promote permission on all stages
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"stages"},
-					Verbs:     []string{"promote"},
-				},
-				{ // Can create and view promotions
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"promotions"},
-					Verbs:     []string{"create", "get", "list", "watch"},
-				},
-				{ // Manual approvals involve patching Freight status
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"freights/status"},
-					Verbs:     []string{"patch"},
-				},
-				{ // View AnalysisRuns and AnalysisTemplates
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysisruns", "analysistemplates"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-			},
-		},
+			Rules: rules,
+		}
 	}
 	for _, role := range roles {
 		roleLogger := logger.WithValues(
@@ -983,6 +952,11 @@ func (r *reconciler) ensureDefaultUserRoles(
 		if err := r.createRoleFn(ctx, role); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				roleLogger.Debug("Role already exists in project namespace")
+				if role.Name == defaultroles.AdminRoleName {
+					if err = r.ensureAPITokensRule(ctx, role); err != nil {
+						return err
+					}
+				}
 				continue
 			}
 			return fmt.Errorf(
@@ -1037,20 +1011,13 @@ func (r *reconciler) ensureDefaultUserRoles(
 	// This ClusterRole allows those bound to it to update and delete one specific
 	// Project. This is necessary since Projects are cluster-scoped, meaning this
 	// permission cannot be defined anywhere except at the cluster-level.
-	crName := kubernetes.ShortenResourceName(
-		fmt.Sprintf("kargo-project-admin-%s", project.Name),
-	)
+	crName := defaultroles.ProjectAdminClusterRoleName(project.Name)
 	crLogger := logger.WithValues("name", crName)
 	if err := r.createClusterRoleFn(
 		ctx,
 		&rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{Name: crName},
-			Rules: []rbacv1.PolicyRule{{
-				APIGroups:     []string{kargoapi.GroupVersion.Group},
-				Resources:     []string{"projects"},
-				ResourceNames: []string{project.Name},
-				Verbs:         []string{"delete", "update"},
-			}},
+			Rules:      defaultroles.ProjectAdminClusterRules(project.Name),
 		},
 	); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
@@ -1074,7 +1041,7 @@ func (r *reconciler) ensureDefaultUserRoles(
 			},
 			Subjects: []rbacv1.Subject{{
 				Kind:      "ServiceAccount",
-				Name:      adminRoleName,
+				Name:      defaultroles.AdminRoleName,
 				Namespace: project.Name,
 			}},
 		},

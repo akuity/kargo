@@ -17,6 +17,7 @@ import (
 const stepKindHelmUpdateChart = "helm-update-chart"
 
 func init() {
+	registryCfg := helm.RegistryConfigFromEnv()
 	promotion.DefaultStepRunnerRegistry.MustRegister(
 		promotion.StepRunnerRegistration{
 			Name: stepKindHelmUpdateChart,
@@ -25,7 +26,11 @@ func init() {
 					promotion.StepCapabilityAccessCredentials,
 				},
 			},
-			Value: newHelmChartUpdater,
+			Value: func(
+				caps promotion.StepRunnerCapabilities,
+			) promotion.StepRunner {
+				return newHelmChartUpdater(caps, registryCfg)
+			},
 		},
 	)
 }
@@ -35,13 +40,18 @@ func init() {
 type helmChartUpdater struct {
 	schemaLoader gojsonschema.JSONLoader
 	credsDB      credentials.Database
+	registryCfg  helm.RegistryConfig
 }
 
 // newHelmChartUpdater returns an implementation of the promotion.StepRunner
 // interface that updates the dependencies of a Helm chart.
-func newHelmChartUpdater(caps promotion.StepRunnerCapabilities) promotion.StepRunner {
+func newHelmChartUpdater(
+	caps promotion.StepRunnerCapabilities,
+	registryCfg helm.RegistryConfig,
+) promotion.StepRunner {
 	return &helmChartUpdater{
 		credsDB:      caps.CredsDB,
+		registryCfg:  registryCfg,
 		schemaLoader: getConfigSchemaLoader(stepKindHelmUpdateChart),
 	}
 }
@@ -83,7 +93,12 @@ func (h *helmChartUpdater) run(
 			fmt.Errorf("failed to check chart path %q: %w", cfg.Path, err)
 	}
 
-	manager, err := helm.NewEphemeralDependencyManager(h.credsDB, stepCtx.Project, stepCtx.WorkDir)
+	manager, err := helm.NewEphemeralDependencyManager(
+		h.credsDB,
+		h.registryCfg,
+		stepCtx.Project,
+		stepCtx.WorkDir,
+	)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 			fmt.Errorf("failed to create Helm dependency manager: %w", err)

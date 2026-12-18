@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/kubernetes"
+	"github.com/akuity/kargo/pkg/rbac/defaultroles"
 )
 
 func TestNewReconciler(t *testing.T) {
@@ -45,6 +47,8 @@ func TestNewReconciler(t *testing.T) {
 	require.NotNil(t, r.ensureExtendedPermissionsFn)
 	require.NotNil(t, r.createServiceAccountFn)
 	require.NotNil(t, r.createRoleFn)
+	require.NotNil(t, r.getRoleFn)
+	require.NotNil(t, r.updateRoleFn)
 	require.NotNil(t, r.createRoleBindingFn)
 	require.NotNil(t, r.createClusterRoleFn)
 	require.NotNil(t, r.createClusterRoleBindingFn)
@@ -1754,6 +1758,17 @@ func TestReconciler_ensureDefaultUserRoles(t *testing.T) {
 				) error {
 					return apierrors.NewAlreadyExists(schema.GroupResource{}, "")
 				},
+				getRoleFn: func(
+					_ context.Context,
+					_ client.ObjectKey,
+					obj client.Object,
+					_ ...client.GetOption,
+				) error {
+					role, ok := obj.(*rbacv1.Role)
+					require.True(t, ok)
+					role.Rules = []rbacv1.PolicyRule{defaultroles.APITokensRule()}
+					return nil
+				},
 				createRoleBindingFn: func(
 					context.Context,
 					client.Object,
@@ -2591,6 +2606,376 @@ func Test_shouldKeepNamespace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			result := shouldKeepNamespace(testCase.project, testCase.namespace)
 			require.Equal(t, testCase.expected, result)
+		})
+	}
+}
+
+func TestReconciler_ensureDefaultUserRoles_noEscalation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, rbacv1.AddToScheme(scheme))
+
+	createdRoles := map[string]*rbacv1.Role{}
+	r := &reconciler{
+		client: fake.NewClientBuilder().WithScheme(scheme).Build(),
+		createServiceAccountFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+		createRoleFn: func(
+			_ context.Context,
+			obj client.Object,
+			_ ...client.CreateOption,
+		) error {
+			role, ok := obj.(*rbacv1.Role)
+			require.True(t, ok)
+			createdRoles[role.Name] = role
+			return nil
+		},
+		createRoleBindingFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+		createClusterRoleFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+		createClusterRoleBindingFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+	}
+
+	require.NoError(
+		t,
+		r.ensureDefaultUserRoles(
+			t.Context(),
+			&kargoapi.Project{ObjectMeta: metav1.ObjectMeta{Name: "test-project"}},
+		),
+	)
+	// Regression test for GHSA-vrpf-cgcp-7j2q: "*" includes "escalate" and
+	// "bind" on roles and rolebindings, which let a holder of a Kubernetes
+	// credential for the role's ServiceAccount grant itself any permission in
+	// the Project's namespace by going straight to the Kubernetes API. On
+	// serviceaccounts, "*" includes "impersonate", which no default role needs.
+	for _, roleName := range []string{"kargo-admin", "kargo-promoter", "kargo-viewer"} {
+		t.Run(roleName+"/no escalate, bind or impersonate", func(t *testing.T) {
+			role := createdRoles[roleName]
+			require.NotNil(t, role)
+			for _, rule := range role.Rules {
+				var forbidden []string
+				switch {
+				case slices.Contains(rule.APIGroups, rbacv1.SchemeGroupVersion.Group):
+					forbidden = []string{"*", "escalate", "bind"}
+				case slices.Contains(rule.APIGroups, "") &&
+					slices.Contains(rule.Resources, "serviceaccounts"):
+					forbidden = []string{"*", "impersonate"}
+				}
+				for _, verb := range forbidden {
+					require.NotContains(t, rule.Verbs, verb)
+				}
+			}
+		})
+	}
+}
+
+func TestReconciler_ensureDefaultUserRoles_existingRoles(t *testing.T) {
+	const testProject = "fake-project"
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, rbacv1.AddToScheme(scheme))
+
+	// What someone made of the default Roles after they were created
+	handEdited := []rbacv1.PolicyRule{{
+		APIGroups: []string{kargoapi.GroupVersion.Group},
+		Resources: []string{"stages"},
+		Verbs:     []string{"get"},
+	}}
+	existingRole := func(name string) *rbacv1.Role {
+		return &rbacv1.Role{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: testProject,
+				Name:      name,
+				Labels:    map[string]string{"edited-by": "someone"},
+			},
+			Rules: handEdited,
+		}
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		existingRole(defaultroles.AdminRoleName),
+		existingRole(defaultroles.ViewerRoleName),
+		existingRole(defaultroles.PromoterRoleName),
+	).Build()
+
+	getRole := func(name string) *rbacv1.Role {
+		role := &rbacv1.Role{}
+		require.NoError(
+			t,
+			c.Get(
+				t.Context(),
+				client.ObjectKey{Namespace: testProject, Name: name},
+				role,
+			),
+		)
+		return role
+	}
+	viewerBefore := getRole(defaultroles.ViewerRoleName)
+	promoterBefore := getRole(defaultroles.PromoterRoleName)
+
+	require.NoError(
+		t,
+		newReconciler(c, ReconcilerConfig{}).ensureDefaultUserRoles(
+			t.Context(),
+			&kargoapi.Project{ObjectMeta: metav1.ObjectMeta{Name: testProject}},
+		),
+	)
+
+	// The admin Role gained the one rule and is otherwise as it was found.
+	admin := getRole(defaultroles.AdminRoleName)
+	require.Equal(
+		t,
+		append(slices.Clone(handEdited), defaultroles.APITokensRule()),
+		admin.Rules,
+	)
+	require.Equal(t, map[string]string{"edited-by": "someone"}, admin.Labels)
+	require.Empty(t, admin.Annotations)
+
+	// No other default Role was touched.
+	require.Equal(t, viewerBefore, getRole(defaultroles.ViewerRoleName))
+	require.Equal(t, promoterBefore, getRole(defaultroles.PromoterRoleName))
+
+	// Doing it all again changes nothing.
+	resourceVersion := admin.ResourceVersion
+	require.NoError(
+		t,
+		newReconciler(c, ReconcilerConfig{}).ensureDefaultUserRoles(
+			t.Context(),
+			&kargoapi.Project{ObjectMeta: metav1.ObjectMeta{Name: testProject}},
+		),
+	)
+	require.Equal(
+		t,
+		resourceVersion,
+		getRole(defaultroles.AdminRoleName).ResourceVersion,
+	)
+}
+
+func TestReconciler_ensureAPITokensRule(t *testing.T) {
+	adminRole := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "fake-project",
+		Name:      defaultroles.AdminRoleName,
+	}}
+	otherRule := rbacv1.PolicyRule{
+		APIGroups: []string{""},
+		Resources: []string{"secrets"},
+		Verbs:     []string{"get"},
+	}
+	testCases := []struct {
+		name     string
+		existing []rbacv1.PolicyRule
+		getErr   error
+		updErr   error
+		assert   func(t *testing.T, updated *rbacv1.Role, err error)
+	}{
+		{
+			name:   "error getting Role",
+			getErr: errors.New("something went wrong"),
+			assert: func(t *testing.T, updated *rbacv1.Role, err error) {
+				require.ErrorContains(t, err, "error getting Role")
+				require.ErrorContains(t, err, "something went wrong")
+				require.Nil(t, updated)
+			},
+		},
+		{
+			name:     "Role already has the rule",
+			existing: []rbacv1.PolicyRule{otherRule, defaultroles.APITokensRule()},
+			assert: func(t *testing.T, updated *rbacv1.Role, err error) {
+				require.NoError(t, err)
+				require.Nil(t, updated)
+			},
+		},
+		{
+			name: "Role grants the same by wildcard",
+			existing: []rbacv1.PolicyRule{{
+				APIGroups: []string{rbacv1.APIGroupAll},
+				Resources: []string{rbacv1.ResourceAll},
+				Verbs:     []string{rbacv1.VerbAll},
+			}},
+			assert: func(t *testing.T, updated *rbacv1.Role, err error) {
+				require.NoError(t, err)
+				require.Nil(t, updated)
+			},
+		},
+		{
+			name:     "Role lacks the rule",
+			existing: []rbacv1.PolicyRule{otherRule},
+			assert: func(t *testing.T, updated *rbacv1.Role, err error) {
+				require.NoError(t, err)
+				require.NotNil(t, updated)
+				require.Equal(
+					t,
+					[]rbacv1.PolicyRule{otherRule, defaultroles.APITokensRule()},
+					updated.Rules,
+				)
+			},
+		},
+		{
+			name: "Role grants only some of the verbs",
+			existing: []rbacv1.PolicyRule{{
+				APIGroups: []string{kargoapi.GroupVersion.Group},
+				Resources: []string{rbacapi.ResourceAPITokens},
+				Verbs:     []string{"get", "list"},
+			}},
+			assert: func(t *testing.T, updated *rbacv1.Role, err error) {
+				require.NoError(t, err)
+				require.NotNil(t, updated)
+				require.Len(t, updated.Rules, 2)
+				require.Equal(t, defaultroles.APITokensRule(), updated.Rules[1])
+			},
+		},
+		{
+			name:     "error updating Role",
+			existing: []rbacv1.PolicyRule{otherRule},
+			updErr:   errors.New("something went wrong"),
+			assert: func(t *testing.T, _ *rbacv1.Role, err error) {
+				require.ErrorContains(t, err, "error updating Role")
+				require.ErrorContains(t, err, "something went wrong")
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var updated *rbacv1.Role
+			r := &reconciler{
+				getRoleFn: func(
+					_ context.Context,
+					key client.ObjectKey,
+					obj client.Object,
+					_ ...client.GetOption,
+				) error {
+					require.Equal(t, client.ObjectKeyFromObject(adminRole), key)
+					if testCase.getErr != nil {
+						return testCase.getErr
+					}
+					role, ok := obj.(*rbacv1.Role)
+					require.True(t, ok)
+					role.ObjectMeta = adminRole.ObjectMeta
+					role.Rules = testCase.existing
+					return nil
+				},
+				updateRoleFn: func(
+					_ context.Context,
+					obj client.Object,
+					_ ...client.UpdateOption,
+				) error {
+					if testCase.updErr != nil {
+						return testCase.updErr
+					}
+					var ok bool
+					updated, ok = obj.(*rbacv1.Role)
+					require.True(t, ok)
+					return nil
+				},
+			}
+			testCase.assert(t, updated, r.ensureAPITokensRule(t.Context(), adminRole))
+		})
+	}
+}
+
+func Test_rulesGrant(t *testing.T) {
+	wanted := defaultroles.APITokensRule()
+	testCases := []struct {
+		name     string
+		rules    []rbacv1.PolicyRule
+		expected bool
+	}{
+		{
+			name:     "no rules",
+			expected: false,
+		},
+		{
+			name:     "the rule itself",
+			rules:    []rbacv1.PolicyRule{wanted},
+			expected: true,
+		},
+		{
+			name: "the verbs spread over two rules",
+			rules: []rbacv1.PolicyRule{
+				{
+					APIGroups: wanted.APIGroups,
+					Resources: wanted.Resources,
+					Verbs:     []string{"create", "delete"},
+				},
+				{
+					APIGroups: wanted.APIGroups,
+					Resources: wanted.Resources,
+					Verbs:     []string{"get", "list"},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "a verb missing",
+			rules: []rbacv1.PolicyRule{{
+				APIGroups: wanted.APIGroups,
+				Resources: wanted.Resources,
+				Verbs:     []string{"create", "delete", "get"},
+			}},
+			expected: false,
+		},
+		{
+			name: "the resource in another API group",
+			rules: []rbacv1.PolicyRule{{
+				APIGroups: []string{""},
+				Resources: wanted.Resources,
+				Verbs:     wanted.Verbs,
+			}},
+			expected: false,
+		},
+		{
+			name: "another resource",
+			rules: []rbacv1.PolicyRule{{
+				APIGroups: wanted.APIGroups,
+				Resources: []string{"stages"},
+				Verbs:     wanted.Verbs,
+			}},
+			expected: false,
+		},
+		{
+			name: "wildcards",
+			rules: []rbacv1.PolicyRule{{
+				APIGroups: []string{rbacv1.APIGroupAll},
+				Resources: []string{rbacv1.ResourceAll},
+				Verbs:     []string{rbacv1.VerbAll},
+			}},
+			expected: true,
+		},
+		{
+			name: "limited to named resources",
+			rules: []rbacv1.PolicyRule{{
+				APIGroups:     wanted.APIGroups,
+				Resources:     wanted.Resources,
+				ResourceNames: []string{"one-token"},
+				Verbs:         wanted.Verbs,
+			}},
+			expected: false,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expected, rulesGrant(testCase.rules, wanted))
 		})
 	}
 }

@@ -3,6 +3,7 @@ package rbac
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -10,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 )
 
@@ -24,10 +26,10 @@ func splitResourceType(resourceType string) (resource, subresource string) {
 // verifyRulesNotEscalating returns an error unless the user bound to the context
 // already holds every permission described by the provided rules in the given
 // namespace. It is used when creating or replacing a Role's rules, when granting
-// a permission to a Role, and (via verifyBindingNotEscalating) when binding a
-// user to a Role. A nil authorizer (tests, or non-authorizing local mode)
-// disables the check. As a convenience, it also returns the normalized rules to
-// avoid the caller having to normalize them again for storage in the Role.
+// a permission to a Role, and (via VerifyClaimMappingNotEscalating) when binding
+// a user to a Role. A nil authorizer disables the check. As a convenience, it
+// also returns the normalized rules to avoid the caller having to normalize
+// them again for storage in the Role.
 //
 // The rules are normalized first, which reduces them to atomic permissions -- one
 // API group, one resource, at most one resource name, with "*" verbs expanded --
@@ -54,6 +56,12 @@ func verifyRulesNotEscalating(
 		resourceType := rule.Resources[0]
 		resource, subresource := splitResourceType(resourceType)
 		gvr := schema.GroupVersionResource{Group: rule.APIGroups[0], Resource: resource}
+		if gvr.Group == kargoapi.GroupVersion.Group {
+			// The authorizer considers the ServiceAccounts in a Project's
+			// namespace, when asked about the Project itself, only if the
+			// question names the Project's full group, version and resource.
+			gvr.Version = kargoapi.GroupVersion.Version
+		}
 		var name string
 		if len(rule.ResourceNames) > 0 {
 			name = rule.ResourceNames[0]
@@ -70,32 +78,110 @@ func verifyRulesNotEscalating(
 	return normalized, nil
 }
 
-// verifyBindingNotEscalating verifies that the requester already holds every
-// permission conferred by the Roles bound to the given Kargo Role's
-// ServiceAccount. It is used when binding a user's identity to a Kargo Role via
-// claim annotations (GrantRoleToUsers): doing so maps that identity onto the
-// ServiceAccount and grants it all of the Role's permissions, so a requester
-// must not be able to confer more than they themselves hold. A nil authorizer
-// disables the check.
-//
-// Only the namespaced Roles are considered: callers reach this after
-// manageableResources, which rejects ServiceAccounts bound to ClusterRoles, so
-// any ClusterRoles are excluded here.
-func verifyBindingNotEscalating(
+// wildcardEscalationVerbs lists, by resource, the verbs Kubernetes treats as
+// privilege escalation: binding or escalating a Role, and impersonating an
+// identity. A "*" verb on one of these resources includes them, but
+// NormalizePolicyRules does not expand "*" to them.
+var wildcardEscalationVerbs = map[schema.GroupResource][]string{
+	{Group: rbacv1.GroupName, Resource: "roles"}:        {"bind", "escalate"},
+	{Group: rbacv1.GroupName, Resource: "clusterroles"}: {"bind", "escalate"},
+	{Group: "", Resource: "serviceaccounts"}:            {"impersonate"},
+	{Group: "", Resource: "users"}:                      {"impersonate"},
+	{Group: "", Resource: "groups"}:                     {"impersonate"},
+}
+
+// verifyRulesAsWrittenNotEscalating is verifyRulesNotEscalating for rules that
+// confer authority exactly as written -- a Role stored without normalization,
+// or the Role a binding or claim mapping confers -- rather than as
+// NormalizePolicyRules expands them. Kubernetes reads such a "*" verb as every
+// verb, so where it applies to a resource in wildcardEscalationVerbs, the user
+// bound to the context must also hold those verbs. A nil authorizer disables
+// the check.
+func verifyRulesAsWrittenNotEscalating(
 	ctx context.Context,
 	authz kubernetes.Authorizer,
 	namespace string,
-	roles []rbacv1.Role,
+	rules []rbacv1.PolicyRule,
 ) error {
+	// A wildcard resource is refused. A wildcard API group is not.
+	if hasWildcardResources(rules) {
+		return apierrors.NewBadRequest(
+			"a rule for " + wildcardResourcesDesc + " cannot be compared with " +
+				"the requester's own permissions; it must name the resource " +
+				"types it applies to instead",
+		)
+	}
+	if _, err := verifyRulesNotEscalating(ctx, authz, namespace, rules); err != nil {
+		return err
+	}
 	if authz == nil {
 		return nil
 	}
-	var rules []rbacv1.PolicyRule
-	for _, role := range roles {
-		rules = append(rules, role.Rules...)
+	for _, rule := range rules {
+		if !slices.Contains(rule.Verbs, rbacv1.VerbAll) {
+			continue
+		}
+		names := rule.ResourceNames
+		if len(names) == 0 {
+			names = []string{""}
+		}
+		for _, group := range rule.APIGroups {
+			for _, resourceType := range rule.Resources {
+				resource, subresource := splitResourceType(resourceType)
+				if subresource != "" {
+					continue
+				}
+				gvr := schema.GroupVersionResource{Group: group, Resource: resource}
+				for _, verb := range wildcardEscalationVerbsFor(group, resource) {
+					for _, name := range names {
+						if err := authorizeGrant(
+							ctx,
+							authz,
+							verb,
+							gvr,
+							"", // No subresource
+							client.ObjectKey{Namespace: namespace, Name: name},
+							resourceType,
+						); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
 	}
-	_, err := verifyRulesNotEscalating(ctx, authz, namespace, rules)
-	return err
+	return nil
+}
+
+// wildcardResourcesDesc is how error messages name the wildcard resource.
+const wildcardResourcesDesc = `every resource type ("*")`
+
+// hasWildcardResources returns whether any of rules applies to every resource
+// type, or to a subresource of every resource type. What such a rule grants
+// cannot be listed, so it cannot be compared with what a requester holds.
+func hasWildcardResources(rules []rbacv1.PolicyRule) bool {
+	for _, rule := range rules {
+		for _, resourceType := range rule.Resources {
+			if resource, _ := splitResourceType(resourceType); resource == rbacv1.ResourceAll {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// wildcardEscalationVerbsFor returns the verbs in wildcardEscalationVerbs that
+// a "*" verb on resource in group includes. A "*" group includes every group.
+func wildcardEscalationVerbsFor(group, resource string) []string {
+	var verbs []string
+	for gr, grVerbs := range wildcardEscalationVerbs {
+		if gr.Resource == resource &&
+			(group == rbacv1.APIGroupAll || gr.Group == group) {
+			verbs = append(verbs, grVerbs...)
+		}
+	}
+	slices.Sort(verbs)
+	return slices.Compact(verbs)
 }
 
 // authorizeGrant checks a single granted permission against the user's own

@@ -162,6 +162,18 @@ There are several "Kargo roles" pre-defined in a project's namespace when a new
    three resources are annotated as being Kargo-managed, and as such, the "Kargo
    role" that abstracts them can be modified or deleted via the UI or CLI.
 
+:::note
+
+Mapping a user to a Kargo role grants that user every permission the Kargo
+role has. Kargo therefore permits you to map users to a Kargo role only if you
+hold every one of that Kargo role's permissions yourself. For the
+`kargo-admin`, `kargo-promoter`, and `kargo-viewer` Kargo roles, this means
+holding every one of their pre-defined permissions. This applies whether the
+mapping is made via the UI, the CLI, or by editing a `ServiceAccount`
+resource's annotations directly.
+
+:::
+
 #### Managing Kargo Roles with the UI
 
 To see all Kargo roles in a `Project` click <Hlt>Settings</Hlt> in the upper right corner of the `Project` view:
@@ -308,6 +320,14 @@ Kargo introduces custom verbs to extend Kubernetes'
 One such verb is `promote`, which applies to the `stages` resource.
 Kargo uses this verb to determine whether a user or `ServiceAccount`
 is authorized to initiate a promotion into a specific Stage.
+
+##### `apitokens` Resource
+
+Kargo also introduces `apitokens`, a resource type in the `kargo.akuity.io` API
+group that exists only in RBAC rules. Kargo uses the `create`, `list`, `get`,
+and `delete` verbs on it to determine whether a user or `ServiceAccount` is
+authorized to manage API tokens. Refer to the
+[API Tokens](../25-api-tokens.md#permissions) documentation for details.
 
 ##### Example: Custom Promoter Role
 

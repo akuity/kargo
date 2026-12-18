@@ -63,7 +63,9 @@ func Test_server_deleteProjectAPIToken(t *testing.T) {
 					}(),
 				),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusConflict, w.Code)
+					// Reported exactly as a token that does not exist is, so that
+					// nothing is revealed about a Secret that is not an API token.
+					require.Equal(t, http.StatusNotFound, w.Code)
 				},
 			},
 			{
@@ -91,7 +93,9 @@ func Test_server_deleteProjectAPIToken(t *testing.T) {
 					}(),
 				),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusConflict, w.Code)
+					// Reported exactly as a token that does not exist is, so that
+					// nothing is revealed about a Secret that is not an API token.
+					require.Equal(t, http.StatusNotFound, w.Code)
 				},
 			},
 			{
@@ -168,7 +172,9 @@ func Test_server_deleteSystemAPIToken(t *testing.T) {
 					}(),
 				),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusConflict, w.Code)
+					// Reported exactly as a token that does not exist is, so that
+					// nothing is revealed about a Secret that is not an API token.
+					require.Equal(t, http.StatusNotFound, w.Code)
 				},
 			},
 			{
@@ -194,7 +200,9 @@ func Test_server_deleteSystemAPIToken(t *testing.T) {
 					}(),
 				),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusConflict, w.Code)
+					// Reported exactly as a token that does not exist is, so that
+					// nothing is revealed about a Secret that is not an API token.
+					require.Equal(t, http.StatusNotFound, w.Code)
 				},
 			},
 			{

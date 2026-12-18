@@ -22,17 +22,18 @@ type Selector interface {
 
 // NewSelector returns some implementation of the Selector interface that
 // selects chart versions from a Helm chart repository based on the provided
-// subscription.
+// subscription. registryCfg applies to OCI repositories only.
 func NewSelector(
 	sub kargoapi.ChartSubscription,
 	creds *helm.Credentials,
+	registryCfg helm.RegistryConfig,
 ) (Selector, error) {
 	switch {
 	case strings.HasPrefix(sub.RepoURL, "http://"),
 		strings.HasPrefix(sub.RepoURL, "https://"):
 		return newHTTPSelector(sub, creds)
 	case strings.HasPrefix(sub.RepoURL, "oci://"):
-		return newOCISelector(sub, creds)
+		return newOCISelector(sub, creds, registryCfg)
 	default:
 		return nil, fmt.Errorf("repository URL %q is invalid", sub.RepoURL)
 	}

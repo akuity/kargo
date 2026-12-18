@@ -1,12 +1,20 @@
 package subscription
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/credentials"
+	"github.com/akuity/kargo/pkg/helm"
 )
 
 func Test_chartSubscriber_ApplySubscriptionDefaults(t *testing.T) {
@@ -202,6 +210,97 @@ func Test_chartSubscriber_ValidateSubscription(t *testing.T) {
 					kargoapi.RepoSubscription{Chart: &testCase.sub},
 				),
 			)
+		})
+	}
+}
+
+func Test_newChartSubscriber(t *testing.T) {
+	testCredsDB := &credentials.FakeDB{}
+	testRegistryCfg := helm.RegistryConfig{
+		PlainHTTPHosts: []string{"registry:5000"},
+	}
+	s, err := newChartSubscriber(t.Context(), testCredsDB, testRegistryCfg)
+	require.NoError(t, err)
+	c, ok := s.(*chartSubscriber)
+	require.True(t, ok)
+	require.Same(t, testCredsDB, c.credentialsDB)
+	require.Equal(t, testRegistryCfg, c.registryCfg)
+}
+
+func Test_chartSubscriber_DiscoverArtifacts_plainHTTPRegistry(t *testing.T) {
+	testCases := []struct {
+		name       string
+		listed     bool
+		assertions func(t *testing.T, credsReceived bool, err error)
+	}{
+		{
+			name: "unlisted host is not sent credentials over plain HTTP",
+			assertions: func(t *testing.T, credsReceived bool, err error) {
+				require.ErrorContains(t, err, "HTTP response to HTTPS client")
+				require.False(t, credsReceived)
+			},
+		},
+		{
+			// Proves that the subscriber's registry configuration reaches the
+			// selector.
+			name:   "listed host is sent credentials over plain HTTP",
+			listed: true,
+			assertions: func(t *testing.T, credsReceived bool, _ error) {
+				require.True(t, credsReceived)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var credsReceived atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, r *http.Request) {
+					if r.Header.Get("Authorization") != "" {
+						credsReceived.Store(true)
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+					w.WriteHeader(http.StatusUnauthorized)
+				},
+			))
+			t.Cleanup(server.Close)
+
+			// "localhost" is not a loopback IP literal, so it may serve plain
+			// HTTP only if listed.
+			_, port, err := net.SplitHostPort(
+				strings.TrimPrefix(server.URL, "http://"),
+			)
+			require.NoError(t, err)
+			host := net.JoinHostPort("localhost", port)
+			var registryCfg helm.RegistryConfig
+			if testCase.listed {
+				registryCfg.PlainHTTPHosts = []string{host}
+			}
+			s := &chartSubscriber{
+				credentialsDB: &credentials.FakeDB{
+					GetFn: func(
+						context.Context,
+						string,
+						credentials.Type,
+						string,
+					) (*credentials.Credentials, error) {
+						return &credentials.Credentials{
+							Username: "fake-user",
+							Password: "fake-password",
+						}, nil
+					},
+				},
+				registryCfg: registryCfg,
+			}
+			_, err = s.DiscoverArtifacts(
+				t.Context(),
+				"fake-project",
+				kargoapi.RepoSubscription{Chart: &kargoapi.ChartSubscription{
+					RepoURL: "oci://" + host + "/repo",
+				}},
+			)
+			testCase.assertions(t, credsReceived.Load(), err)
 		})
 	}
 }

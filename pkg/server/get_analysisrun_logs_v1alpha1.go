@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/transform"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	svcv1alpha1 "github.com/akuity/kargo/api/service/v1alpha1"
 	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
@@ -390,6 +391,14 @@ func (s *server) buildRequest(
 	run *rolloutsapi.AnalysisRun,
 	jobMetricName, jobNamespace, jobName, containerName string,
 ) (*http.Request, error) {
+	if err := validateLogURLValues(
+		jobMetricName,
+		jobNamespace,
+		jobName,
+		containerName,
+	); err != nil {
+		return nil, err
+	}
 	env := map[string]any{
 		"project":      stage.Namespace,
 		"namespace":    stage.Namespace,
@@ -435,6 +444,61 @@ func (s *server) buildRequest(
 		httpReq.Header.Set(key, val)
 	}
 	return httpReq, nil
+}
+
+// validateLogURLValues returns an error unless the JobMetric name, Job
+// namespace, Job name, and container name, all read from an AnalysisRun, are
+// valid Kubernetes names. These values come from the AnalysisRun, not from the
+// operator, and a valid Kubernetes name cannot contain "/", "?", "#", "%", or a
+// ".." path segment, so it cannot change the structure of a URL it is
+// interpolated into. This does not establish that the values identify a Job
+// belonging to the AnalysisRun's Project: a Job may run in another namespace.
+func validateLogURLValues(
+	jobMetricName string,
+	jobNamespace string,
+	jobName string,
+	containerName string,
+) error {
+	values := []struct {
+		field    string
+		value    string
+		validate func(string) []string
+	}{
+		{
+			// A JobMetric's name is part of its Job's name, so it must be valid
+			// in one.
+			field:    "JobMetric name",
+			value:    jobMetricName,
+			validate: validation.IsDNS1123Subdomain,
+		},
+		{
+			field:    "Job namespace",
+			value:    jobNamespace,
+			validate: validation.IsDNS1123Label,
+		},
+		{
+			field:    "Job name",
+			value:    jobName,
+			validate: validation.IsDNS1123Subdomain,
+		},
+		{
+			field:    "container name",
+			value:    containerName,
+			validate: validation.IsDNS1123Label,
+		},
+	}
+	for _, v := range values {
+		if errs := v.validate(v.value); len(errs) > 0 {
+			return connect.NewError(
+				connect.CodeFailedPrecondition,
+				fmt.Errorf(
+					"AnalysisRun has invalid %s %q: %s",
+					v.field, v.value, strings.Join(errs, "; "),
+				),
+			)
+		}
+	}
+	return nil
 }
 
 // logChunk represents a chunk of log data or an error.

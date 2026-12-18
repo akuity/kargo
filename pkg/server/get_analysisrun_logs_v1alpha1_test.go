@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/unicode"
@@ -586,8 +587,18 @@ func TestServer_buildRequest(t *testing.T) {
 		name           string
 		urlTemplate    string
 		requestHeaders map[string]string
+		jobName        string
 		assertions     func(t *testing.T, req *http.Request, err error)
 	}{
+		{
+			name:        "invalid value from the AnalysisRun",
+			urlTemplate: "https://logs.example.com/${{ namespace }}/${{ jobName }}",
+			jobName:     "../../other-project/job",
+			assertions: func(t *testing.T, req *http.Request, err error) {
+				require.ErrorContains(t, err, "invalid Job name")
+				require.Nil(t, req)
+			},
+		},
 		{
 			name:        "evaluated url template is not a string",
 			urlTemplate: "${{42}}",
@@ -608,8 +619,9 @@ func TestServer_buildRequest(t *testing.T) {
 			},
 		},
 		{
-			name:        "success",
-			urlTemplate: "https://logs.example.com/${{ namespace }}/${{ analysisRun }}",
+			name: "success",
+			urlTemplate: "https://logs.example.com/${{ namespace }}/${{ analysisRun }}" +
+				"/${{ metricName }}/${{ jobNamespace }}/${{ jobName }}/${{ container }}",
 			requestHeaders: map[string]string{
 				"ns":       "${{ namespace }}",
 				"analysis": "${{ analysisRun }}",
@@ -618,8 +630,9 @@ func TestServer_buildRequest(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(
 					t,
-					fmt.Sprintf("https://logs.example.com/%s/%s",
-						testNamespace, testAnalysisRun,
+					fmt.Sprintf(
+						"https://logs.example.com/%s/%s/fake-metric/%s/fake-job/fake-container",
+						testNamespace, testAnalysisRun, testNamespace,
 					),
 					req.URL.String(),
 				)
@@ -636,6 +649,10 @@ func TestServer_buildRequest(t *testing.T) {
 					AnalysisRunLogHTTPHeaders: testCase.requestHeaders,
 				},
 			}
+			jobName := testCase.jobName
+			if jobName == "" {
+				jobName = "fake-job"
+			}
 			req, err := s.buildRequest(
 				t.Context(),
 				&kargoapi.Stage{
@@ -647,9 +664,125 @@ func TestServer_buildRequest(t *testing.T) {
 						Name:      testAnalysisRun,
 					},
 				},
-				"", "", "", "",
+				"fake-metric",
+				testNamespace,
+				jobName,
+				"fake-container",
 			)
 			testCase.assertions(t, req, err)
+		})
+	}
+}
+
+func Test_validateLogURLValues(t *testing.T) {
+	const (
+		validMetric    = "fake-metric"
+		validNamespace = "fake-namespace"
+		validJob       = "0d5c3b7e-6c3a-4e8f-9d1b-2f4a6b8c0e1d.fake-metric.1"
+		validContainer = "fake-container"
+	)
+	testCases := []struct {
+		name          string
+		jobMetricName string
+		jobNamespace  string
+		jobName       string
+		containerName string
+		assert        func(*testing.T, error)
+	}{
+		{
+			name:          "JobMetric name with a slash",
+			jobMetricName: "../metric",
+			jobNamespace:  validNamespace,
+			jobName:       validJob,
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid JobMetric name")
+			},
+		},
+		{
+			name:          "Job namespace with a slash",
+			jobMetricName: validMetric,
+			jobNamespace:  "../other-project",
+			jobName:       validJob,
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid Job namespace")
+			},
+		},
+		{
+			name:          "Job namespace with a dot",
+			jobMetricName: validMetric,
+			jobNamespace:  "other.project",
+			jobName:       validJob,
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid Job namespace")
+			},
+		},
+		{
+			name:          "Job name that is a dot segment",
+			jobMetricName: validMetric,
+			jobNamespace:  validNamespace,
+			jobName:       "..",
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid Job name")
+			},
+		},
+		{
+			name:          "Job name with a query string",
+			jobMetricName: validMetric,
+			jobNamespace:  validNamespace,
+			jobName:       "job?project=other-project",
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid Job name")
+			},
+		},
+		{
+			name:          "empty Job name",
+			jobMetricName: validMetric,
+			jobNamespace:  validNamespace,
+			jobName:       "",
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid Job name")
+			},
+		},
+		{
+			name:          "container name with an encoded slash",
+			jobMetricName: validMetric,
+			jobNamespace:  validNamespace,
+			jobName:       validJob,
+			containerName: "main%2F..",
+			assert: func(t *testing.T, err error) {
+				require.ErrorContains(t, err, "invalid container name")
+			},
+		},
+		{
+			name:          "valid values",
+			jobMetricName: validMetric,
+			jobNamespace:  validNamespace,
+			jobName:       validJob,
+			containerName: validContainer,
+			assert: func(t *testing.T, err error) {
+				require.NoError(t, err)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateLogURLValues(
+				testCase.jobMetricName,
+				testCase.jobNamespace,
+				testCase.jobName,
+				testCase.containerName,
+			)
+			if err != nil {
+				require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+			}
+			testCase.assert(t, err)
 		})
 	}
 }
