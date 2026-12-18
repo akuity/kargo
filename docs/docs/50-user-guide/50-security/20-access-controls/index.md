@@ -147,24 +147,48 @@ There are several "Kargo roles" pre-defined in a project's namespace when a new
    `RoleBinding` resources created by the Kargo management controller. Its
    permissions are pre-defined as those necessary to manage _all_ aspects of the
    project. It is not initially mapped to any users. All three resources are
-   annotated as being Kargo-managed, and as such, the "Kargo role" that
-   abstracts them can be modified or deleted via the UI or CLI.
+   annotated as being Kargo-managed, and as such, users can be mapped to or
+   unmapped from the "Kargo role" that abstracts them via the UI or CLI.
 
 1. `kargo-promoter`: This Kargo role is a trio of `ServiceAccount`, `Role`, and
    `RoleBinding` resources created by the Kargo management controller. Its
-   permissions are pre-defined as those necessary to promote `Stage`s and create
-   `Promotion`s, but not to create, update, or delete core pipeline resources
-   such as `Stage`s and `Warehouse`s. It is not
-   initially mapped to any users. All three resources are annotated as being
-   Kargo-managed, and as such, the "Kargo role" that abstracts them can be
-   modified or deleted via the UI or CLI.
+   permissions are pre-defined as those necessary to promote `Freight` to
+   `Stage`s and create `Promotion`s, but not to create, update, or delete core
+   pipeline resources such as `Stage`s and `Warehouse`s. It is not initially
+   mapped to any users. All three resources are annotated as being
+   Kargo-managed, and as such, users can be mapped to or unmapped from the
+   "Kargo role" that abstracts them via the UI or CLI.
 
 1. `kargo-viewer`: This Kargo role is a trio of `ServiceAccount`, `Role`, and
    `RoleBinding` resources created by the Kargo management controller. Its
    permissions are pre-defined as those necessary to view, but not modify or
    delete all project resources. It is not initially mapped to any users. All
-   three resources are annotated as being Kargo-managed, and as such, the "Kargo
-   role" that abstracts them can be modified or deleted via the UI or CLI.
+   three resources are annotated as being Kargo-managed, and as such, users can
+   be mapped to or unmapped from the "Kargo role" that abstracts them via the
+   UI or CLI.
+
+:::note
+
+The permissions of the `kargo-admin`, `kargo-promoter`, and `kargo-viewer`
+Kargo roles are maintained by Kargo itself. Kargo periodically restores the
+`Role` and `RoleBinding` resources underlying these three Kargo roles to their
+pre-defined state, undoing any changes to their permissions and re-creating
+them if they have been deleted. To grant a different set of permissions, create
+a new Kargo role instead.
+
+:::
+
+:::note
+
+Mapping a user to a Kargo role grants that user every permission the Kargo
+role has. Kargo therefore permits you to map users to a Kargo role only if you
+hold every one of that Kargo role's permissions yourself. For the
+`kargo-admin`, `kargo-promoter`, and `kargo-viewer` Kargo roles, this means
+holding every one of their pre-defined permissions. This applies whether the
+mapping is made via the UI, the CLI, or by editing a `ServiceAccount`
+resource's annotations directly.
+
+:::
 
 #### Managing Kargo Roles with the UI
 
@@ -312,6 +336,14 @@ Kargo introduces custom verbs to extend Kubernetes'
 One such verb is `promote`, which applies to the `stages` resource.
 Kargo uses this verb to determine whether a user or `ServiceAccount`
 is authorized to initiate a promotion into a specific Stage.
+
+##### `apitokens` Resource
+
+Kargo also introduces `apitokens`, a resource type in the `kargo.akuity.io` API
+group that exists only in RBAC rules. Kargo uses the `create`, `list`, `get`,
+and `delete` verbs on it to determine whether a user or `ServiceAccount` is
+authorized to manage API tokens. Refer to the
+[API Tokens](../25-api-tokens.md#permissions) documentation for details.
 
 ##### Example: Custom Promoter Role
 

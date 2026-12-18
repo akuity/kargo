@@ -62,6 +62,54 @@ tests:
         isKind:
           of: ClusterRole
 
+  - it: grants admins the permissions that manage API tokens
+    documentSelector:
+      path: metadata.name
+      value: kargo-admin
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - kargo.akuity.io
+            resources:
+              - apitokens
+            verbs:
+              - create
+              - delete
+              - get
+              - list
+
+  - it: grants no other system role permissions on API tokens
+    asserts:
+      - documentSelector:
+          path: metadata.name
+          value: kargo-viewer
+        notContains:
+          path: rules
+          any: true
+          content:
+            resources:
+              - apitokens
+      - documentSelector:
+          path: metadata.name
+          value: kargo-user
+        notContains:
+          path: rules
+          any: true
+          content:
+            resources:
+              - apitokens
+      - documentSelector:
+          path: metadata.name
+          value: kargo-project-creator
+        notContains:
+          path: rules
+          any: true
+          content:
+            resources:
+              - apitokens
+
   - it: is not rendered when cluster roles are disabled
     set:
       rbac.installClusterRoles: false

@@ -25,6 +25,34 @@ import (
 func Test_gitPROpener_convert(t *testing.T) {
 	tests := []validationTestCase{
 		{
+			name: "sourceBranch begins with a dash",
+			config: promotion.Config{
+				"sourceBranch": "--output=/tmp/x",
+			},
+			expectedProblems: []string{"sourceBranch: Does not match pattern"},
+		},
+		{
+			name: "sourceBranch contains whitespace",
+			config: promotion.Config{
+				"sourceBranch": "a b",
+			},
+			expectedProblems: []string{"sourceBranch: Does not match pattern"},
+		},
+		{
+			name: "targetBranch begins with a dash",
+			config: promotion.Config{
+				"targetBranch": "--add",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
+			name: "targetBranch contains a refspec separator",
+			config: promotion.Config{
+				"targetBranch": "main:other",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
 			name:   "repoURL not specified",
 			config: promotion.Config{},
 			expectedProblems: []string{

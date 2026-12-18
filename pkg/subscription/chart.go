@@ -17,6 +17,7 @@ import (
 )
 
 func init() {
+	registryCfg := helm.RegistryConfigFromEnv()
 	DefaultSubscriberRegistry.MustRegister(SubscriberRegistration{
 		Predicate: func(
 			_ context.Context,
@@ -24,7 +25,12 @@ func init() {
 		) (bool, error) {
 			return sub.Chart != nil, nil
 		},
-		Value: newChartSubscriber,
+		Value: func(
+			ctx context.Context,
+			credentialsDB credentials.Database,
+		) (Subscriber, error) {
+			return newChartSubscriber(ctx, credentialsDB, registryCfg)
+		},
 	})
 }
 
@@ -32,6 +38,7 @@ func init() {
 // discovers Helm chart versions from a Helm chart repository.
 type chartSubscriber struct {
 	credentialsDB credentials.Database
+	registryCfg   helm.RegistryConfig
 }
 
 // newChartSubscriber returns an implementation of the Subscriber interface that
@@ -39,8 +46,12 @@ type chartSubscriber struct {
 func newChartSubscriber(
 	_ context.Context,
 	credentialsDB credentials.Database,
+	registryCfg helm.RegistryConfig,
 ) (Subscriber, error) {
-	return &chartSubscriber{credentialsDB: credentialsDB}, nil
+	return &chartSubscriber{
+		credentialsDB: credentialsDB,
+		registryCfg:   registryCfg,
+	}, nil
 }
 
 // ApplySubscriptionDefaults implements Subscriber.
@@ -166,7 +177,12 @@ func (c *chartSubscriber) DiscoverArtifacts(
 		logger.Debug("found no credentials for chart repo")
 	}
 
-	selector, err := chart.NewSelector(ctx, *chartSub, helmCreds)
+	selector, err := chart.NewSelector(
+		ctx,
+		*chartSub,
+		helmCreds,
+		c.registryCfg,
+	)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"error obtaining selector for chart versions from helm chart repo %q: %w",

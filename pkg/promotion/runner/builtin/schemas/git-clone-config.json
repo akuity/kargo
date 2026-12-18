@@ -59,10 +59,12 @@
           },
           "branch": {
             "type": "string",
+            "pattern": "^(?:[^\\x00-\\x20\\x7f~^:?*\\[\\\\-][^\\x00-\\x20\\x7f~^:?*\\[\\\\]*)?$",
             "description": "The branch to checkout. Mutually exclusive with 'commit' and 'tag'. If none of these are specified, the default branch is checked out."
           },
           "commit": {
             "type": "string",
+            "pattern": "^(?:[^-][^\\x00-\\x20\\x7f]*)?$",
             "description": "The commit to checkout. Mutually exclusive with 'branch' and 'tag''. If none of these are specified, the default branch is checked out."
           },
           "create": {
@@ -76,6 +78,7 @@
           },
           "tag": {
             "type": "string",
+            "pattern": "^(?:[^\\x00-\\x20\\x7f~^:?*\\[\\\\-][^\\x00-\\x20\\x7f~^:?*\\[\\\\]*)?$",
             "description": "The tag to checkout. Mutually exclusive with 'branch' and 'commit'. If none of these are specified, the default branch is checked out."
           },
           "sparse": {
@@ -83,6 +86,7 @@
             "description": "Directory paths for sparse checkout. Only the specified directories (and their contents) will be checked out. Paths must be relative to the repository root (e.g., 'src/app', 'configs/prod'). Glob patterns are not supported.",
             "items": {
               "type": "string",
+              "pattern": "^[^-]",
               "minLength": 1
             },
             "minItems": 1

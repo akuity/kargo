@@ -15,9 +15,26 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/credentials"
+	"github.com/akuity/kargo/pkg/helm"
 	"github.com/akuity/kargo/pkg/promotion"
 	"github.com/akuity/kargo/pkg/x/promotion/runner/builtin"
 )
+
+func Test_newHelmTemplateRunner(t *testing.T) {
+	testCredsDB := &credentials.FakeDB{}
+	testRegistryCfg := helm.RegistryConfig{
+		PlainHTTPHosts: []string{"registry:5000"},
+	}
+	r := newHelmTemplateRunner(
+		promotion.StepRunnerCapabilities{CredsDB: testCredsDB},
+		testRegistryCfg,
+	)
+	runner, ok := r.(*helmTemplateRunner)
+	require.True(t, ok)
+	require.Same(t, testCredsDB, runner.credsDB)
+	require.Equal(t, testRegistryCfg, runner.registryCfg)
+	require.NotNil(t, runner.schemaLoader)
+}
 
 func Test_helmTemplateRunner_convert(t *testing.T) {
 	tests := []validationTestCase{
@@ -291,7 +308,10 @@ func Test_helmTemplateRunner_convert(t *testing.T) {
 		},
 	}
 
-	r := newHelmTemplateRunner(promotion.StepRunnerCapabilities{})
+	r := newHelmTemplateRunner(
+		promotion.StepRunnerCapabilities{},
+		helm.RegistryConfig{},
+	)
 	runner, ok := r.(*helmTemplateRunner)
 	require.True(t, ok)
 
@@ -731,9 +751,10 @@ metadata:
 		},
 	}
 
-	r := newHelmTemplateRunner(promotion.StepRunnerCapabilities{
-		CredsDB: &credentials.FakeDB{},
-	})
+	r := newHelmTemplateRunner(
+		promotion.StepRunnerCapabilities{CredsDB: &credentials.FakeDB{}},
+		helm.RegistryConfig{},
+	)
 	runner, ok := r.(*helmTemplateRunner)
 
 	require.True(t, ok)

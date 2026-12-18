@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,7 @@ type EphemeralDependencyManager struct {
 // temporary data is left behind.
 func NewEphemeralDependencyManager(
 	credsDB credentials.Database,
+	registryCfg RegistryConfig,
 	project, workDir string,
 ) (*EphemeralDependencyManager, error) {
 
@@ -63,7 +65,7 @@ func NewEphemeralDependencyManager(
 
 	return &EphemeralDependencyManager{
 		credsDB:    credsDB,
-		authorizer: NewEphemeralAuthorizer(false),
+		authorizer: NewEphemeralAuthorizer(false, registryCfg),
 		helmHome:   home,
 		project:    project,
 		workDir:    workDir,
@@ -279,9 +281,20 @@ func (em *EphemeralDependencyManager) build(
 		return fmt.Errorf("fetch repository indexes: %w", err)
 	}
 
+	// When there is a Chart.lock, Helm downloads the dependencies it lists, and
+	// those can name repositories that Chart.yaml does not. The registry client
+	// applies one scheme to every host, so the hosts in Chart.lock must count
+	// toward that choice too.
+	lockDependencies, err := GetChartDependencies(
+		filepath.Join(chartPath, "Chart.lock"),
+	)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read dependencies from Chart.lock: %w", err)
+	}
+
 	regClient, err := NewRegistryClient(
 		em.authorizer.Client,
-		em.usePlainHTTP(ctx, dependencies),
+		em.usePlainHTTP(ctx, slices.Concat(dependencies, lockDependencies)),
 	)
 	if err != nil {
 		return fmt.Errorf("create registry client: %w", err)
@@ -407,7 +420,6 @@ func (em *EphemeralDependencyManager) usePlainHTTP(
 	dependencies []ChartDependency,
 ) bool {
 	var sawOCI bool
-	probed := map[string]bool{} // host -> plain HTTP; avoids re-probing a host
 	for _, dep := range dependencies {
 		if !strings.HasPrefix(dep.Repository, "oci://") {
 			continue
@@ -419,13 +431,7 @@ func (em *EphemeralDependencyManager) usePlainHTTP(
 			return false
 		}
 		sawOCI = true
-
-		plainHTTP, ok := probed[host]
-		if !ok {
-			plainHTTP = IsPlainHTTP(ctx, host, em.authorizer.insecure)
-			probed[host] = plainHTTP
-		}
-		if !plainHTTP {
+		if !em.authorizer.IsPlainHTTP(ctx, host) {
 			return false
 		}
 	}
