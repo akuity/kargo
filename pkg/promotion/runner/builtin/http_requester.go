@@ -10,6 +10,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,6 +34,11 @@ const (
 
 	maxResponseBytes      = 2 << 20
 	requestTimeoutDefault = 10 * time.Second
+
+	// downloadModeTimeoutDefault is the default request timeout when outPath
+	// is set. Downloads need longer than the default for plain requests, but
+	// not the 5m the http-download step uses.
+	downloadModeTimeoutDefault = 1 * time.Minute
 
 	// httpPollIntervalDefault is the suggested interval at which the http step
 	// re-polls its URL while waiting for its success or failure criteria to be
@@ -106,6 +113,11 @@ func (h *httpRequester) run(
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 	}
 
+	dl, err := h.prepareDownload(stepCtx, cfg)
+	if err != nil {
+		return promotion.StepResult{Status: statusForError(err)}, err
+	}
+
 	req, err := h.buildRequest(ctx, stepCtx, cfg)
 	if err != nil {
 		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
@@ -124,9 +136,18 @@ func (h *httpRequester) run(
 			fmt.Errorf("error sending HTTP request: %w", err)
 	}
 	defer resp.Body.Close()
-	env, err := h.buildExprEnv(ctx, resp, cfg.ResponseContentType)
+
+	var env map[string]any
+	if dl == nil {
+		env, err = h.buildExprEnv(ctx, resp, cfg.ResponseContentType)
+	} else {
+		// The temporary file is kept only if dl.complete() moves it to outPath
+		// below. Every other return discards it.
+		defer dl.discard()
+		env, err = h.buildDownloadEnv(ctx, resp, cfg.ResponseContentType, dl)
+	}
 	if err != nil {
-		return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
+		return promotion.StepResult{Status: statusForError(err)},
 			fmt.Errorf("error building expression context from HTTP response: %w", err)
 	}
 
@@ -180,6 +201,9 @@ func (h *httpRequester) run(
 			return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 				fmt.Errorf("error extracting outputs from HTTP response: %w", err)
 		}
+		if err = dl.complete(); err != nil {
+			return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
+		}
 		return promotion.StepResult{
 			Status: kargoapi.PromotionStepStatusSucceeded,
 			Output: outputs,
@@ -192,6 +216,9 @@ func (h *httpRequester) run(
 			if err != nil {
 				return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored},
 					fmt.Errorf("error extracting outputs from HTTP response: %w", err)
+			}
+			if err = dl.complete(); err != nil {
+				return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
 			}
 			return promotion.StepResult{
 				Status: kargoapi.PromotionStepStatusSucceeded,
@@ -215,6 +242,208 @@ func (h *httpRequester) run(
 			RetryAfter: &pollInterval,
 		}, nil
 	}
+}
+
+// statusForError returns the step status for an error that ends the step:
+// Failed if the error is terminal, and Errored otherwise.
+func statusForError(err error) kargoapi.PromotionStepStatus {
+	if promotion.IsTerminal(err) {
+		return kargoapi.PromotionStepStatusFailed
+	}
+	return kargoapi.PromotionStepStatusErrored
+}
+
+// httpDownload tracks the temporary file a response body is streamed to when
+// the http step's outPath is set. Both paths are relative to root. The file is
+// moved to outPath only if the step succeeds and is discarded otherwise.
+type httpDownload struct {
+	root     *os.Root
+	outPath  string
+	tempPath string
+	moved    bool
+}
+
+// discard removes the temporary file unless it was moved to outPath. It is a
+// no-op on a nil receiver or before a temporary file exists.
+func (d *httpDownload) discard() {
+	if d == nil || d.moved || d.tempPath == "" {
+		return
+	}
+	_ = d.root.Remove(d.tempPath)
+}
+
+// complete moves the temporary file to outPath. It is a no-op on a nil
+// receiver, so that callers need not distinguish plain requests.
+func (d *httpDownload) complete() error {
+	if d == nil {
+		return nil
+	}
+	if err := replace(d.root, d.tempPath, d.outPath); err != nil {
+		return fmt.Errorf("failed to move downloaded file to %s: %w", d.outPath, err)
+	}
+	d.moved = true
+	return nil
+}
+
+// prepareDownload validates the destination when outPath is set and creates
+// its parent directory. A file that already exists while allowOverwrite is
+// false fails terminally before any request is sent. It returns nil when
+// outPath is not set.
+func (h *httpRequester) prepareDownload(
+	stepCtx *promotion.StepContext,
+	cfg stepconfig.HTTPConfig,
+) (*httpDownload, error) {
+	if cfg.OutPath == "" {
+		return nil, nil
+	}
+	if stepCtx == nil {
+		return nil, fmt.Errorf("cannot download to outPath %q without a step context", cfg.OutPath)
+	}
+	outPath, err := promotion.WorkspacePath(cfg.OutPath)
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.AllowOverwrite {
+		_, err = stepCtx.Root.Stat(outPath)
+		switch {
+		case err == nil:
+			return nil, &promotion.TerminalError{Err: fmt.Errorf(
+				"file already exists at %s and overwrite is not allowed", cfg.OutPath,
+			)}
+		case !os.IsNotExist(err):
+			return nil, fmt.Errorf("error checking destination file: %w", err)
+		}
+	}
+	if err = stepCtx.Root.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
+		return nil, fmt.Errorf("failed to create destination directory: %w", err)
+	}
+	return &httpDownload{root: stepCtx.Root, outPath: outPath}, nil
+}
+
+// buildDownloadEnv streams the response body to a temporary file next to
+// outPath and builds the expression env from it. A body over maxDownloadSize
+// is a terminal failure: retrying would download the same body again. A body
+// over maxResponseBytes is not parsed into response.body, so criteria for
+// large downloads should use the status and headers, which are always set.
+func (h *httpRequester) buildDownloadEnv(
+	ctx context.Context,
+	resp *http.Response,
+	contentType string,
+	dl *httpDownload,
+) (map[string]any, error) {
+	// Fail fast on a declared size over the cap, before downloading anything.
+	if resp.ContentLength > maxDownloadSize {
+		return nil, &promotion.TerminalError{Err: fmt.Errorf(
+			"response exceeds download limit of %d bytes", maxDownloadSize,
+		)}
+	}
+
+	tempPath, size, err := streamResponseToTempFile(
+		ctx,
+		dl.root,
+		resp.Body,
+		filepath.Dir(dl.outPath),
+		filepath.Base(dl.outPath)+".tmp",
+	)
+	if err != nil {
+		return nil, err
+	}
+	dl.tempPath = tempPath
+
+	var bodyBytes []byte
+	if size > maxResponseBytes {
+		logging.LoggerFromContext(ctx).Debug(
+			"downloaded response body exceeds parse limit; leaving response.body empty",
+			"size", size,
+			"limit", maxResponseBytes,
+		)
+	} else if bodyBytes, err = dl.root.ReadFile(tempPath); err != nil {
+		return nil, fmt.Errorf("error reading downloaded response body: %w", err)
+	}
+
+	return h.buildExprEnvFromBytes(
+		ctx,
+		resp.StatusCode,
+		resp.Header,
+		bodyBytes,
+		contentType,
+	)
+}
+
+// streamResponseToTempFile streams r to a new temporary file in dir, a
+// directory relative to root, capped at maxDownloadSize. It returns the
+// file's path relative to root and its size. Exceeding the cap is a terminal
+// failure. The file is removed on any error; on success the caller owns it.
+func streamResponseToTempFile(
+	ctx context.Context,
+	root *os.Root,
+	r io.Reader,
+	dir string,
+	pattern string,
+) (string, int64, error) {
+	tempFile, tempPath, err := createTempFile(root, dir, pattern)
+	if err != nil {
+		return "", 0, fmt.Errorf("failed to create temporary file: %w", err)
+	}
+	// Decide whether to keep the file with a local rather than the results,
+	// which every error return resets before deferred functions run.
+	keep := false
+	defer func() {
+		_ = tempFile.Close()
+		if !keep {
+			_ = root.Remove(tempPath)
+		}
+	}()
+
+	buf := downloadBufferPool.Get().([]byte) // nolint:forcetypeassert
+	defer func() {
+		clear(buf)
+		downloadBufferPool.Put(buf) // nolint:staticcheck
+	}()
+
+	limitedReader := io.LimitReader(r, maxDownloadSize)
+	var size int64
+	for {
+		select {
+		case <-ctx.Done():
+			return "", 0, fmt.Errorf("download canceled: %w", ctx.Err())
+		default:
+		}
+		n, readErr := limitedReader.Read(buf)
+		if n > 0 {
+			if _, err = tempFile.Write(buf[:n]); err != nil {
+				return "", 0, fmt.Errorf("failed to write to temporary file: %w", err)
+			}
+			size += int64(n)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return "", 0, fmt.Errorf("failed to read response body: %w", readErr)
+		}
+	}
+
+	if size == maxDownloadSize {
+		// The body may be larger than the cap; probe for one more byte.
+		var probe [1]byte
+		n, probeErr := r.Read(probe[:])
+		if probeErr != nil && probeErr != io.EOF {
+			return "", 0, fmt.Errorf("failed to check for additional content: %w", probeErr)
+		}
+		if n > 0 {
+			return "", 0, &promotion.TerminalError{Err: fmt.Errorf(
+				"response exceeds download limit of %d bytes", maxDownloadSize,
+			)}
+		}
+	}
+
+	if err = tempFile.Close(); err != nil {
+		return "", 0, fmt.Errorf("failed to close temporary file: %w", err)
+	}
+
+	keep = true
+	return tempPath, size, nil
 }
 
 // compileCriteria compiles a success or failure criteria expression, named by
@@ -365,6 +594,9 @@ func (h *httpRequester) getClient(cfg stepconfig.HTTPConfig) (*http.Client, erro
 		}
 	}
 	timeout := requestTimeoutDefault
+	if cfg.OutPath != "" {
+		timeout = downloadModeTimeoutDefault
+	}
 	if cfg.Timeout != "" {
 		var err error
 		if timeout, err = time.ParseDuration(cfg.Timeout); err != nil {
@@ -401,6 +633,26 @@ func (h *httpRequester) buildExprEnv(
 		return nil, fmt.Errorf("reading response body: %w", err)
 	}
 
+	return h.buildExprEnvFromBytes(
+		ctx,
+		resp.StatusCode,
+		resp.Header,
+		bodyBytes,
+		contentType,
+	)
+}
+
+// buildExprEnvFromBytes builds the expression env from an already read
+// response body. Plain requests and downloads share it so that both parse
+// responses the same way. An empty bodyBytes leaves response.body an empty
+// map.
+func (h *httpRequester) buildExprEnvFromBytes(
+	ctx context.Context,
+	statusCode int,
+	header http.Header,
+	bodyBytes []byte,
+	contentType string,
+) (map[string]any, error) {
 	// TODO(hidde): It has proven to be difficult to figure out why a HTTP step
 	// fails or is not working as expected. To remediate this, we log the
 	// response body and headers at trace level. This is a temporary solution
@@ -408,8 +660,8 @@ func (h *httpRequester) buildExprEnv(
 	// as part of the step output or error message.
 	logging.LoggerFromContext(ctx).Trace(
 		"HTTP request response",
-		"status", resp.StatusCode,
-		"header", resp.Header,
+		"status", statusCode,
+		"header", header,
 		"body", string(bodyBytes),
 	)
 
@@ -417,14 +669,14 @@ func (h *httpRequester) buildExprEnv(
 		// TODO(krancour): Casting as an int64 is a short-term fix here because
 		// deep copy of the output map will panic if any value is an int. This is
 		// a near-term fix and a better solution will be PR'ed soon.
-		"status":  int64(resp.StatusCode),
-		"header":  resp.Header.Get,
-		"headers": resp.Header,
+		"status":  int64(statusCode),
+		"header":  header.Get,
+		"headers": header,
 		"body":    map[string]any{},
 	}
 
 	if contentType == "" {
-		contentType, _, _ = mime.ParseMediaType(resp.Header.Get(contentTypeHeader))
+		contentType, _, _ = mime.ParseMediaType(header.Get(contentTypeHeader))
 	}
 
 	if len(bodyBytes) > 0 {
@@ -442,13 +694,13 @@ func (h *httpRequester) buildExprEnv(
 				}
 			}
 			var parsedBody any
-			if err = json.Unmarshal(bodyBytes, &parsedBody); err != nil {
+			if err := json.Unmarshal(bodyBytes, &parsedBody); err != nil {
 				return nil, fmt.Errorf("failed to parse JSON response: %w", err)
 			}
 			response["body"] = parsedBody
 		case httpParseModeYAML:
 			var parsedBody any
-			if err = yaml.Unmarshal(bodyBytes, &parsedBody); err != nil {
+			if err := yaml.Unmarshal(bodyBytes, &parsedBody); err != nil {
 				return nil, fmt.Errorf("failed to parse YAML response: %w", err)
 			}
 			response["body"] = parsedBody

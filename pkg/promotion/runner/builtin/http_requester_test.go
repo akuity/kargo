@@ -3,6 +3,7 @@ package builtin
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -138,6 +139,15 @@ func Test_httpRequester_convert(t *testing.T) {
 			},
 		},
 		{
+			name: "outPath is empty string",
+			config: promotion.Config{
+				"outPath": "",
+			},
+			expectedProblems: []string{
+				"outPath: String length must be greater than or equal to 1",
+			},
+		},
+		{
 			name: "invalid pollInterval",
 			config: promotion.Config{
 				"pollInterval": "invalid",
@@ -230,6 +240,8 @@ func Test_httpRequester_convert(t *testing.T) {
 				"insecureSkipTLSVerify": true,
 				"timeout":               "30s",
 				"pollInterval":          "20s",
+				"outPath":               "downloads/report.json",
+				"allowOverwrite":        true,
 				"successExpression":     "response.status == 200",
 				"failureExpression":     "response.status == 404",
 				"proxy":                 "https://proxy.example.com:3000",
@@ -994,6 +1006,32 @@ func Test_httpRequester_getClient(t *testing.T) {
 			},
 			assertions: func(t *testing.T, _ *http.Client, err error) {
 				require.ErrorContains(t, err, "error parsing timeout")
+			},
+		},
+		{
+			name: "default timeout",
+			assertions: func(t *testing.T, client *http.Client, err error) {
+				require.NoError(t, err)
+				require.Equal(t, requestTimeoutDefault, client.Timeout)
+			},
+		},
+		{
+			name: "default timeout with outPath",
+			cfg:  stepconfig.HTTPConfig{OutPath: "f.bin"},
+			assertions: func(t *testing.T, client *http.Client, err error) {
+				require.NoError(t, err)
+				require.Equal(t, downloadModeTimeoutDefault, client.Timeout)
+			},
+		},
+		{
+			name: "explicit timeout overrides download default",
+			cfg: stepconfig.HTTPConfig{
+				OutPath: "f.bin",
+				Timeout: "5s",
+			},
+			assertions: func(t *testing.T, client *http.Client, err error) {
+				require.NoError(t, err)
+				require.Equal(t, 5*time.Second, client.Timeout)
 			},
 		},
 	}
@@ -1783,4 +1821,463 @@ func Test_httpRequester_buildRequest_escapingSymlink(t *testing.T) {
 		},
 	)
 	require.ErrorContains(t, err, "path escapes from parent")
+}
+
+func Test_httpRequester_run_download(t *testing.T) {
+	testCases := []struct {
+		name    string
+		cfg     stepconfig.HTTPConfig
+		setup   func(t *testing.T, workDir string)
+		handler http.HandlerFunc
+		assert  func(t *testing.T, workDir string, res promotion.StepResult, err error)
+	}{
+		{
+			name: "invalid outPath errors before the request",
+			cfg:  stepconfig.HTTPConfig{OutPath: "../escape.txt"},
+			handler: func(_ http.ResponseWriter, _ *http.Request) {
+				t.Error("request must not be sent when outPath is invalid")
+			},
+			assert: func(t *testing.T, _ string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "outside the working directory")
+				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+			},
+		},
+		{
+			name: "existing file without allowOverwrite fails terminally before the request",
+			cfg:  stepconfig.HTTPConfig{OutPath: "existing.txt"},
+			setup: func(t *testing.T, workDir string) {
+				require.NoError(t, os.WriteFile(
+					filepath.Join(workDir, "existing.txt"), []byte("old"), 0o600,
+				))
+			},
+			handler: func(_ http.ResponseWriter, _ *http.Request) {
+				t.Error("request must not be sent when the file exists and overwrite is not allowed")
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "overwrite is not allowed")
+				require.True(t, promotion.IsTerminal(err))
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				content, err := os.ReadFile(filepath.Join(workDir, "existing.txt"))
+				require.NoError(t, err)
+				require.Equal(t, "old", string(content))
+			},
+		},
+		{
+			name: "uncompilable criteria errors before creating anything",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:           "downloads/f.json",
+				SuccessExpression: "this is not valid expr [",
+			},
+			handler: func(_ http.ResponseWriter, _ *http.Request) {
+				t.Error("request must not be sent when criteria do not compile")
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "error compiling success expression")
+				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+				require.NoDirExists(t, filepath.Join(workDir, "downloads"))
+			},
+		},
+		{
+			name: "small download succeeds, is moved, and is parsed",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:           "downloads/answer.json",
+				SuccessExpression: "response.body.theMeaningOfLife == 42",
+				Outputs: []stepconfig.HTTPOutput{{
+					Name:           "meaning",
+					FromExpression: "response.body.theMeaningOfLife",
+				}},
+			},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeJSON)
+				_, _ = w.Write([]byte(`{"theMeaningOfLife": 42}`))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				require.Equal(t, float64(42), res.Output["meaning"])
+				content, err := os.ReadFile(filepath.Join(workDir, "downloads", "answer.json"))
+				require.NoError(t, err)
+				require.JSONEq(t, `{"theMeaningOfLife": 42}`, string(content))
+				requireNoTempFiles(t, filepath.Join(workDir, "downloads"))
+			},
+		},
+		{
+			name: "2xx without criteria succeeds and is moved",
+			cfg:  stepconfig.HTTPConfig{OutPath: "f.txt"},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeTextPlain)
+				_, _ = w.Write([]byte("hello"))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				content, err := os.ReadFile(filepath.Join(workDir, "f.txt"))
+				require.NoError(t, err)
+				require.Equal(t, "hello", string(content))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "existing file with allowOverwrite is replaced",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:        "f.txt",
+				AllowOverwrite: true,
+			},
+			setup: func(t *testing.T, workDir string) {
+				require.NoError(t, os.WriteFile(
+					filepath.Join(workDir, "f.txt"), []byte("old"), 0o600,
+				))
+			},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeTextPlain)
+				_, _ = w.Write([]byte("new"))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				content, err := os.ReadFile(filepath.Join(workDir, "f.txt"))
+				require.NoError(t, err)
+				require.Equal(t, "new", string(content))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "large body is downloaded but not parsed into response.body",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:           "big.bin",
+				SuccessExpression: "response.status == 200 && response.body == {}",
+				Outputs: []stepconfig.HTTPOutput{{
+					Name:           "body",
+					FromExpression: "response.body",
+				}},
+			},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeTextPlain)
+				_, _ = w.Write(bytes.Repeat([]byte("x"), maxResponseBytes+1))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				require.Equal(t, map[string]any{}, res.Output["body"])
+				info, err := os.Stat(filepath.Join(workDir, "big.bin"))
+				require.NoError(t, err)
+				require.Equal(t, int64(maxResponseBytes+1), info.Size())
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "declared oversized response fails terminally",
+			cfg:  stepconfig.HTTPConfig{OutPath: "huge.bin"},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "104857601")
+				w.WriteHeader(http.StatusOK)
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "exceeds download limit")
+				require.True(t, promotion.IsTerminal(err))
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				require.NoFileExists(t, filepath.Join(workDir, "huge.bin"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "undeclared oversized response fails terminally",
+			cfg:  stepconfig.HTTPConfig{OutPath: "huge.bin"},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				// Without a Content-Length, the cap can only be hit mid-stream.
+				// Writes fail once the client hangs up, so errors are ignored.
+				chunk := bytes.Repeat([]byte("x"), 1<<20)
+				for written := 0; written <= maxDownloadSize; written += len(chunk) {
+					_, _ = w.Write(chunk)
+				}
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "exceeds download limit")
+				require.True(t, promotion.IsTerminal(err))
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				require.NoFileExists(t, filepath.Join(workDir, "huge.bin"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "failure criteria met discards the file",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:           "f.json",
+				FailureExpression: "true",
+				ErrorExpression:   `"boom"`,
+			},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeJSON)
+				_, _ = w.Write([]byte(`{}`))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "boom")
+				require.True(t, promotion.IsTerminal(err))
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				require.NoFileExists(t, filepath.Join(workDir, "f.json"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "non-2xx without criteria fails, is retried, and discards the file",
+			cfg:  stepconfig.HTTPConfig{OutPath: "f.json"},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				require.NoFileExists(t, filepath.Join(workDir, "f.json"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "criteria not yet met polls and discards the file",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:           "f.json",
+				SuccessExpression: "false",
+			},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeJSON)
+				_, _ = w.Write([]byte(`{}`))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusRunning, res.Status)
+				require.NotNil(t, res.RetryAfter)
+				require.NoFileExists(t, filepath.Join(workDir, "f.json"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "outputs that fail to evaluate error and discard the file",
+			cfg: stepconfig.HTTPConfig{
+				OutPath:           "f.json",
+				SuccessExpression: "true",
+				Outputs: []stepconfig.HTTPOutput{{
+					Name:           "bad",
+					FromExpression: "response.body.missing.field",
+				}},
+			},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeJSON)
+				_, _ = w.Write([]byte(`{}`))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "error extracting outputs")
+				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+				require.NoFileExists(t, filepath.Join(workDir, "f.json"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
+			name: "unparseable body errors and discards the file",
+			cfg:  stepconfig.HTTPConfig{OutPath: "f.json"},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeJSON)
+				_, _ = w.Write([]byte("{not json"))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "failed to parse JSON response")
+				require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+				require.NoFileExists(t, filepath.Join(workDir, "f.json"))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			workDir := newTestWorkspace(t)
+			if testCase.setup != nil {
+				testCase.setup(t, workDir)
+			}
+			srv := httptest.NewServer(testCase.handler)
+			t.Cleanup(srv.Close)
+			testCase.cfg.URL = srv.URL
+			res, err := (&httpRequester{}).run(
+				t.Context(),
+				newTestStepContext(t, workDir),
+				testCase.cfg,
+			)
+			testCase.assert(t, workDir, res, err)
+		})
+	}
+}
+
+func Test_httpRequester_run_download_escapingSymlink(t *testing.T) {
+	workDir, outside := escapingWorkspace(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		t.Error("request must not be sent when outPath escapes the working directory")
+	}))
+	t.Cleanup(srv.Close)
+	res, err := (&httpRequester{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		stepconfig.HTTPConfig{URL: srv.URL, OutPath: "out/file.txt"},
+	)
+	require.ErrorContains(t, err, "path escapes from parent")
+	require.Equal(t, kargoapi.PromotionStepStatusErrored, res.Status)
+	require.NoFileExists(t, filepath.Join(outside, "file.txt"))
+}
+
+func Test_httpRequester_run_download_symlinkedOutPath(t *testing.T) {
+	workDir := newTestWorkspace(t)
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, "target.txt"), []byte("old"), 0o600))
+	require.NoError(t, os.Symlink("target.txt", filepath.Join(workDir, "link.txt")))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(contentTypeHeader, contentTypeTextPlain)
+		_, _ = w.Write([]byte("new"))
+	}))
+	t.Cleanup(srv.Close)
+	res, err := (&httpRequester{}).run(
+		t.Context(),
+		newTestStepContext(t, workDir),
+		stepconfig.HTTPConfig{
+			URL:            srv.URL,
+			OutPath:        "link.txt",
+			AllowOverwrite: true,
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+	content, err := os.ReadFile(filepath.Join(workDir, "target.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "new", string(content))
+	info, err := os.Lstat(filepath.Join(workDir, "link.txt"))
+	require.NoError(t, err)
+	require.NotZero(t, info.Mode()&os.ModeSymlink)
+}
+
+func Test_streamResponseToTempFile(t *testing.T) {
+	testCases := []struct {
+		name string
+		// setup returns the context and reader to stream. The canceled-context
+		// case needs the two built together.
+		setup func(t *testing.T) (context.Context, io.Reader)
+		// dir is the directory, relative to the root, to stream into.
+		dir    string
+		assert func(t *testing.T, root *os.Root, tempPath string, size int64, err error)
+	}{
+		{
+			name: "success leaves the temp file for the caller",
+			setup: func(t *testing.T) (context.Context, io.Reader) {
+				return t.Context(), strings.NewReader("hello")
+			},
+			assert: func(t *testing.T, root *os.Root, tempPath string, size int64, err error) {
+				require.NoError(t, err)
+				require.Equal(t, int64(5), size)
+				content, err := root.ReadFile(tempPath)
+				require.NoError(t, err)
+				require.Equal(t, "hello", string(content))
+			},
+		},
+		{
+			name: "body exactly at the cap succeeds",
+			setup: func(t *testing.T) (context.Context, io.Reader) {
+				return t.Context(), io.LimitReader(zeroReader{}, maxDownloadSize)
+			},
+			assert: func(t *testing.T, _ *os.Root, _ string, size int64, err error) {
+				require.NoError(t, err)
+				require.Equal(t, int64(maxDownloadSize), size)
+			},
+		},
+		{
+			name: "oversized body fails terminally and removes the temp file",
+			setup: func(t *testing.T) (context.Context, io.Reader) {
+				return t.Context(), io.LimitReader(zeroReader{}, maxDownloadSize+1)
+			},
+			assert: func(t *testing.T, root *os.Root, _ string, _ int64, err error) {
+				require.ErrorContains(t, err, "exceeds download limit")
+				require.True(t, promotion.IsTerminal(err))
+				requireNoTempFiles(t, root.Name())
+			},
+		},
+		{
+			name: "read error removes the temp file",
+			setup: func(t *testing.T) (context.Context, io.Reader) {
+				return t.Context(), io.MultiReader(strings.NewReader("partial"), errReader{})
+			},
+			assert: func(t *testing.T, root *os.Root, _ string, _ int64, err error) {
+				require.ErrorContains(t, err, "failed to read response body")
+				require.False(t, promotion.IsTerminal(err))
+				requireNoTempFiles(t, root.Name())
+			},
+		},
+		{
+			name: "canceled context removes the temp file",
+			setup: func(t *testing.T) (context.Context, io.Reader) {
+				ctx, cancel := context.WithCancel(t.Context())
+				return ctx, &cancelingReader{cancel: cancel}
+			},
+			assert: func(t *testing.T, root *os.Root, _ string, _ int64, err error) {
+				require.ErrorContains(t, err, "download canceled")
+				requireNoTempFiles(t, root.Name())
+			},
+		},
+		{
+			name: "missing directory fails to create the temp file",
+			setup: func(t *testing.T) (context.Context, io.Reader) {
+				return t.Context(), strings.NewReader("hello")
+			},
+			dir: "does-not-exist",
+			assert: func(t *testing.T, root *os.Root, _ string, _ int64, err error) {
+				require.ErrorContains(t, err, "failed to create temporary file")
+				requireNoTempFiles(t, root.Name())
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			root := newTestRoot(t, t.TempDir())
+			dir := testCase.dir
+			if dir == "" {
+				dir = "."
+			}
+			ctx, reader := testCase.setup(t)
+			tempPath, size, err := streamResponseToTempFile(ctx, root, reader, dir, "out.tmp")
+			testCase.assert(t, root, tempPath, size, err)
+		})
+	}
+}
+
+// requireNoTempFiles asserts that dir holds no leftover download temp files.
+func requireNoTempFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	for _, e := range entries {
+		require.NotContains(t, e.Name(), ".tmp")
+	}
+}
+
+// zeroReader is an io.Reader that yields an endless stream of zero bytes.
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// errReader is an io.Reader whose reads always fail.
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) {
+	return 0, errors.New("read failure")
+}
+
+// cancelingReader cancels its context on the first Read and then yields one
+// byte per Read without ever reaching EOF, so the only way out of the read
+// loop is the canceled context.
+type cancelingReader struct {
+	cancel context.CancelFunc
+	done   bool
+}
+
+func (r *cancelingReader) Read(p []byte) (int, error) {
+	if !r.done {
+		r.done = true
+		r.cancel()
+	}
+	p[0] = 'x'
+	return 1, nil
 }
