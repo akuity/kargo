@@ -147,8 +147,16 @@ Setting `outPath` saves the response body to a file, replacing the
   file is kept only once the step succeeds.
 - The default request timeout is `1m` instead of `10s`.
 
-Migrating from `http-download` only requires changing `uses: http-download` to
-`uses: http`. All of its options are supported under the same names.
+To migrate from `http-download`, change `uses: http-download` to `uses: http`.
+All of its options are supported under the same names, but two defaults
+differ:
+
+- `http-download` waits up to `5m` by default. If you relied on that, set
+  `timeout: 5m`.
+- `http-download` saves the response as is. The `http` step also parses a body
+  of 2 MiB or less according to its `Content-Type`, and errors without saving
+  the file if a body labeled as JSON or YAML does not parse. To save such a
+  response without parsing it, set `responseContentType: text/plain`.
 
 ## Examples
 

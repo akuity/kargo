@@ -40,6 +40,11 @@ const (
 	// not the 5m the http-download step uses.
 	downloadModeTimeoutDefault = 1 * time.Minute
 
+	// downloadTempPattern names the temporary file a download is streamed to,
+	// next to outPath. It is fixed rather than derived from outPath, so that a
+	// destination name near the file system's length limit still fits.
+	downloadTempPattern = ".kargo-download-*.tmp"
+
 	// httpPollIntervalDefault is the suggested interval at which the http step
 	// re-polls its URL while waiting for its success or failure criteria to be
 	// met, absent an explicitly configured pollInterval.
@@ -304,7 +309,9 @@ func (h *httpRequester) prepareDownload(
 		return nil, err
 	}
 	if !cfg.AllowOverwrite {
-		_, err = stepCtx.Root.Stat(outPath)
+		// Lstat rather than Stat, so that a dangling symlink counts as an
+		// existing file instead of being replaced.
+		_, err = stepCtx.Root.Lstat(outPath)
 		switch {
 		case err == nil:
 			return nil, &promotion.TerminalError{Err: fmt.Errorf(
@@ -343,7 +350,7 @@ func (h *httpRequester) buildDownloadEnv(
 		dl.root,
 		resp.Body,
 		filepath.Dir(dl.outPath),
-		filepath.Base(dl.outPath)+".tmp",
+		downloadTempPattern,
 	)
 	if err != nil {
 		return nil, err

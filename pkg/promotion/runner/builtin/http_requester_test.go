@@ -1863,6 +1863,38 @@ func Test_httpRequester_run_download(t *testing.T) {
 			},
 		},
 		{
+			name: "dangling symlink without allowOverwrite fails terminally before the request",
+			cfg:  stepconfig.HTTPConfig{OutPath: "link.txt"},
+			setup: func(t *testing.T, workDir string) {
+				require.NoError(t, os.Symlink("missing.txt", filepath.Join(workDir, "link.txt")))
+			},
+			handler: func(_ http.ResponseWriter, _ *http.Request) {
+				t.Error("request must not be sent when a symlink exists and overwrite is not allowed")
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.ErrorContains(t, err, "overwrite is not allowed")
+				require.True(t, promotion.IsTerminal(err))
+				require.Equal(t, kargoapi.PromotionStepStatusFailed, res.Status)
+				info, err := os.Lstat(filepath.Join(workDir, "link.txt"))
+				require.NoError(t, err)
+				require.NotZero(t, info.Mode()&os.ModeSymlink)
+			},
+		},
+		{
+			name: "destination name at the length limit succeeds",
+			cfg:  stepconfig.HTTPConfig{OutPath: strings.Repeat("a", 255)},
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, contentTypeTextPlain)
+				_, _ = w.Write([]byte("hello"))
+			},
+			assert: func(t *testing.T, workDir string, res promotion.StepResult, err error) {
+				require.NoError(t, err)
+				require.Equal(t, kargoapi.PromotionStepStatusSucceeded, res.Status)
+				require.FileExists(t, filepath.Join(workDir, strings.Repeat("a", 255)))
+				requireNoTempFiles(t, workDir)
+			},
+		},
+		{
 			name: "uncompilable criteria errors before creating anything",
 			cfg: stepconfig.HTTPConfig{
 				OutPath:           "downloads/f.json",
