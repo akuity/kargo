@@ -434,6 +434,114 @@ func TestVerifier_startVerification(t *testing.T) {
 			},
 		},
 		{
+			name: "does not reuse existing unsuccessful analysis run",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+			},
+			freightCol: kargoapi.FreightCollection{
+				ID: "test-collection",
+				Freight: map[string]kargoapi.FreightReference{
+					"warehouse": {Name: "test-freight"},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Failed",
+						Message: "Analysis failed",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
+			name: "does not reuse existing successful analysis run when always rerunning verifications",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{
+						AlwaysRerunVerifications: true,
+					},
+				},
+			},
+			freightCol: kargoapi.FreightCollection{
+				ID: "test-collection",
+				Freight: map[string]kargoapi.FreightReference{
+					"warehouse": {Name: "test-freight"},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Successful",
+						Message: "Analysis completed successfully",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
 			name: "finds existing analysis run with stage name exceeding max label length",
 			stage: &kargoapi.Stage{
 				ObjectMeta: metav1.ObjectMeta{
@@ -912,14 +1020,14 @@ func TestVerifier_startVerification(t *testing.T) {
 							kargoapi.LabelKeyFreightCollection: "test-collection",
 						},
 					},
-					Status: rolloutsapi.AnalysisRunStatus{Phase: "Running"},
+					Status: rolloutsapi.AnalysisRunStatus{Phase: "Successful"},
 				},
 			},
 			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
 				require.NoError(t, err)
 
 				require.NotNil(t, vi)
-				assert.Equal(t, kargoapi.VerificationPhaseRunning, vi.Phase)
+				assert.Equal(t, kargoapi.VerificationPhaseSuccessful, vi.Phase)
 				require.NotNil(t, vi.AnalysisRun)
 				assert.Equal(t, "existing-analysis", vi.AnalysisRun.Name)
 				assert.Empty(t, vi.Actor)

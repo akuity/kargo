@@ -426,6 +426,9 @@ func (ver Verifier) analysisRunReusable(existingAnalysisRun *AnalysisRun) bool {
 }
 
 func (ver Verifier) alwaysRerunVerifications(stage *kargoapi.Stage) bool {
+	if stage.Spec.Verification == nil {
+		return false
+	}
 	return stage.Spec.Verification.AlwaysRerunVerifications
 }
 
