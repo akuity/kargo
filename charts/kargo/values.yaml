@@ -681,6 +681,9 @@ controller:
   ## @param controller.allowCredentialsOverHTTP Specifies whether the controller should allow credentials (for Git repositories, etc.) to be retrieved and used for operations over HTTP. This is generally discouraged, as it can expose sensitive information. When set to `false`, the controller will only allow credentials to be used over HTTPS (or other secure protocols).
   allowCredentialsOverHTTP: false
 
+  ## @param controller.plainHTTPChartRegistries Hosts of OCI Helm chart registries that may serve plain HTTP, and to which credentials may then be sent unencrypted. Each entry must match `host[:port]` in the `oci://` URL exactly; `registry` does not match `registry:5000`. Loopback IP addresses are always permitted. Any other OCI registry is contacted over HTTPS only. This applies even when `controller.allowCredentialsOverHTTP` is `false`, since that setting covers only `http://` URLs. List only registries reached over a trusted network, such as in-cluster registries.
+  plainHTTPChartRegistries: []
+
   ## Reconciler-specific settings
   reconcilers:
     ## @param controller.reconcilers.maxConcurrentReconciles specifies the maximum number of resources EACH of the controller's reconcilers can reconcile concurrently. This setting may also be overridden on a per-reconciler basis.

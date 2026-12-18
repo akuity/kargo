@@ -2821,150 +2821,32 @@ func TestReconciler_ensureDefaultUserRoles_PromotionRequestPermissions(t *testin
 			}
 		})
 	}
-}
-
-func TestReconciler_ensureDefaultUserRoles_contributors(t *testing.T) {
-	// Save and restore the global registry around each sub-test.
-	origRegistry := defaultRoleRulesContributorRegistry
-
-	testCases := []struct {
-		name       string
-		setup      func()
-		assertions func(*testing.T, []*rbacv1.Role, error)
-	}{
-		{
-			name: "contributor predicate error propagates",
-			setup: func() {
-				defaultRoleRulesContributorRegistry =
-					component.MustNewPredicateBasedRegistry[
-						string,
-						roleRulesContributorPredicate,
-						roleRulesContributorFunc,
-						struct{},
-					](RoleRulesContributorRegistration{
-						Predicate: func(context.Context, string) (bool, error) {
-							return false, errors.New("something went wrong")
-						},
-						Value: func(string) []rbacv1.PolicyRule { return nil },
-					})
-			},
-			assertions: func(t *testing.T, _ []*rbacv1.Role, err error) {
-				require.ErrorContains(t, err, "error getting role rules contributors")
-				require.ErrorContains(t, err, "something went wrong")
-			},
-		},
-		{
-			name: "contributor rules are appended to matching roles",
-			setup: func() {
-				defaultRoleRulesContributorRegistry =
-					component.MustNewPredicateBasedRegistry[
-						string,
-						roleRulesContributorPredicate,
-						roleRulesContributorFunc,
-						struct{},
-					](RoleRulesContributorRegistration{
-						Predicate: func(_ context.Context, roleName string) (bool, error) {
-							return roleName == "kargo-admin", nil
-						},
-						Value: func(string) []rbacv1.PolicyRule {
-							return []rbacv1.PolicyRule{{
-								APIGroups: []string{"ee.kargo.akuity.io"},
-								Resources: []string{"messagechannels"},
-								Verbs:     []string{"*"},
-							}}
-						},
-					})
-			},
-			assertions: func(t *testing.T, createdRoles []*rbacv1.Role, err error) {
-				require.NoError(t, err)
-				var adminRole *rbacv1.Role
-				var viewerRole *rbacv1.Role
-				for _, r := range createdRoles {
-					switch r.Name {
-					case "kargo-admin":
-						adminRole = r
-					case "kargo-viewer":
-						viewerRole = r
-					}
+	// Regression test for GHSA-vrpf-cgcp-7j2q: "*" includes "escalate" and
+	// "bind" on roles and rolebindings, which let a holder of a Kubernetes
+	// credential for the role's ServiceAccount grant itself any permission in
+	// the Project's namespace by going straight to the Kubernetes API. On
+	// serviceaccounts, "*" includes "impersonate", which no default role needs.
+	for _, roleName := range []string{"kargo-admin", "kargo-promoter", "kargo-viewer"} {
+		t.Run(roleName+"/no escalate, bind or impersonate", func(t *testing.T) {
+			role := createdRoles[roleName]
+			require.NotNil(t, role)
+			for _, rule := range role.Rules {
+				var forbidden []string
+				switch {
+				case slices.Contains(rule.APIGroups, rbacv1.SchemeGroupVersion.Group):
+					forbidden = []string{"*", "escalate", "bind"}
+				case slices.Contains(rule.APIGroups, "") &&
+					slices.Contains(rule.Resources, "serviceaccounts"):
+					forbidden = []string{"*", "impersonate"}
 				}
-				require.NotNil(t, adminRole)
-				require.NotNil(t, viewerRole)
-
-				// Admin role should contain the EE rule as the last entry.
-				lastRule := adminRole.Rules[len(adminRole.Rules)-1]
-				require.Equal(t, []string{"ee.kargo.akuity.io"}, lastRule.APIGroups)
-				require.Equal(t, []string{"messagechannels"}, lastRule.Resources)
-				require.Equal(t, []string{"*"}, lastRule.Verbs)
-
-				// Viewer role should not contain the EE rule.
-				for _, rule := range viewerRole.Rules {
-					for _, apiGroup := range rule.APIGroups {
-						require.NotEqual(t, "ee.kargo.akuity.io", apiGroup)
-					}
+				for _, verb := range forbidden {
+					require.NotContains(t, rule.Verbs, verb)
 				}
-			},
-		},
-	}
-	contributorsScheme := runtime.NewScheme()
-	require.NoError(t, corev1.AddToScheme(contributorsScheme))
-	require.NoError(t, rbacv1.AddToScheme(contributorsScheme))
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Cleanup(func() {
-				defaultRoleRulesContributorRegistry = origRegistry
-			})
-			testCase.setup()
-
-			var createdRoles []*rbacv1.Role
-			r := &reconciler{
-				client: fake.NewClientBuilder().WithScheme(contributorsScheme).Build(),
-				createServiceAccountFn: func(
-					context.Context,
-					client.Object,
-					...client.CreateOption,
-				) error {
-					return nil
-				},
-				createRoleFn: func(
-					_ context.Context,
-					obj client.Object,
-					_ ...client.CreateOption,
-				) error {
-					role, ok := obj.(*rbacv1.Role)
-					require.True(t, ok)
-					createdRoles = append(createdRoles, role)
-					return nil
-				},
-				createRoleBindingFn: func(
-					context.Context,
-					client.Object,
-					...client.CreateOption,
-				) error {
-					return nil
-				},
-				createClusterRoleFn: func(
-					context.Context,
-					client.Object,
-					...client.CreateOption,
-				) error {
-					return nil
-				},
-				createClusterRoleBindingFn: func(
-					context.Context,
-					client.Object,
-					...client.CreateOption,
-				) error {
-					return nil
-				},
 			}
-			p := &kargoapi.Project{
-				ObjectMeta: metav1.ObjectMeta{Name: "test-project"},
-			}
-			testCase.assertions(t, createdRoles, r.ensureDefaultUserRoles(t.Context(), p))
 		})
 	}
 }
+
 func Test_shouldKeepNamespace(t *testing.T) {
 	testCases := []struct {
 		name      string

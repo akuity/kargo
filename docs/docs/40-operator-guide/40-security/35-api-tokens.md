@@ -33,6 +33,27 @@ to this abstraction.
 To learn more about built-in, system-level roles, refer to the
 [Access Controls](./30-access-controls.md) documentation.
 
+## Permissions
+
+Managing system-level API tokens requires permissions on `apitokens` in the
+`kargo.akuity.io` API group, in the namespace where Kargo is installed: `create`
+to create a token, `list` to list tokens, `get` to view one, and `delete` to
+delete one. Permissions on `Secret`s have no bearing on API tokens.
+
+The built-in `kargo-admin` system role has all four of these permissions, and
+has them cluster-wide, so a system admin can also manage the API tokens of every
+Project. No other built-in system role has any of them.
+
+A token grants whoever holds it every permission of the role it is associated
+with, so Kargo permits you to create a token for a role only if you hold every
+one of that role's permissions yourself.
+
+For more about these permissions, including how to grant them to other roles
+within a Project and a warning about what a token can do with the Kubernetes
+API, refer to the
+[User Guide's API Tokens](../../50-user-guide/50-security/25-api-tokens.md#permissions)
+documentation.
+
 ## Creating Tokens
 
 To generate a new token associated with a system-level role:

@@ -23,15 +23,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	rbacapi "github.com/akuity/kargo/api/rbac/v1alpha1"
-	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/conditions"
 	"github.com/akuity/kargo/pkg/controller"
 	"github.com/akuity/kargo/pkg/kargo"
 	"github.com/akuity/kargo/pkg/kubeclient"
-	"github.com/akuity/kargo/pkg/kubernetes"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/rbac/defaultroles"
 )
 
 const (
@@ -401,7 +400,7 @@ func (r *reconciler) cleanupProject(ctx context.Context, project *kargoapi.Proje
 	}
 
 	// Delete the project-admin ClusterRoleBinding and ClusterRole.
-	crbName := kubernetes.ShortenResourceName(fmt.Sprintf("kargo-project-admin-%s", project.Name))
+	crbName := defaultroles.ProjectAdminClusterRoleName(project.Name)
 	if err := r.deleteClusterRoleBindingFn(
 		ctx,
 		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: crbName}},
@@ -829,10 +828,7 @@ func (r *reconciler) ensureDefaultUserRoles(
 ) error {
 	logger := logging.LoggerFromContext(ctx).WithValues("project", project.Name)
 
-	const adminRoleName = "kargo-admin"
-	const viewerRoleName = "kargo-viewer"
-	const promoterRoleName = "kargo-promoter"
-	allRoles := []string{adminRoleName, viewerRoleName, promoterRoleName}
+	allRoles := defaultroles.Names()
 	saAnnotations := map[string]string{
 		rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
 	}
@@ -879,178 +875,21 @@ func (r *reconciler) ensureDefaultUserRoles(
 		}
 	}
 
-	roles := []*rbacv1.Role{
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      adminRoleName,
-				Namespace: project.Name,
-				Annotations: map[string]string{
-					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
-				},
-			},
-			Rules: []rbacv1.PolicyRule{
-				{ // For viewing events; no need to create, edit, or delete them
-					APIGroups: []string{""},
-					Resources: []string{"events"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // For managing project-level access, credentials, and other config
-					APIGroups: []string{""},
-					Resources: []string{"configmaps", "secrets", "serviceaccounts"},
-					Verbs:     []string{"*"},
-				},
-				{ // For managing project-level access
-					APIGroups: []string{rbacv1.SchemeGroupVersion.Group},
-					Resources: []string{"rolebindings", "roles"},
-					Verbs:     []string{"*"},
-				},
-				{ // Full access to all mutable Kargo resource types
-					// PromotionRequests are deliberately absent here: only the
-					// Stage controller creates them, so no user needs to write
-					// one. Read access is granted separately, below.
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{
-						"freights",
-						"projectconfigs",
-						"promotiontasks",
-						"stages",
-						"targets",
-						"warehouses",
-					},
-					Verbs: []string{"*"},
-				},
-				{ // Read-only access to PromotionRequests
-					// A user cannot create, edit, or delete a PromotionRequest --
-					// the Stage controller and the API server own that. They can
-					// read one, because when a target-aware Stage stops promoting,
-					// the PromotionRequest's status is where the reason lives.
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"promotionrequests"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // Promote permission on all stages
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"stages"},
-					Verbs:     []string{"promote"},
-				},
-				{ // Nearly full access to all Promotions, but they are immutable
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"promotions"},
-					Verbs:     []string{"create", "delete", "get", "list", "watch", "patch"},
-				},
-				{
-					// View and delete AnalysisRuns
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysisruns"},
-					Verbs:     []string{"delete", "get", "list", "watch"},
-				},
-				{ // Full access to AnalysisTemplates
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysistemplates"},
-					Verbs:     []string{"*"},
-				},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      viewerRoleName,
-				Namespace: project.Name,
-				Annotations: map[string]string{
-					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
-				},
-			},
-			Rules: []rbacv1.PolicyRule{
-				{
-					APIGroups: []string{""},
-					Resources: []string{"configmaps", "events", "serviceaccounts"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{
-					APIGroups: []string{rbacv1.SchemeGroupVersion.Group},
-					Resources: []string{"rolebindings", "roles"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{
-						"freights",
-						"projectconfigs",
-						"promotionrequests",
-						"promotions",
-						"stages",
-						"targets",
-						"warehouses",
-					},
-					Verbs: []string{"get", "list", "watch"},
-				},
-				{
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysisruns", "analysistemplates"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      promoterRoleName,
-				Namespace: project.Name,
-				Annotations: map[string]string{
-					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
-				},
-			},
-			Rules: []rbacv1.PolicyRule{
-				{ // For viewing configmaps, events, and serviceaccounts
-					APIGroups: []string{""},
-					Resources: []string{"configmaps", "events", "serviceaccounts"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // For viewing project-level access
-					APIGroups: []string{rbacv1.SchemeGroupVersion.Group},
-					Resources: []string{"rolebindings", "roles"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-				{ // View access to Kargo resources
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{
-						"freights",
-						"projectconfigs",
-						"promotionrequests",
-						"stages",
-						"targets",
-						"warehouses",
-					},
-					Verbs: []string{"get", "list", "watch"},
-				},
-				{ // Promote permission on all stages
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"stages"},
-					Verbs:     []string{"promote"},
-				},
-				{ // Can create and view promotions
-					APIGroups: []string{kargoapi.GroupVersion.Group},
-					Resources: []string{"promotions"},
-					Verbs:     []string{"create", "get", "list", "watch"},
-				},
-				{ // View AnalysisRuns and AnalysisTemplates
-					APIGroups: []string{rolloutsapi.GroupVersion.Group},
-					Resources: []string{"analysisruns", "analysistemplates"},
-					Verbs:     []string{"get", "list", "watch"},
-				},
-			},
-		},
-	}
-	for i, role := range roles {
-		contribs, err := defaultRoleRulesContributorRegistry.GetAll(ctx, role.Name)
+	roles := make([]*rbacv1.Role, len(allRoles))
+	for i, roleName := range allRoles {
+		rules, err := defaultroles.Rules(ctx, roleName)
 		if err != nil {
-			return fmt.Errorf(
-				"error getting role rules contributors for role %q: %w",
-				role.Name, err,
-			)
+			return err
 		}
-		for _, contrib := range contribs {
-			if extra := contrib.Value(role.Name); len(extra) > 0 {
-				roles[i].Rules = append(roles[i].Rules, extra...)
-			}
+		roles[i] = &rbacv1.Role{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      roleName,
+				Namespace: project.Name,
+				Annotations: map[string]string{
+					rbacapi.AnnotationKeyManaged: rbacapi.AnnotationValueTrue,
+				},
+			},
+			Rules: rules,
 		}
 	}
 	for _, role := range roles {
@@ -1153,18 +992,11 @@ func (r *reconciler) ensureDefaultUserRoles(
 	// This ClusterRole allows those bound to it to update and delete one specific
 	// Project. This is necessary since Projects are cluster-scoped, meaning this
 	// permission cannot be defined anywhere except at the cluster-level.
-	crName := kubernetes.ShortenResourceName(
-		fmt.Sprintf("kargo-project-admin-%s", project.Name),
-	)
+	crName := defaultroles.ProjectAdminClusterRoleName(project.Name)
 	crLogger := logger.WithValues("name", crName)
 	desiredCR := &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{Name: crName},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups:     []string{kargoapi.GroupVersion.Group},
-			Resources:     []string{"projects"},
-			ResourceNames: []string{project.Name},
-			Verbs:         []string{"delete", "update"},
-		}},
+		Rules:      defaultroles.ProjectAdminClusterRules(project.Name),
 	}
 	existingCR := &rbacv1.ClusterRole{}
 	if err := r.client.Get(ctx, client.ObjectKeyFromObject(desiredCR), existingCR); err != nil {
@@ -1194,7 +1026,7 @@ func (r *reconciler) ensureDefaultUserRoles(
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind:      "ServiceAccount",
-			Name:      adminRoleName,
+			Name:      defaultroles.AdminRoleName,
 			Namespace: project.Name,
 		}},
 	}

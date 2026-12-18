@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	libhttp "github.com/akuity/kargo/pkg/http"
 )
@@ -82,7 +83,14 @@ func (s *server) deleteResource(
 			Error: errSecretManagementDisabled.Error(),
 		}, errSecretManagementDisabled
 	}
-	if err := s.client.Delete(ctx, obj); err != nil {
+	var opts []client.DeleteOption
+	if obj.GroupVersionKind() == secretGVK {
+		var err error
+		if opts, err = s.secretDeleteOptions(ctx, obj); err != nil {
+			return deleteResourceResult{Error: err.Error()}, err
+		}
+	}
+	if err := s.client.Delete(ctx, obj, opts...); err != nil {
 		return deleteResourceResult{
 			Error: fmt.Errorf("delete resource: %w", err).Error(),
 		}, err

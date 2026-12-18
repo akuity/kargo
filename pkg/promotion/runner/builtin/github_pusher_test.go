@@ -35,6 +35,14 @@ func Test_githubPusherConfigFromEnv(t *testing.T) {
 func Test_githubPusher_convert(t *testing.T) {
 	testCases := []validationTestCase{
 		{
+			name: "targetBranch begins with a dash",
+			config: promotion.Config{
+				"path":         "/fake/path",
+				"targetBranch": "--add",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
 			name:             "path not specified",
 			config:           promotion.Config{},
 			expectedProblems: []string{"(root): path is required"},

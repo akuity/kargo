@@ -17,8 +17,9 @@ documentation.
 :::
 
 Kargo API tokens are associated directly with Kargo roles. Project admins, or
-others with sufficient permissions, are able to create and delete roles as well
-as create and delete API tokens associated with those roles.
+others with [sufficient permissions](#permissions), are able to create and
+delete roles as well as create and delete API tokens associated with those
+roles.
 
 :::caution[Implementation Detail]
 
@@ -31,6 +32,97 @@ to this abstraction.
 
 To learn more about managing Project-level roles, refer to the
 [Access Controls](./20-access-controls/index.md) documentation.
+
+## Permissions
+
+Managing API tokens requires permissions on `apitokens` in the
+`kargo.akuity.io` API group:
+
+| To do this | You need this verb on `apitokens` |
+|------------|-----------------------------------|
+| Create a token | `create` |
+| List tokens | `list` |
+| View a token | `get` |
+| Delete a token | `delete` |
+
+The `kargo-admin` Kargo role has all four. No other pre-defined Kargo role has
+any of them.
+
+Creating a token has one more requirement. A token grants whoever holds it
+every permission of the Kargo role it is associated with, so Kargo permits you
+to create a token for a Kargo role only if you hold every one of that Kargo
+role's permissions yourself.
+
+:::note
+
+Kargo cannot make that comparison for a Kargo role whose `ServiceAccount` is
+bound to a `Role` or `ClusterRole` with a rule that applies to every resource
+type (`resources: ["*"]`), because what such a rule permits cannot be listed.
+Kargo refuses to create a token for such a Kargo role, whoever asks.
+
+Kargo never writes a rule like that itself. If you have bound one to a Kargo
+role's `ServiceAccount`, replace it with rules that name the resource types
+they apply to.
+
+:::
+
+:::info
+
+`apitokens` is not a resource type that Kubernetes knows about. It exists only
+so that permission to manage API tokens can be granted on its own. Permissions
+on `Secret`s have no bearing on API tokens, even though Kubernetes stores each
+token in a `Secret`.
+
+For the same reason, `kargo apply`, `kargo create`, and `kargo delete` refuse
+the manifest of a `Secret` of type `kubernetes.io/service-account-token`. Use
+the commands described on this page to manage tokens.
+
+:::
+
+### Permitting Other Kargo Roles to Manage Tokens
+
+The UI and the `kargo grant` command do not offer `apitokens` as a resource
+type. To permit a Kargo role other than `kargo-admin` to manage tokens,
+[manage that Kargo role declaratively](./20-access-controls/index.md#managing-kargo-roles-declaratively)
+and add a rule like the following to its `Role`:
+
+```yaml
+- apiGroups:
+  - kargo.akuity.io
+  resources:
+  - apitokens
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+```
+
+As with any other permission, you can only grant this one if you hold it
+yourself.
+
+A Kargo role that creates tokens must also be permitted to view the Kargo
+roles of the Project, as every pre-defined Kargo role is.
+
+### Tokens and the Kubernetes API
+
+:::warning
+
+A Kargo API token is a Kubernetes `ServiceAccount` token. It is accepted by the
+Kubernetes API server of the cluster that hosts the Kargo control plane as well
+as by the Kargo API server.
+
+The Kargo API never reveals the value of a `Secret` or of an existing API
+token. The Kubernetes API does. Anyone who holds a token for a Kargo role that
+can read `Secret`s can therefore use `kubectl` to read every `Secret` in the
+Project, including every other API token in it.
+
+Only give a token for a Kargo role that can read `Secret`s to someone you would
+trust with all the permissions of a Project admin. A token very rarely needs
+that permission: used with the Kargo API, as tokens are intended to be, it
+would retrieve only redacted values.
+
+:::
 
 ## Creating Tokens
 
