@@ -161,6 +161,205 @@
         ]
       }
     },
+    "/v1beta1/projects/{project}/analysis-run-batches": {
+      "get": {
+        "description": "List a Stage's AnalysisRunBatches, newest first, one page\nat a time. A page as long as the limit may have another\nafter it; pass the name of its last AnalysisRunBatch as\ncontinue to read on.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "List AnalysisRunBatches",
+        "operationId": "ListAnalysisRunBatches",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "The Stage whose AnalysisRunBatches to list",
+            "name": "stage",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "Only those of the FreightCollection with this ID",
+            "name": "freightCollection",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Name of the last AnalysisRunBatch of the previous page",
+            "name": "continue",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "The page size, at most 500; 50 if omitted",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of AnalysisRunBatches",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AnalysisRunBatch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Create an AnalysisRunBatch, which verifies the Freight a\nStage holds on each of the Targets the Stage governs, with\none AnalysisRun for each. AnalysisRunBatches are managed\nthrough this API rather than as Kubernetes resources, and\nare created by the controller of the Stage they verify.\nThe Stage must select Targets, define a verification, and\nverify per Target; the FreightCollection must be the one the\nStage holds. The Stage's selectors are resolved against the\nproject's Targets as the AnalysisRunBatch is created, and\nits update strategy against how many that is; both are\nrecorded for good. While the Stage governs no Targets the\nresponse is a 409. A server that runs nothing to carry\nAnalysisRunBatches out responds 501.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Create an AnalysisRunBatch",
+        "operationId": "CreateAnalysisRunBatch",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "Create request",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateAnalysisRunBatchRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The AnalysisRunBatch as stored",
+            "schema": {
+              "$ref": "#/definitions/AnalysisRunBatch"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}": {
+      "get": {
+        "description": "Retrieve an AnalysisRunBatch by name: the verification of\nthe Freight a Stage holds, rolled out across the Stage's\nTargets as one AnalysisRun for each. It is served as it is\nstored. Its status summarizes those AnalysisRuns; where each\nTarget stands is listed separately.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "Retrieve an AnalysisRunBatch",
+        "operationId": "GetAnalysisRunBatch",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "AnalysisRunBatch name",
+            "name": "analysis-run-batch",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AnalysisRunBatch",
+            "schema": {
+              "$ref": "#/definitions/AnalysisRunBatch"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets": {
+      "get": {
+        "description": "List the Targets an AnalysisRunBatch verifies, by name:\neach with the AnalysisRun verifying it, if one has been\ncreated, and that run's phase. The Targets are the ones the\nStage governed when the AnalysisRunBatch was created, and\none that has since been deleted is still listed.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Core",
+          "Project-Level"
+        ],
+        "summary": "List an AnalysisRunBatch's Targets",
+        "operationId": "ListAnalysisRunBatchTargets",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Project name",
+            "name": "project",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "AnalysisRunBatch name",
+            "name": "analysis-run-batch",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The AnalysisRunBatch's Targets",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AnalysisRunBatchTarget"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1beta1/projects/{project}/analysis-runs/{analysis-run}": {
       "get": {
         "description": "Retrieve an AnalysisRun resource from a project's namespace.",
@@ -5459,6 +5658,27 @@
         }
       }
     },
+    "CreateAnalysisRunBatchRequest": {
+      "type": "object",
+      "properties": {
+        "freightCollection": {
+          "description": "FreightCollection is the ID of the FreightCollection to verify. It\nmust be the one the Stage holds.",
+          "type": "string"
+        },
+        "promotion": {
+          "description": "Promotion optionally names the Promotion or PromotionRollout that last\nput the Freight in the Stage. It is recorded as a note.",
+          "type": "string"
+        },
+        "rolloutsControllerInstanceID": {
+          "description": "RolloutsControllerInstanceID is the instance ID of the Argo Rollouts\ncontroller that is to execute the AnalysisRuns, if it has one.",
+          "type": "string"
+        },
+        "stage": {
+          "description": "Stage is the name of the Stage whose Freight is to be verified.",
+          "type": "string"
+        }
+      }
+    },
     "CreateConfigMapRequest": {
       "type": "object",
       "properties": {
@@ -10130,6 +10350,91 @@
         },
         "url": {
           "description": "URL includes the full address of the receiver's webhook endpoint.",
+          "type": "string"
+        }
+      }
+    },
+    "AnalysisRunBatch": {
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "freightCollectionID": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maxConcurrent": {
+          "type": "integer"
+        },
+        "maxFailures": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "promotionName": {
+          "type": "string"
+        },
+        "rolloutsControllerInstanceID": {
+          "type": "string"
+        },
+        "stageID": {
+          "type": "string"
+        },
+        "stageName": {
+          "type": "string"
+        },
+        "statusFinishedAt": {
+          "type": "string"
+        },
+        "statusMessage": {
+          "type": "string"
+        },
+        "statusPhase": {
+          "type": "string"
+        },
+        "statusStartedAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "AnalysisRunBatchTarget": {
+      "type": "object",
+      "properties": {
+        "analysisRunBatchID": {
+          "type": "string"
+        },
+        "analysisRunName": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "targetID": {
+          "type": "string"
+        },
+        "targetName": {
           "type": "string"
         }
       }

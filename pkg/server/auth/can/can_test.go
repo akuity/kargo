@@ -100,6 +100,15 @@ func TestAccess(t *testing.T) {
 			},
 		},
 		{
+			name:   "AnalysisRunBatch",
+			access: Get().AnalysisRunBatch("kargo-demo", "uat.01A.abc1234"),
+			expected: Access{
+				Verb:     "get",
+				Resource: kargoResource("analysisrunbatches"),
+				Key:      types.NamespacedName{Namespace: "kargo-demo", Name: "uat.01A.abc1234"},
+			},
+		},
+		{
 			name:   "Warehouse",
 			access: Get().Warehouse("kargo-demo", "images"),
 			expected: Access{

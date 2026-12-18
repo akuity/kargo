@@ -74,6 +74,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**AbortPromotion**](docs/CoreAPI.md#abortpromotion) | **Post** /v1beta1/projects/{project}/promotions/{promotion}/abort | Abort a Promotion
 *CoreAPI* | [**AbortPromotionRollout**](docs/CoreAPI.md#abortpromotionrollout) | **Post** /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts/{number}/abort | Abort a PromotionRollout
 *CoreAPI* | [**ApproveFreight**](docs/CoreAPI.md#approvefreight) | **Post** /v1beta1/projects/{project}/freight/{freight-name-or-alias}/approve | Approve Freight for promotion to a Stage
+*CoreAPI* | [**CreateAnalysisRunBatch**](docs/CoreAPI.md#createanalysisrunbatch) | **Post** /v1beta1/projects/{project}/analysis-run-batches | Create an AnalysisRunBatch
 *CoreAPI* | [**CreateProjectConfigMap**](docs/CoreAPI.md#createprojectconfigmap) | **Post** /v1beta1/projects/{project}/configmaps | Create a project-level ConfigMap
 *CoreAPI* | [**CreatePromotionRollout**](docs/CoreAPI.md#createpromotionrollout) | **Post** /v1beta1/projects/{project}/stages/{stage}/promotion-rollouts | Create a PromotionRollout
 *CoreAPI* | [**CreateSharedConfigMap**](docs/CoreAPI.md#createsharedconfigmap) | **Post** /v1beta1/shared/configmaps | Create a shared ConfigMap
@@ -88,6 +89,7 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**DeleteSystemConfigMap**](docs/CoreAPI.md#deletesystemconfigmap) | **Delete** /v1beta1/system/configmaps/{configmap} | Delete a system-level ConfigMap
 *CoreAPI* | [**DeleteTarget**](docs/CoreAPI.md#deletetarget) | **Delete** /v1beta1/projects/{project}/targets/{target-name} | Delete a Target
 *CoreAPI* | [**DeleteWarehouse**](docs/CoreAPI.md#deletewarehouse) | **Delete** /v1beta1/projects/{project}/warehouses/{warehouse} | Delete a Warehouse
+*CoreAPI* | [**GetAnalysisRunBatch**](docs/CoreAPI.md#getanalysisrunbatch) | **Get** /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch} | Retrieve an AnalysisRunBatch
 *CoreAPI* | [**GetClusterPromotionTask**](docs/CoreAPI.md#getclusterpromotiontask) | **Get** /v1beta1/shared/cluster-promotion-tasks/{cluster-promotion-task} | Retrieve a ClusterPromotionTask
 *CoreAPI* | [**GetFreight**](docs/CoreAPI.md#getfreight) | **Get** /v1beta1/projects/{project}/freight/{freight-name-or-alias} | Retrieve a Freight resource
 *CoreAPI* | [**GetFreightLinks**](docs/CoreAPI.md#getfreightlinks) | **Get** /v1beta1/projects/{project}/freight/{freight-name-or-alias}/links | Retrieve deep links for a Freight resource
@@ -105,6 +107,8 @@ Class | Method | HTTP request | Description
 *CoreAPI* | [**GetTarget**](docs/CoreAPI.md#gettarget) | **Get** /v1beta1/projects/{project}/targets/{target-name} | Retrieve a Target
 *CoreAPI* | [**GetTargetStatusSummary**](docs/CoreAPI.md#gettargetstatussummary) | **Get** /v1beta1/projects/{project}/target-statuses/summary | Summarize Target statuses
 *CoreAPI* | [**GetWarehouse**](docs/CoreAPI.md#getwarehouse) | **Get** /v1beta1/projects/{project}/warehouses/{warehouse} | Retrieve a Warehouse
+*CoreAPI* | [**ListAnalysisRunBatchTargets**](docs/CoreAPI.md#listanalysisrunbatchtargets) | **Get** /v1beta1/projects/{project}/analysis-run-batches/{analysis-run-batch}/targets | List an AnalysisRunBatch&#39;s Targets
+*CoreAPI* | [**ListAnalysisRunBatches**](docs/CoreAPI.md#listanalysisrunbatches) | **Get** /v1beta1/projects/{project}/analysis-run-batches | List AnalysisRunBatches
 *CoreAPI* | [**ListClusterPromotionTasks**](docs/CoreAPI.md#listclusterpromotiontasks) | **Get** /v1beta1/shared/cluster-promotion-tasks | List ClusterPromotionTasks
 *CoreAPI* | [**ListImages**](docs/CoreAPI.md#listimages) | **Get** /v1beta1/projects/{project}/images | List container images
 *CoreAPI* | [**ListProjectConfigMaps**](docs/CoreAPI.md#listprojectconfigmaps) | **Get** /v1beta1/projects/{project}/configmaps | List project-level ConfigMaps
@@ -209,6 +213,8 @@ Class | Method | HTTP request | Description
 
  - [AdminLoginResponse](docs/AdminLoginResponse.md)
  - [AnalysisRunArgument](docs/AnalysisRunArgument.md)
+ - [AnalysisRunBatch](docs/AnalysisRunBatch.md)
+ - [AnalysisRunBatchTarget](docs/AnalysisRunBatchTarget.md)
  - [AnalysisRunMetadata](docs/AnalysisRunMetadata.md)
  - [AnalysisRunReference](docs/AnalysisRunReference.md)
  - [AnalysisTemplateReference](docs/AnalysisTemplateReference.md)
@@ -230,6 +236,7 @@ Class | Method | HTTP request | Description
  - [ClusterPromotionTask](docs/ClusterPromotionTask.md)
  - [ClusterPromotionTaskList](docs/ClusterPromotionTaskList.md)
  - [CreateAPITokenRequest](docs/CreateAPITokenRequest.md)
+ - [CreateAnalysisRunBatchRequest](docs/CreateAnalysisRunBatchRequest.md)
  - [CreateConfigMapRequest](docs/CreateConfigMapRequest.md)
  - [CreateGenericCredentialsRequest](docs/CreateGenericCredentialsRequest.md)
  - [CreateOrUpdateResourceResponse](docs/CreateOrUpdateResourceResponse.md)

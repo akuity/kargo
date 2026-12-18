@@ -144,8 +144,8 @@ WHERE project_name = $1 AND name = $2
 `
 
 type GetAnalysisRunBatchParams struct {
-	ProjectName string
-	Name        string
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
 }
 
 func (q *Queries) GetAnalysisRunBatch(ctx context.Context, arg GetAnalysisRunBatchParams) (AnalysisRunBatchRow, error) {
@@ -183,8 +183,8 @@ ORDER BY recorded.target_name
 `
 
 type ListAnalysisRunBatchTargetsParams struct {
-	ProjectName string
-	Name        string
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
 }
 
 // Joined through the batch so that a name alone cannot read another
@@ -225,8 +225,8 @@ ORDER BY project_name, name
 `
 
 type ListOpenAnalysisRunBatchesRow struct {
-	ProjectName string
-	Name        string
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
 }
 
 // For the reconciler's resync. The predicate must match
@@ -342,7 +342,7 @@ LIMIT $6
 type ListStageAnalysisRunBatchesOfFreightCollectionParams struct {
 	ProjectName         string
 	StageName           string
-	FreightCollectionID string
+	FreightCollectionID string `json:"freightCollectionID"`
 	BeforeCreatedAt     *time.Time
 	BeforeID            *uuid.UUID
 	PageSize            int32
@@ -444,8 +444,8 @@ type UpdateAnalysisRunBatchStatusParams struct {
 	StatusMessage          string
 	StatusStartedAt        *time.Time
 	StatusFinishedAt       *time.Time
-	ProjectName            string
-	Name                   string
+	ProjectName            string `json:"projectName"`
+	Name                   string `json:"name"`
 	ID                     *uuid.UUID
 	UpdatedAt              *time.Time
 	TargetNames            []string

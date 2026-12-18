@@ -48,7 +48,14 @@ type ServerConfig struct {
 	// schedule for example. It is asked for every rollout the server creates,
 	// whichever endpoint the request came through, and is not read from the
 	// environment.
-	PromotionRolloutCheck     func(context.Context, *kargoapi.Stage) error
+	PromotionRolloutCheck func(context.Context, *kargoapi.Stage) error
+	// AnalysisRunBatchesEnabled indicates whether the server creates
+	// AnalysisRunBatches when asked to. An AnalysisRunBatch only does
+	// anything where something goes on to create its AnalysisRuns, so the
+	// server refuses to create one unless told that something does: a
+	// consumer that runs such a thing sets this. Reading them needs no
+	// permission of this kind. It is not read from the environment.
+	AnalysisRunBatchesEnabled bool
 	AnalysisRunLogURLTemplate string
 	AnalysisRunLogToken       string
 	// AnalysisRunLogForwardUserToken indicates whether a user's own bearer token

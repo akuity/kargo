@@ -22,9 +22,12 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AnalysisRunBatch,
+  AnalysisRunBatchTarget,
   ApproveFreightParams,
   ClusterPromotionTask,
   ClusterPromotionTaskList,
+  CreateAnalysisRunBatchRequest,
   CreateConfigMapRequest,
   CreatePromotionRolloutRequest,
   Freight,
@@ -32,6 +35,7 @@ import type {
   GetFreightLinksResponse,
   GetStageLinksResponse,
   GetTargetStatusSummaryParams,
+  ListAnalysisRunBatchesParams,
   ListImages200,
   ListProjectsParams,
   ListProjectsResponse,
@@ -457,6 +461,636 @@ export const useDeleteProject = <TError = ErrorType<unknown>, TContext = unknown
 > => {
   return useMutation(getDeleteProjectMutationOptions(options), queryClient);
 };
+export type listAnalysisRunBatchesResponse200 = {
+  data: AnalysisRunBatch[];
+  status: 200;
+};
+
+export type listAnalysisRunBatchesResponseSuccess = listAnalysisRunBatchesResponse200 & {
+  headers: Headers;
+};
+export type listAnalysisRunBatchesResponse = listAnalysisRunBatchesResponseSuccess;
+
+export const getListAnalysisRunBatchesUrl = (
+  project: string,
+  params: ListAnalysisRunBatchesParams
+) => {
+  const stringifiedParams = serializeParams(params);
+
+  return stringifiedParams.length > 0
+    ? `/v1beta1/projects/${project}/analysis-run-batches?${stringifiedParams}`
+    : `/v1beta1/projects/${project}/analysis-run-batches`;
+};
+
+/**
+ * List a Stage's AnalysisRunBatches, newest first, one page
+ * at a time. A page as long as the limit may have another
+ * after it; pass the name of its last AnalysisRunBatch as
+ * continue to read on.
+ * @summary List AnalysisRunBatches
+ */
+export const listAnalysisRunBatches = async (
+  project: string,
+  params: ListAnalysisRunBatchesParams,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<listAnalysisRunBatchesResponse> => {
+  return customFetch<listAnalysisRunBatchesResponse>(
+    getListAnalysisRunBatchesUrl(project, params),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getListAnalysisRunBatchesQueryKey = (
+  project: string,
+  params?: ListAnalysisRunBatchesParams
+) => {
+  return [
+    `/v1beta1/projects/${project}/analysis-run-batches`,
+    ...(params ? [params] : [])
+  ] as const;
+};
+
+export const getListAnalysisRunBatchesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAnalysisRunBatchesQueryKey(project, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAnalysisRunBatches>>> = () =>
+    listAnalysisRunBatches(project, params, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: project !== null && project !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ListAnalysisRunBatchesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAnalysisRunBatches>>
+>;
+export type ListAnalysisRunBatchesQueryError = ErrorType<unknown>;
+
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params: ListAnalysisRunBatchesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatches>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary List AnalysisRunBatches
+ */
+
+export function useListAnalysisRunBatches<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatches>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  params: ListAnalysisRunBatchesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatches>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListAnalysisRunBatchesQueryOptions(project, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type createAnalysisRunBatchResponse201 = {
+  data: AnalysisRunBatch;
+  status: 201;
+};
+
+export type createAnalysisRunBatchResponseSuccess = createAnalysisRunBatchResponse201 & {
+  headers: Headers;
+};
+export type createAnalysisRunBatchResponse = createAnalysisRunBatchResponseSuccess;
+
+export const getCreateAnalysisRunBatchUrl = (project: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches`;
+};
+
+/**
+ * Create an AnalysisRunBatch, which verifies the Freight a
+ * Stage holds on each of the Targets the Stage governs, with
+ * one AnalysisRun for each. AnalysisRunBatches are managed
+ * through this API rather than as Kubernetes resources, and
+ * are created by the controller of the Stage they verify.
+ * The Stage must select Targets, define a verification, and
+ * verify per Target; the FreightCollection must be the one the
+ * Stage holds. The Stage's selectors are resolved against the
+ * project's Targets as the AnalysisRunBatch is created, and
+ * its update strategy against how many that is; both are
+ * recorded for good. While the Stage governs no Targets the
+ * response is a 409. A server that runs nothing to carry
+ * AnalysisRunBatches out responds 501.
+ * @summary Create an AnalysisRunBatch
+ */
+export const createAnalysisRunBatch = async (
+  project: string,
+  createAnalysisRunBatchRequest: CreateAnalysisRunBatchRequest,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<createAnalysisRunBatchResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
+  return customFetch<createAnalysisRunBatchResponse>(getCreateAnalysisRunBatchUrl(project), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createAnalysisRunBatchRequest)
+  });
+};
+
+export const getCreateAnalysisRunBatchMutationKey = () => ['createAnalysisRunBatch'] as const;
+
+export const getCreateAnalysisRunBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+    TError,
+    CreateAnalysisRunBatchMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+  TError,
+  CreateAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateAnalysisRunBatchMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+    CreateAnalysisRunBatchMutationVariables
+  > = (props) => {
+    const { project, data } = props ?? {};
+
+    return createAnalysisRunBatch(project, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateAnalysisRunBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createAnalysisRunBatch>>
+>;
+export type CreateAnalysisRunBatchMutationBody = CreateAnalysisRunBatchRequest;
+export type CreateAnalysisRunBatchMutationError = ErrorType<unknown>;
+export type CreateAnalysisRunBatchMutationVariables = {
+  project: string;
+  data: CreateAnalysisRunBatchRequest;
+};
+
+/**
+ * @summary Create an AnalysisRunBatch
+ */
+export const useCreateAnalysisRunBatch = <TError = ErrorType<unknown>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+      TError,
+      CreateAnalysisRunBatchMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof createAnalysisRunBatch>>,
+  TError,
+  CreateAnalysisRunBatchMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateAnalysisRunBatchMutationOptions(options), queryClient);
+};
+export type getAnalysisRunBatchResponse200 = {
+  data: AnalysisRunBatch;
+  status: 200;
+};
+
+export type getAnalysisRunBatchResponseSuccess = getAnalysisRunBatchResponse200 & {
+  headers: Headers;
+};
+export type getAnalysisRunBatchResponse = getAnalysisRunBatchResponseSuccess;
+
+export const getGetAnalysisRunBatchUrl = (project: string, analysisRunBatch: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}`;
+};
+
+/**
+ * Retrieve an AnalysisRunBatch by name: the verification of
+ * the Freight a Stage holds, rolled out across the Stage's
+ * Targets as one AnalysisRun for each. It is served as it is
+ * stored. Its status summarizes those AnalysisRuns; where each
+ * Target stands is listed separately.
+ * @summary Retrieve an AnalysisRunBatch
+ */
+export const getAnalysisRunBatch = async (
+  project: string,
+  analysisRunBatch: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<getAnalysisRunBatchResponse> => {
+  return customFetch<getAnalysisRunBatchResponse>(
+    getGetAnalysisRunBatchUrl(project, analysisRunBatch),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getGetAnalysisRunBatchQueryKey = (project: string, analysisRunBatch: string) => {
+  return [`/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}`] as const;
+};
+
+export const getGetAnalysisRunBatchQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAnalysisRunBatchQueryKey(project, analysisRunBatch);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAnalysisRunBatch>>> = () =>
+    getAnalysisRunBatch(project, analysisRunBatch, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      project !== null &&
+      project !== undefined &&
+      analysisRunBatch !== null &&
+      analysisRunBatch !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GetAnalysisRunBatchQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAnalysisRunBatch>>
+>;
+export type GetAnalysisRunBatchQueryError = ErrorType<unknown>;
+
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+          TError,
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+          TError,
+          Awaited<ReturnType<typeof getAnalysisRunBatch>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary Retrieve an AnalysisRunBatch
+ */
+
+export function useGetAnalysisRunBatch<
+  TData = Awaited<ReturnType<typeof getAnalysisRunBatch>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAnalysisRunBatch>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetAnalysisRunBatchQueryOptions(project, analysisRunBatch, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type listAnalysisRunBatchTargetsResponse200 = {
+  data: AnalysisRunBatchTarget[];
+  status: 200;
+};
+
+export type listAnalysisRunBatchTargetsResponseSuccess = listAnalysisRunBatchTargetsResponse200 & {
+  headers: Headers;
+};
+export type listAnalysisRunBatchTargetsResponse = listAnalysisRunBatchTargetsResponseSuccess;
+
+export const getListAnalysisRunBatchTargetsUrl = (project: string, analysisRunBatch: string) => {
+  return `/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}/targets`;
+};
+
+/**
+ * List the Targets an AnalysisRunBatch verifies, by name:
+ * each with the AnalysisRun verifying it, if one has been
+ * created, and that run's phase. The Targets are the ones the
+ * Stage governed when the AnalysisRunBatch was created, and
+ * one that has since been deleted is still listed.
+ * @summary List an AnalysisRunBatch's Targets
+ */
+export const listAnalysisRunBatchTargets = async (
+  project: string,
+  analysisRunBatch: string,
+  options?: Parameters<typeof customFetch>[1]
+): Promise<listAnalysisRunBatchTargetsResponse> => {
+  return customFetch<listAnalysisRunBatchTargetsResponse>(
+    getListAnalysisRunBatchTargetsUrl(project, analysisRunBatch),
+    {
+      ...options,
+      method: 'GET'
+    }
+  );
+};
+
+export const getListAnalysisRunBatchTargetsQueryKey = (
+  project: string,
+  analysisRunBatch: string
+) => {
+  return [`/v1beta1/projects/${project}/analysis-run-batches/${analysisRunBatch}/targets`] as const;
+};
+
+export const getListAnalysisRunBatchTargetsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  }
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAnalysisRunBatchTargetsQueryKey(project, analysisRunBatch);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>> = () =>
+    listAnalysisRunBatchTargets(project, analysisRunBatch, requestOptions);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      project !== null &&
+      project !== undefined &&
+      analysisRunBatch !== null &&
+      analysisRunBatch !== undefined,
+    ...queryOptions
+  } as UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ListAnalysisRunBatchTargetsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>
+>;
+export type ListAnalysisRunBatchTargetsQueryError = ErrorType<unknown>;
+
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+          TError,
+          Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary List an AnalysisRunBatch's Targets
+ */
+
+export function useListAnalysisRunBatchTargets<
+  TData = Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>,
+  TError = ErrorType<unknown>
+>(
+  project: string,
+  analysisRunBatch: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAnalysisRunBatchTargets>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListAnalysisRunBatchTargetsQueryOptions(
+    project,
+    analysisRunBatch,
+    options
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export type getProjectConfigResponse200 = {
   data: ProjectConfig;
   status: 200;
