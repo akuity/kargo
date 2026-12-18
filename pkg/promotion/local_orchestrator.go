@@ -14,6 +14,8 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/credentials"
 	"github.com/akuity/kargo/pkg/health"
+	"github.com/akuity/kargo/pkg/kubeclient"
+	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/promotion/metrics"
 )
 
@@ -119,11 +121,13 @@ func (o *LocalOrchestrator) ExecuteSteps(
 				meta.WithStatus(kargoapi.PromotionStepStatusErrored).WithMessagef(
 					"error checking if step %q should be skipped: %s", step.Alias, err,
 				)
+				o.patchStepProgress(ctx, promoCtx, i)
 				// Skip the step, because despite this failure, some steps' "if"
 				// conditions may still allow them to run.
 				continue
 			case skip:
 				meta.WithStatus(kargoapi.PromotionStepStatusSkipped)
+				o.patchStepProgress(ctx, promoCtx, i)
 				continue
 			}
 		}
@@ -142,6 +146,7 @@ func (o *LocalOrchestrator) ExecuteSteps(
 					"are a Kargo Enterprise user, you may need to enable the promotion controller",
 				step.Kind,
 			)
+			o.patchStepProgress(ctx, promoCtx, i)
 			// Continue, because despite this failure, some steps' "if" conditions may
 			// still allow them to run.
 			//
@@ -152,7 +157,8 @@ func (o *LocalOrchestrator) ExecuteSteps(
 		}
 
 		// Mark the step as started.
-		meta.Started()
+		meta.Started().WithStatus(kargoapi.PromotionStepStatusRunning)
+		o.patchStepProgress(ctx, promoCtx, i)
 
 		// Build step context for the step execution.
 		stepCtx, err := processor.BuildStepContext(ctx, promoCtx, step)
@@ -160,6 +166,7 @@ func (o *LocalOrchestrator) ExecuteSteps(
 			meta.WithStatus(kargoapi.PromotionStepStatusErrored).WithMessagef(
 				"failed to build step context: %s", err,
 			)
+			o.patchStepProgress(ctx, promoCtx, i)
 			continue
 		}
 
@@ -175,6 +182,7 @@ func (o *LocalOrchestrator) ExecuteSteps(
 				"step %q returned invalid output: %s", step.Alias, outputErr,
 			).Finished()
 			o.recordStepDuration(promoCtx.Project, step, meta)
+			o.patchStepProgress(ctx, promoCtx, i)
 			continue
 		}
 
@@ -184,6 +192,7 @@ func (o *LocalOrchestrator) ExecuteSteps(
 				"step %q returned an invalid status: %s", step.Alias, result.Status,
 			).Finished()
 			o.recordStepDuration(promoCtx.Project, step, meta)
+			o.patchStepProgress(ctx, promoCtx, i)
 			continue
 		}
 
@@ -205,6 +214,7 @@ func (o *LocalOrchestrator) ExecuteSteps(
 
 		// The step reached a terminal status on this attempt.
 		o.recordStepDuration(promoCtx.Project, step, meta)
+		o.patchStepProgress(ctx, promoCtx, i)
 
 		// If the step succeeded, we can add any health checks to the list.
 		if meta.Status == kargoapi.PromotionStepStatusSucceeded {
@@ -225,6 +235,28 @@ func (o *LocalOrchestrator) ExecuteSteps(
 		State:                 promoCtx.State,
 		HealthChecks:          healthChecks,
 	}, nil
+}
+
+func (o *LocalOrchestrator) patchStepProgress(
+	ctx context.Context,
+	promoCtx Context,
+	step int64,
+) {
+	promo := &kargoapi.Promotion{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: promoCtx.Project,
+			Name:      promoCtx.Promotion,
+		},
+	}
+	if err := kubeclient.PatchStatus(ctx, o.client, promo, func(status *kargoapi.PromotionStatus) {
+		status.CurrentStep = step
+		status.StepExecutionMetadata = promoCtx.StepExecutionMetadata
+	}); err != nil {
+		logging.LoggerFromContext(ctx).Error(
+			err, "error patching Promotion step progress",
+			"step", step,
+		)
+	}
 }
 
 // recordStepDuration observes how long a step spent running, from the moment it
