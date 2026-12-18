@@ -16,16 +16,12 @@ import (
 const maxErrorMessageLength = defaultAttributeValueLengthLimit
 
 // RecordError records err, if any, on span and sets its status to Error, with
-// URLs and Secret names in the message redacted and the message cut to
-// maxErrorMessageLength.
+// its message passed through RedactMessage.
 func RecordError(span trace.Span, err error) {
 	if err == nil || !span.IsRecording() {
 		return
 	}
-	msg := redactSecretNames(RedactURLs(err.Error()))
-	if utf8.RuneCountInString(msg) > maxErrorMessageLength {
-		msg = string([]rune(msg)[:maxErrorMessageLength])
-	}
+	msg := RedactMessage(err.Error())
 	span.AddEvent(
 		semconv.ExceptionEventName,
 		trace.WithAttributes(
@@ -34,6 +30,16 @@ func RecordError(span trace.Span, err error) {
 		),
 	)
 	span.SetStatus(codes.Error, msg)
+}
+
+// RedactMessage returns msg with URLs and Secret names redacted, cut to
+// maxErrorMessageLength.
+func RedactMessage(msg string) string {
+	msg = redactSecretNames(RedactURLs(msg))
+	if utf8.RuneCountInString(msg) > maxErrorMessageLength {
+		msg = string([]rune(msg)[:maxErrorMessageLength])
+	}
+	return msg
 }
 
 // errorType returns err's type, skipping fmt.Errorf("...: %w") layers. It
