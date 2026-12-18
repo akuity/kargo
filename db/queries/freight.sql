@@ -289,7 +289,7 @@ SELECT
     sqlc.arg(origin_kind)::text,
     sqlc.arg(origin_name)::text,
     sqlc.arg(artifacts_data)::text,
-    COALESCE(sqlc.narg(discovered_at)::timestamptz, CURRENT_TIMESTAMP),
+    sqlc.arg(discovered_at)::timestamptz,
     sqlc.arg(created_at)::timestamptz,
     sqlc.arg(metadata)::jsonb
 WHERE EXISTS (

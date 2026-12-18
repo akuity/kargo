@@ -190,8 +190,8 @@ func Test_server_clearStageFreights(t *testing.T) {
 		http.MethodDelete, url,
 		[]restTestCase{
 			{
-				name:          "Project not found is not an error",
-				clientBuilder: fake.NewClientBuilder(),
+				name:           "Project not found is not an error",
+				clientBuilder:  fake.NewClientBuilder(),
 				freightStorage: clearStorageNoProject,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)

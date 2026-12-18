@@ -341,7 +341,7 @@ SELECT
     $4::text,
     $5::text,
     $6::text,
-    COALESCE($7::timestamptz, CURRENT_TIMESTAMP),
+    $7::timestamptz,
     $8::timestamptz,
     $9::jsonb
 WHERE EXISTS (
@@ -359,7 +359,7 @@ type ImportFreightParams struct {
 	OriginKind    string
 	OriginName    string
 	ArtifactsData string
-	DiscoveredAt  *time.Time
+	DiscoveredAt  time.Time
 	CreatedAt     time.Time
 	Metadata      []byte
 }

@@ -309,7 +309,6 @@ func (s *server) setupRESTRouter(
 
 			project.POST("/internal/stage-freight/:stage/current", s.markFreightsCurrentlyInStage)
 			project.POST("/internal/stage-freight/:stage/verified", s.markFreightsVerifiedInStage)
-			
 
 			// Promotions
 			project.GET("/promotions", s.listPromotions)

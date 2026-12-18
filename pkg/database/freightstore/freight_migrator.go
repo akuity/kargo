@@ -387,9 +387,13 @@ func (migrator *MigratingStore) importFreightRow(ctx context.Context, freight *k
 		return fmt.Errorf("error encoding artifacts of Freight %q: %w", freight.Name, err)
 	}
 
-	var discoveredAt *time.Time
+	var discoveredAt time.Time
 	if freight.DiscoveredAt != nil {
-		discoveredAt = &freight.DiscoveredAt.Time
+		discoveredAt = freight.DiscoveredAt.Time
+	} else {
+		// Freight without DiscoveredAt should default to creation timestamp time.
+		// Important for migrating kargo versions prior to 1.11.
+		discoveredAt = freight.CreationTimestamp.Time
 	}
 
 	logger := logging.LoggerFromContext(ctx)
