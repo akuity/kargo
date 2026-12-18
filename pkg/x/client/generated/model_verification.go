@@ -19,6 +19,8 @@ var _ MappedNullable = &Verification{}
 
 // Verification struct for Verification
 type Verification struct {
+	// AlwaysRerunVerifications controls whether verifications which already succeeded for a freight should be always re-run if freight is promoted. Default behaviour `false` - is to only rerun them when re-promoting current freight. Non-successful verifications will always rerun.
+	AlwaysRerunVerifications *bool `json:"alwaysRerunVerifications,omitempty"`
 	// AnalysisRunMetadata contains optional metadata that should be applied to all AnalysisRuns.
 	AnalysisRunMetadata *AnalysisRunMetadata `json:"analysisRunMetadata,omitempty"`
 	// AnalysisTemplates is a list of AnalysisTemplates from which AnalysisRuns should be created to verify a Stage's current Freight is fit to be promoted downstream.
@@ -42,6 +44,38 @@ func NewVerification() *Verification {
 func NewVerificationWithDefaults() *Verification {
 	this := Verification{}
 	return &this
+}
+
+// GetAlwaysRerunVerifications returns the AlwaysRerunVerifications field value if set, zero value otherwise.
+func (o *Verification) GetAlwaysRerunVerifications() bool {
+	if o == nil || IsNil(o.AlwaysRerunVerifications) {
+		var ret bool
+		return ret
+	}
+	return *o.AlwaysRerunVerifications
+}
+
+// GetAlwaysRerunVerificationsOk returns a tuple with the AlwaysRerunVerifications field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Verification) GetAlwaysRerunVerificationsOk() (*bool, bool) {
+	if o == nil || IsNil(o.AlwaysRerunVerifications) {
+		return nil, false
+	}
+	return o.AlwaysRerunVerifications, true
+}
+
+// HasAlwaysRerunVerifications returns a boolean if a field has been set.
+func (o *Verification) HasAlwaysRerunVerifications() bool {
+	if o != nil && !IsNil(o.AlwaysRerunVerifications) {
+		return true
+	}
+
+	return false
+}
+
+// SetAlwaysRerunVerifications gets a reference to the given bool and assigns it to the AlwaysRerunVerifications field.
+func (o *Verification) SetAlwaysRerunVerifications(v bool) {
+	o.AlwaysRerunVerifications = &v
 }
 
 // GetAnalysisRunMetadata returns the AnalysisRunMetadata field value if set, zero value otherwise.
@@ -150,6 +184,9 @@ func (o Verification) MarshalJSON() ([]byte, error) {
 
 func (o Verification) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.AlwaysRerunVerifications) {
+		toSerialize["alwaysRerunVerifications"] = o.AlwaysRerunVerifications
+	}
 	if !IsNil(o.AnalysisRunMetadata) {
 		toSerialize["analysisRunMetadata"] = o.AnalysisRunMetadata
 	}

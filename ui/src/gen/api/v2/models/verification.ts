@@ -11,6 +11,13 @@ import type { AnalysisTemplateReference } from './analysisTemplateReference';
 
 export interface Verification {
   /**
+   * AlwaysRerunVerifications controls whether verifications which
+   * already succeeded for a freight should be always re-run if freight is promoted.
+   * Default behaviour `false` - is to only rerun them when re-promoting current freight.
+   * Non-successful verifications will always rerun.
+   */
+  alwaysRerunVerifications?: boolean;
+  /**
    * AnalysisRunMetadata contains optional metadata that should be applied to
    * all AnalysisRuns.
    */
