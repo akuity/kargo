@@ -61,7 +61,7 @@ jobs:
     - name: Set up Go
       uses: ./.github/actions/setup-go
     - name: Run unit tests
-      run: make test-unit
+      run: make test-unit-go
     - name: Remove generated code from report
       run: |
         for report in $(find . -maxdepth 5 -type f -name 'coverage.txt'); do
@@ -135,6 +135,36 @@ jobs:
       run: make install-golangci-lint
     - name: Run linter
       run: make lint-go
+
+  lint-and-test-kargo-yaml:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Harden the runner (Audit all outbound calls)
+      uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      with:
+        egress-policy: audit
+
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    # The runner comes with rustup, which installs the compiler, clippy and
+    # rustfmt that cmd/kargo-yaml/rust-toolchain.toml pins.
+    - name: Install Rust toolchain
+      working-directory: cmd/kargo-yaml
+      run: rustup toolchain install
+    - name: Cache cargo registry and build output
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          cmd/kargo-yaml/target
+        key: ${{ runner.os }}-kargo-yaml-${{ hashFiles('cmd/kargo-yaml/rust-toolchain.toml') }}-${{ hashFiles('cmd/kargo-yaml/Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-kargo-yaml-${{ hashFiles('cmd/kargo-yaml/rust-toolchain.toml') }}-
+    - name: Run linters
+      run: make lint-kargo-yaml
+    - name: Run unit tests
+      run: make test-unit-kargo-yaml
 
   lint-charts:
     runs-on: ubuntu-latest
@@ -269,7 +299,7 @@ jobs:
       working-directory: ./docs
 
   build-image:
-    needs: [test-unit, test-db, lint-go, lint-charts, lint-and-typecheck-ui, check-codegen, build-docs]
+    needs: [test-unit, test-db, lint-go, lint-and-test-kargo-yaml, lint-charts, lint-and-typecheck-ui, check-codegen, build-docs]
     runs-on: ubuntu-latest
     services:
       registry:
@@ -326,7 +356,7 @@ jobs:
       run: ./hack/cve-scan.sh "registry:localhost:5000/kargo:scan"
 
   build-cli:
-    needs: [test-unit, test-db, lint-go, lint-charts, lint-and-typecheck-ui, check-codegen, build-docs]
+    needs: [test-unit, test-db, lint-go, lint-and-test-kargo-yaml, lint-charts, lint-and-typecheck-ui, check-codegen, build-docs]
     runs-on: ubuntu-latest
     steps:
     - name: Harden the runner (Audit all outbound calls)

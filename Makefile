@@ -58,6 +58,10 @@ endif
 
 KARGO_EXTERNAL_WEBHOOKS_SERVER_HOSTNAME ?=
 
+# kargo-yaml is a Rust crate. cargo has to run from inside it, rather than with
+# --manifest-path, because that is where rustup finds rust-toolchain.toml.
+KARGO_YAML_DIR := $(CURDIR)/cmd/kargo-yaml
+
 ################################################################################
 # Tests                                                                        #
 #                                                                              #
@@ -70,10 +74,10 @@ KARGO_EXTERNAL_WEBHOOKS_SERVER_HOSTNAME ?=
 ################################################################################
 
 .PHONY: lint
-lint: lint-go lint-charts lint-ui
+lint: lint-go lint-charts lint-ui lint-kargo-yaml
 
 .PHONY: format
-format: format-go format-ui
+format: format-go format-ui format-kargo-yaml
 
 .PHONY: lint-go
 lint-go: install-golangci-lint
@@ -98,6 +102,15 @@ format-go:
 			cd - > /dev/null; \
 		done; \
 	}
+
+.PHONY: lint-kargo-yaml
+lint-kargo-yaml:
+	cd $(KARGO_YAML_DIR) && cargo fmt --check
+	cd $(KARGO_YAML_DIR) && cargo clippy --locked --all-targets -- -D warnings
+
+.PHONY: format-kargo-yaml
+format-kargo-yaml:
+	cd $(KARGO_YAML_DIR) && cargo fmt
 
 .PHONY: lint-charts
 lint-charts: install-helm
@@ -141,7 +154,10 @@ format-ui:
 	pnpm --dir=ui run lint:fix
 
 .PHONY: test-unit
-test-unit: install-helm
+test-unit: test-unit-go test-unit-kargo-yaml
+
+.PHONY: test-unit-go
+test-unit-go: install-helm
 	{ \
 		set -e; \
 		for mod in $$(find . -maxdepth 5 -type f -name 'go.mod' | grep -v tools); do \
@@ -158,6 +174,10 @@ test-unit: install-helm
 			cd - > /dev/null; \
 		done; \
 	}
+
+.PHONY: test-unit-kargo-yaml
+test-unit-kargo-yaml:
+	cd $(KARGO_YAML_DIR) && cargo test --locked
 
 # The development database, which db-migrate and test-db target by default.
 DATABASE_URL ?= postgres://kargo:kargo@127.0.0.1:15432/kargo?sslmode=disable
@@ -214,6 +234,13 @@ build-cli:
 		-ldflags "-w -X $(VERSION_PACKAGE).version=$(VERSION) -X $(VERSION_PACKAGE).buildDate=$$(date -u +'%Y-%m-%dT%H:%M:%SZ') -X $(VERSION_PACKAGE).gitCommit=$(GIT_COMMIT) -X $(VERSION_PACKAGE).gitTreeState=$(GIT_TREE_STATE)" \
 		-o bin/kargo-$(GOOS)-$(GOARCH)$(shell [ ${GOOS} = windows ] && echo .exe) \
 		./cmd/cli
+
+# Builds kargo-yaml for the local OS and CPU architecture, into
+# cmd/kargo-yaml/target/release. The image builds its own static Linux binary
+# (see the Dockerfile's kargo-yaml-builder stage).
+.PHONY: build-kargo-yaml
+build-kargo-yaml:
+	cd $(KARGO_YAML_DIR) && cargo build --release --locked
 
 .PHONY: build-governance-bot
 build-governance-bot:
@@ -324,11 +351,16 @@ endif
 # Prevents issues with vcs stamping within docker containers.
 GOFLAGS="-buildvcs=false"
 
+# kargo-yaml's build output goes to a volume rather than the bind-mounted
+# cmd/kargo-yaml/target, where it would mix with builds made on the host.
 DOCKER_OPTS := -it \
 	--rm \
 	-e GOFLAGS=$(GOFLAGS) \
 	-e GO_TEST_ARGS=$(GO_TEST_ARGS) \
+	-e CARGO_TARGET_DIR=/home/user/kargo-yaml-target \
 	-v gomodcache:/home/user/gocache \
+	-v cargoregistry:/usr/local/cargo/registry \
+	-v kargo-yaml-target:/home/user/kargo-yaml-target \
 	-v $(dir $(realpath $(firstword $(MAKEFILE_LIST)))):/workspaces/kargo \
 	-v /workspaces/kargo/ui/node_modules \
 	-w /workspaces/kargo
@@ -373,6 +405,10 @@ hack-lint-charts: hack-build-dev-tools
 .PHONY: hack-test-chart
 hack-test-chart: hack-build-dev-tools
 	$(DOCKER_CMD) make test-chart
+
+.PHONY: hack-lint-kargo-yaml
+hack-lint-kargo-yaml: hack-build-dev-tools
+	$(DOCKER_CMD) make lint-kargo-yaml
 
 .PHONY: hack-lint-ui
 hack-lint-ui: hack-build-dev-tools

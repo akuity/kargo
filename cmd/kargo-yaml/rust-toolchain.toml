@@ -1,0 +1,12 @@
+# The one place the Rust toolchain for kargo-yaml is pinned. rustup reads this
+# file whenever cargo runs in this directory and installs the toolchain and
+# components on first use, so make targets, CI and the Docker builds all use
+# the same compiler.
+#
+# The Dockerfile's kargo-yaml-builder stage and Dockerfile.dev start from the
+# official Rust images of this version, so that the toolchain is already present
+# there. Change those image tags together with the channel below.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

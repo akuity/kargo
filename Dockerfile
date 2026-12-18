@@ -73,15 +73,59 @@ WORKDIR /kargo/bin
 ####################################################################################################
 # kargo-yaml-builder
 # - builds cmd/kargo-yaml, a static (musl) binary, for the target platform
+# - runs on the build platform and cross-compiles, as back-end-builder does, so
+#   multi-platform builds don't compile Rust under emulation
 ####################################################################################################
-FROM docker.io/library/rust:1.100-alpine AS kargo-yaml-builder
+# Keep this tag on the version cmd/kargo-yaml/rust-toolchain.toml pins.
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie AS kargo-yaml-builder
+
+ARG TARGETARCH
+
+# cargo-auditable embeds the crate's dependency tree in the binary, which is how
+# image scanners (Grype/Syft, Trivy) find the Rust dependencies of a binary that
+# ships without its Cargo.lock.
+ARG CARGO_AUDITABLE_VERSION=0.7.8
 
 WORKDIR /kargo-yaml
+
+# The toolchain file decides the compiler. Installing from it is a no-op while
+# the image's tag matches it, and keeps the build correct when they differ.
+COPY cmd/kargo-yaml/rust-toolchain.toml .
+RUN rustup toolchain install \
+    && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+# A multi-platform build runs this stage once per target platform, at the same
+# time, on the build platform. The cargo caches are locked so that those runs
+# don't unpack into them at once.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    cargo install --locked cargo-auditable --version ${CARGO_AUDITABLE_VERSION}
+
+# Every dependency is pure Rust, and Rust's musl targets bring their own C
+# runtime and libc, so linking needs no C toolchain for the target: rust-lld
+# links for either architecture from any build platform, and the result is
+# static. The image is glibc-based on purpose: its own (gnu) target, which
+# build scripts and proc macros are built for, is then never one of these, so
+# they keep linking with the image's cc.
+ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+
 COPY cmd/kargo-yaml/ .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/kargo-yaml/target \
-    cargo build --release --locked \
-    && cp target/release/kargo-yaml /usr/local/bin/kargo-yaml
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/kargo-yaml/target,sharing=locked \
+    case "${TARGETARCH}" in \
+      amd64) target=x86_64-unknown-linux-musl ;; \
+      arm64) target=aarch64-unknown-linux-musl ;; \
+      *) echo "kargo-yaml: unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && cargo auditable build --release --locked --target "${target}" \
+    && cp "target/${target}/release/kargo-yaml" /usr/local/bin/kargo-yaml
+
+####################################################################################################
+# kargo-yaml
+# - just the kargo-yaml binary, for exporting it with --output (Tilt builds it this way)
+####################################################################################################
+FROM scratch AS kargo-yaml
+
+COPY --from=kargo-yaml-builder /usr/local/bin/kargo-yaml /kargo-yaml
 
 ####################################################################################################
 # back-end-dev
@@ -99,6 +143,7 @@ RUN apk add --no-cache ca-certificates git gpg gpg-agent tini helm-4
 
 COPY bin/credential-helper /usr/local/bin/credential-helper
 COPY bin/helm-wrapper /usr/local/bin/helm-wrapper
+COPY bin/kargo-yaml /usr/local/bin/kargo-yaml
 COPY bin/controlplane/kargo /usr/local/bin/kargo
 
 RUN adduser -D -H -u 1000 kargo
