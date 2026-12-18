@@ -5,10 +5,12 @@ edition = "2024"
 publish = false
 
 [dependencies]
-# The YAML event parser; documents are walked as events, not deserialized.
-# extended_details reports where a block scalar's header is.
+# The event parser serde-saphyr is built on, used directly where a document is
+# walked as events rather than deserialized. extended_details reports where a
+# block scalar's header is.
 granit-parser = { version = "3.1", default-features = false, features = ["std", "error_messages", "extended_details"] }
 serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 serde_json = "1"
 
 [profile.release]

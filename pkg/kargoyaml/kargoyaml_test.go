@@ -1,10 +1,14 @@
 package kargoyaml
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -23,6 +27,117 @@ func Test_binaryPath(t *testing.T) {
 	require.Equal(t, defaultPath, binaryPath())
 	t.Setenv(pathEnvVar, "/opt/kargo-yaml")
 	require.Equal(t, "/opt/kargo-yaml", binaryPath())
+}
+
+func TestChartVersions(t *testing.T) {
+	testCases := []struct {
+		name       string
+		script     string
+		index      func() *strings.Reader
+		ctx        func() context.Context
+		assertions func(*testing.T, []string, error)
+	}{
+		{
+			name: "success",
+			// The index arrives on stdin and the chart as the only argument
+			// after the subcommand.
+			script: `[ "$1" = chart-versions ] && [ "$2" = demo ] && [ $# = 2 ] || exit 3
+[ "$(cat)" = index ] || exit 4
+printf '{"versions":["1.1.0","1.0.0"]}'`,
+			assertions: func(t *testing.T, versions []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"1.1.0", "1.0.0"}, versions)
+			},
+		},
+		{
+			// The controller's environment can hold credentials, and
+			// kargo-yaml parses untrusted input, so it gets none of it.
+			name:   "environment is not passed on",
+			script: `cat >/dev/null; printf '{"versions":["%s"]}' "$KARGO_TEST_SECRET"`,
+			assertions: func(t *testing.T, versions []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{""}, versions)
+			},
+		},
+		{
+			name: "kargo-yaml need not read all of the index",
+			// The copy into its stdin then fails, which is not an error.
+			script: `printf '{"versions":["1.0.0"]}'`,
+			index: func() *strings.Reader {
+				return strings.NewReader(strings.Repeat("x", 4<<20))
+			},
+			assertions: func(t *testing.T, versions []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"1.0.0"}, versions)
+			},
+		},
+		{
+			name:   "kargo-yaml fails",
+			script: `cat >/dev/null; echo 'bad index at line 1' >&2; exit 1`,
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.EqualError(t, err, "error decoding index: bad index at line 1")
+			},
+		},
+		{
+			name:   "output that is not JSON",
+			script: `cat >/dev/null; echo nope`,
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.ErrorContains(t, err, "error decoding output")
+			},
+		},
+		{
+			name:   "output larger than the limit",
+			script: `cat >/dev/null; head -c 17000000 /dev/zero`,
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.ErrorContains(t, err, "output is larger than")
+			},
+		},
+		{
+			name:   "context canceled",
+			script: `sleep 10`,
+			ctx: func() context.Context {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				return ctx
+			},
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.ErrorIs(t, err, context.Canceled)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Setenv("KARGO_TEST_SECRET", "hunter2")
+			useFakeBinary(t, testCase.script)
+			index := strings.NewReader("index")
+			if testCase.index != nil {
+				index = testCase.index()
+			}
+			ctx := t.Context()
+			if testCase.ctx != nil {
+				ctx = testCase.ctx()
+			}
+			start := time.Now()
+			versions, err := ChartVersions(ctx, index, "demo")
+			require.Less(t, time.Since(start), 5*time.Second)
+			testCase.assertions(t, versions, err)
+		})
+	}
+}
+
+func TestChartVersions_readError(t *testing.T) {
+	// When reading the index fails, kargo-yaml sees its input end, and may
+	// well succeed on what it got. The read error must still be reported.
+	useFakeBinary(t, `cat >/dev/null; printf '{"versions":[]}'`)
+	readErr := errors.New("connection reset")
+	_, err := ChartVersions(t.Context(), iotest.ErrReader(readErr), "demo")
+	require.ErrorIs(t, err, readErr)
+}
+
+func TestChartVersions_notFound(t *testing.T) {
+	t.Setenv(pathEnvVar, filepath.Join(t.TempDir(), "missing"))
+	_, err := ChartVersions(t.Context(), strings.NewReader(""), "demo")
+	require.ErrorContains(t, err, "error running")
 }
 
 func TestUpdateFile(t *testing.T) {

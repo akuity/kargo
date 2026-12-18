@@ -2,7 +2,7 @@
 // reads YAML for Kargo in a process of its own.
 //
 // The YAML that Kargo reads comes from places that a Project's users control,
-// such as Git repositories, while the controller
+// such as Helm chart repositories and Git repositories, while the controller
 // that reads it serves every Project. Decoding YAML in the controller with
 // yaml.v3 builds a tree of the whole document, at around 100 times its size,
 // so one large document could exhaust the memory of the controller and stop
@@ -34,8 +34,9 @@ const (
 	defaultPath = "kargo-yaml"
 	// maxStderr bounds the error message read back.
 	maxStderr = 64 << 10
-	// waitDelay bounds how long to wait, once kargo-yaml exits, for any
-	// copying into its stdin or out of its stdout and stderr to stop.
+	// waitDelay bounds how long to wait, once kargo-yaml exits, for the copy
+	// of its input into its stdin to stop. That copy can be blocked on a
+	// remote server that sends slowly.
 	waitDelay = 5 * time.Second
 )
 
@@ -83,6 +84,21 @@ func run(
 	return fmt.Errorf("error running %s: %w", path, err)
 }
 
+// errRecordingReader records the first error, other than io.EOF, that
+// reading r returns.
+type errRecordingReader struct {
+	r   io.Reader
+	err error
+}
+
+func (e *errRecordingReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && e.err == nil {
+		e.err = err
+	}
+	return n, err
+}
+
 // limitedBuffer holds at most limit bytes written to it. Past the limit,
 // writes fail, or, when truncate is set, are dropped.
 //
@@ -106,5 +122,7 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 	}
 	return l.buf.Write(p)
 }
+
+func (l *limitedBuffer) Bytes() []byte { return l.buf.Bytes() }
 
 func (l *limitedBuffer) String() string { return l.buf.String() }
