@@ -88,6 +88,7 @@ spec:
                   containerName: garbage-collector
                   divisor: "1"
                   resource: {{ include "kargo.selectCpuResourceField" (dict "resources" .Values.garbageCollector.resources) }}
+            {{- include "kargo.database.env" . | nindent 12 }}
             {{- with (concat .Values.global.env .Values.garbageCollector.env) }}
             {{- tpl (toYaml .) $ | nindent 12 }}
             {{- end }}

@@ -101,15 +101,15 @@ func TestMigrator_integration_concurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			pool, err := NewPool(ctx, connString, fmt.Sprintf("runner-%d", i))
-			if err != nil {
-				results[i] = err
+			pool, poolErr := NewPool(ctx, connString, fmt.Sprintf("runner-%d", i))
+			if poolErr != nil {
+				results[i] = poolErr
 				return
 			}
 			defer pool.Close()
-			m, err := NewMigrator(ctx, pool, migrations, time.Minute)
-			if err != nil {
-				results[i] = err
+			m, migratorErr := NewMigrator(ctx, pool, migrations, time.Minute)
+			if migratorErr != nil {
+				results[i] = migratorErr
 				return
 			}
 			_, results[i] = m.Up(ctx)

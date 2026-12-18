@@ -11,6 +11,43 @@ import (
 	"github.com/google/uuid"
 )
 
+type FreightApprovedStageRow struct {
+	FreightID   uuid.UUID
+	ProjectName string
+	StageName   string
+	ApprovedAt  time.Time
+}
+
+type FreightCurrentStageRow struct {
+	FreightID   uuid.UUID
+	ProjectName string
+	StageName   string
+	Since       time.Time
+}
+
+type FreightRow struct {
+	ID            uuid.UUID
+	ProjectName   string
+	Name          string
+	Alias         *string
+	OriginKind    string
+	OriginName    string
+	ArtifactsData string
+	DiscoveredAt  time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	DeletedAt     *time.Time
+	Metadata      json.RawMessage
+}
+
+type FreightVerifiedStageRow struct {
+	FreightID   uuid.UUID
+	ProjectName string
+	StageName   string
+	VerifiedAt  time.Time
+	LongestSoak *time.Duration
+}
+
 type ProjectRow struct {
 	ID        string
 	Name      string

@@ -76,6 +76,7 @@ spec:
               containerName: webhooks-server
               divisor: "1"
               resource: {{ include "kargo.selectCpuResourceField" (dict "resources" .Values.webhooksServer.resources) }}
+        {{- include "kargo.database.env" . | nindent 8 }}
         {{- include "kargo.nats.env" . | nindent 8 }}
         {{- with (concat .Values.global.env .Values.webhooksServer.env) }}
         {{- tpl (toYaml .) $ | nindent 8 }}

@@ -11,6 +11,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // @id ListPromotions
@@ -77,20 +78,21 @@ func (s *server) watchPromotions(c *gin.Context, project, stage, resourceVersion
 
 	// Note: We can't filter by stage using field selector in the watch API.
 	// The indexer is for List operations only. We filter events client-side.
-	watcher, err := s.watchK8sResources[*kargoapi.Promotion](
+	resourceWatcher, err := watcher.WatchK8sResources[*kargoapi.Promotion](
 		ctx,
+		s.client,
 		&kargoapi.PromotionList{},
 		buildWatchListOptions(project, resourceVersion)...,
 	)
 	if err != nil {
-		if SendSSEWatchStartError(c, err) {
+		if watcher.SendSSEWatchStartError(c, err) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
 		_ = c.Error(fmt.Errorf("watch promotions: %w", err))
 		return
 	}
-	s.watchResources(c, watcher, func(promo *kargoapi.Promotion) bool {
+	watcher.WatchResources(c, resourceWatcher, func(promo *kargoapi.Promotion) bool {
 		if stage != "" {
 			return promo.Spec.Stage == stage
 		}

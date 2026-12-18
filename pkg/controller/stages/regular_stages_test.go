@@ -731,7 +731,7 @@ func TestRegularStagesReconciler_reconcile(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
+				WithStatusSubresource(&kargoapi.Stage{}).
 				WithIndex(
 					&kargoapi.Promotion{},
 					indexer.PromotionsByStageField,
@@ -863,7 +863,7 @@ func TestRegularStageReconciler_Reconcile_concurrentStatusMetadata(t *testing.T)
 				},
 			},
 		}).
-		WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
+		WithStatusSubresource(&kargoapi.Stage{}).
 		WithIndex(
 			&kargoapi.Promotion{},
 			indexer.PromotionsByStageField,
@@ -6463,7 +6463,7 @@ func TestRegularStageReconciler_autoPromoteFreight(t *testing.T) {
 			builder := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
+				WithStatusSubresource(&kargoapi.Stage{}).
 				WithInterceptorFuncs(tt.interceptor).
 				WithIndex(
 					&kargoapi.Promotion{},

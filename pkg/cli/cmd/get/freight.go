@@ -209,14 +209,10 @@ func newFreightTable(list *metav1.List) *metav1.Table {
 	rows := make([]metav1.TableRow, len(list.Items))
 	for i, item := range list.Items {
 		frt := item.Object.(*kargoapi.Freight) // nolint: forcetypeassert
-		var alias string
-		if frt.Labels != nil {
-			alias = frt.Labels[kargoapi.LabelKeyAlias]
-		}
 		rows[i] = metav1.TableRow{
 			Cells: []any{
 				frt.Name,
-				alias,
+				frt.Alias,
 				frt.Origin.String(),
 				duration.HumanDuration(time.Since(frt.EffectiveDiscoveredAt())),
 			},

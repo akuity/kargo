@@ -163,6 +163,11 @@ func Test_server_clearStageFreights(t *testing.T) {
 	}
 	url := "/v1beta1/projects/" + testProject.Name + "/internal/stage-freight/" + stageName
 
+	clearStorageNoProject := &mockFreightStorage{
+		ClearStageFreightsFun: func(context.Context, string, string) error {
+			return nil
+		},
+	}
 	clearStorage := &mockFreightStorage{
 		ClearStageFreightsFun: func(context.Context, string, string) error {
 			return nil
@@ -184,10 +189,11 @@ func Test_server_clearStageFreights(t *testing.T) {
 		http.MethodDelete, url,
 		[]restTestCase{
 			{
-				name:          "Project not found",
-				clientBuilder: fake.NewClientBuilder(),
+				name:           "Project not found is not an error",
+				clientBuilder:  fake.NewClientBuilder(),
+				freightStorage: clearStorageNoProject,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Equal(t, http.StatusOK, w.Code)
 				},
 			},
 			{
