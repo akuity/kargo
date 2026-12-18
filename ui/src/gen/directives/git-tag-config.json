@@ -10,6 +10,7 @@
   },
   "tag": {
    "type": "string",
+   "pattern": "^(?:[^\\x00-\\x20\\x7f~^:?*\\[\\\\-][^\\x00-\\x20\\x7f~^:?*\\[\\\\]*)?$",
    "description": "The tag to create in the repository.",
    "minLength": 1
   },

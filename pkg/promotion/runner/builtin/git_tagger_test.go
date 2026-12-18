@@ -19,6 +19,15 @@ import (
 func Test_gitTagger_convert(t *testing.T) {
 	tests := []validationTestCase{
 		{
+			name: "tag begins with a dash",
+			config: promotion.Config{
+				"path":    "/fake/path",
+				"tag":     "-f",
+				"message": "fake message",
+			},
+			expectedProblems: []string{"tag: Does not match pattern"},
+		},
+		{
 			name: "path not specified",
 			config: promotion.Config{
 				"tag":     "v1.0.0",

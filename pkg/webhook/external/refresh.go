@@ -11,6 +11,7 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/controller/git/commit"
+	"github.com/akuity/kargo/pkg/helm"
 	"github.com/akuity/kargo/pkg/helm/chart"
 	xhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/image"
@@ -219,7 +220,11 @@ func shouldRefresh(
 				return true, nil
 			}
 		case s.Chart != nil && urls.NormalizeChart(s.Chart.RepoURL) == repoURL:
-			selector, err := chart.NewSelector(*s.Chart, nil)
+			selector, err := chart.NewSelector(
+				*s.Chart,
+				nil,
+				helm.RegistryConfig{},
+			)
 			if err != nil {
 				return false, fmt.Errorf("error creating chart selector for Chart subscription %q: %w",
 					s.Chart.RepoURL, err,

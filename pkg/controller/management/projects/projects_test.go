@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -3030,6 +3031,87 @@ func Test_shouldKeepNamespace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			result := shouldKeepNamespace(testCase.project, testCase.namespace)
 			require.Equal(t, testCase.expected, result)
+		})
+	}
+}
+
+func TestReconciler_ensureDefaultUserRoles_noEscalation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, rbacv1.AddToScheme(scheme))
+
+	createdRoles := map[string]*rbacv1.Role{}
+	r := &reconciler{
+		client: fake.NewClientBuilder().WithScheme(scheme).Build(),
+		createServiceAccountFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+		createRoleFn: func(
+			_ context.Context,
+			obj client.Object,
+			_ ...client.CreateOption,
+		) error {
+			role, ok := obj.(*rbacv1.Role)
+			require.True(t, ok)
+			createdRoles[role.Name] = role
+			return nil
+		},
+		createRoleBindingFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+		createClusterRoleFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+		createClusterRoleBindingFn: func(
+			context.Context,
+			client.Object,
+			...client.CreateOption,
+		) error {
+			return nil
+		},
+	}
+
+	require.NoError(
+		t,
+		r.ensureDefaultUserRoles(
+			t.Context(),
+			&kargoapi.Project{ObjectMeta: metav1.ObjectMeta{Name: "test-project"}},
+		),
+	)
+	// Regression test for GHSA-vrpf-cgcp-7j2q: "*" includes "escalate" and
+	// "bind" on roles and rolebindings, which let a holder of a Kubernetes
+	// credential for the role's ServiceAccount grant itself any permission in
+	// the Project's namespace by going straight to the Kubernetes API. On
+	// serviceaccounts, "*" includes "impersonate", which no default role needs.
+	for _, roleName := range []string{"kargo-admin", "kargo-promoter", "kargo-viewer"} {
+		t.Run(roleName+"/no escalate, bind or impersonate", func(t *testing.T) {
+			role := createdRoles[roleName]
+			require.NotNil(t, role)
+			for _, rule := range role.Rules {
+				var forbidden []string
+				switch {
+				case slices.Contains(rule.APIGroups, rbacv1.SchemeGroupVersion.Group):
+					forbidden = []string{"*", "escalate", "bind"}
+				case slices.Contains(rule.APIGroups, "") &&
+					slices.Contains(rule.Resources, "serviceaccounts"):
+					forbidden = []string{"*", "impersonate"}
+				}
+				for _, verb := range forbidden {
+					require.NotContains(t, rule.Verbs, verb)
+				}
+			}
 		})
 	}
 }

@@ -22,6 +22,7 @@
     },
     "targetBranch": {
       "type": "string",
+      "pattern": "^(?:[^\\x00-\\x20\\x7f~^:?*\\[\\\\-][^\\x00-\\x20\\x7f~^:?*\\[\\\\]*)?$",
       "description": "The target branch to push to. Mutually exclusive with 'generateTargetBranch=true' and 'tag'. If none of these are provided, the target branch will be the currently checked out branch."
     },
     "provider": {
@@ -36,6 +37,7 @@
     },
     "tag": {
       "type": "string",
+      "pattern": "^(?:[^\\x00-\\x20\\x7f~^:?*\\[\\\\-][^\\x00-\\x20\\x7f~^:?*\\[\\\\]*)?$",
       "description": "A tag to push to the remote repository. Mutually exclusive with 'generateTargetBranch=true' and 'targetBranch'. If none of these are provided, the target branch will be the currently checked out branch. 'tag' is also mutually exclusive with 'force=true'."
     }
   },

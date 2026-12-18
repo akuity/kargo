@@ -52,6 +52,7 @@ type EphemeralDependencyManager struct {
 // temporary data is left behind.
 func NewEphemeralDependencyManager(
 	credsDB credentials.Database,
+	registryCfg RegistryConfig,
 	project, workDir string,
 ) (*EphemeralDependencyManager, error) {
 
@@ -62,7 +63,7 @@ func NewEphemeralDependencyManager(
 
 	return &EphemeralDependencyManager{
 		credsDB:    credsDB,
-		authorizer: NewEphemeralAuthorizer(false),
+		authorizer: NewEphemeralAuthorizer(false, registryCfg),
 		helmHome:   home,
 		project:    project,
 		workDir:    workDir,

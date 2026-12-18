@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/gin-gonic/gin"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	sigyaml "sigs.k8s.io/yaml"
 
 	svcv1alpha1 "github.com/akuity/kargo/api/service/v1alpha1"
@@ -53,7 +54,18 @@ func (s *server) deleteResourceProto(
 		}
 	}
 
-	if err := s.client.Delete(ctx, obj); err != nil {
+	var opts []client.DeleteOption
+	if obj.GroupVersionKind() == secretGVK {
+		var err error
+		if opts, err = s.secretDeleteOptions(ctx, obj); err != nil {
+			return &svcv1alpha1.DeleteResourceResult{
+				Result: &svcv1alpha1.DeleteResourceResult_Error{
+					Error: err.Error(),
+				},
+			}
+		}
+	}
+	if err := s.client.Delete(ctx, obj, opts...); err != nil {
 		return &svcv1alpha1.DeleteResourceResult{
 			Result: &svcv1alpha1.DeleteResourceResult_Error{
 				Error: fmt.Errorf("delete resource: %w", err).Error(),
@@ -146,7 +158,14 @@ func (s *server) deleteResource(
 			Error: errSecretManagementDisabled.Error(),
 		}, errSecretManagementDisabled
 	}
-	if err := s.client.Delete(ctx, obj); err != nil {
+	var opts []client.DeleteOption
+	if obj.GroupVersionKind() == secretGVK {
+		var err error
+		if opts, err = s.secretDeleteOptions(ctx, obj); err != nil {
+			return deleteResourceResult{Error: err.Error()}, err
+		}
+	}
+	if err := s.client.Delete(ctx, obj, opts...); err != nil {
 		return deleteResourceResult{
 			Error: fmt.Errorf("delete resource: %w", err).Error(),
 		}, err

@@ -2,6 +2,7 @@ package rbac
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -128,6 +129,77 @@ func TestVerifyResourceNotEscalating(t *testing.T) {
 		},
 		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "global-sa", Namespace: globalNS}},
 	}
+	// "*" on Roles includes "escalate" and "bind". wildcardRolesRole and
+	// wildcardRolesClusterRole are stored as written, while the bindings below
+	// bind wildcardRolesClusterRole.
+	wildcardRolesRule := rbacv1.PolicyRule{
+		APIGroups: []string{rbacv1.GroupName},
+		Resources: []string{"roles"},
+		Verbs:     []string{"*"},
+	}
+	wildcardRolesRole := &rbacv1.Role{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: "rbac.authorization.k8s.io/v1",
+			Kind:       "Role",
+		},
+		ObjectMeta: metav1.ObjectMeta{Name: "wildcard-roles", Namespace: ns},
+		Rules:      []rbacv1.PolicyRule{wildcardRolesRule},
+	}
+	wildcardRolesClusterRole := &rbacv1.ClusterRole{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: "rbac.authorization.k8s.io/v1",
+			Kind:       "ClusterRole",
+		},
+		ObjectMeta: metav1.ObjectMeta{Name: "wildcard-roles"},
+		Rules:      []rbacv1.PolicyRule{wildcardRolesRule},
+	}
+	wildcardRolesBinding := &rbacv1.RoleBinding{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: "rbac.authorization.k8s.io/v1",
+			Kind:       "RoleBinding",
+		},
+		ObjectMeta: metav1.ObjectMeta{Name: "wildcard-roles", Namespace: ns},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     "wildcard-roles",
+		},
+		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "attacker", Namespace: ns}},
+	}
+	wildcardRolesClusterBinding := &rbacv1.ClusterRoleBinding{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: "rbac.authorization.k8s.io/v1",
+			Kind:       "ClusterRoleBinding",
+		},
+		ObjectMeta: metav1.ObjectMeta{Name: "wildcard-roles"},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     "wildcard-roles",
+		},
+		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "attacker", Namespace: ns}},
+	}
+	// Bindings of wildcardRolesClusterRole to ServiceAccounts, so the
+	// ServiceAccount-claims checks resolve a "*" on Roles.
+	wildcardSABinding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "wildcard-bound-sa-binding", Namespace: ns},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     "wildcard-roles",
+		},
+		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "wildcard-bound-sa", Namespace: ns}},
+	}
+	wildcardSAClusterBinding := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "wildcard-cluster-bound-sa-binding"},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     "wildcard-roles",
+		},
+		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "wildcard-cluster-bound-sa", Namespace: ns}},
+	}
+
 	saWithClaimsInNS := func(name, namespace string) *unstructured.Unstructured {
 		return toUnstructured(t, &corev1.ServiceAccount{
 			TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ServiceAccount"},
@@ -162,8 +234,9 @@ func TestVerifyResourceNotEscalating(t *testing.T) {
 	resolver := fake.NewClientBuilder().
 		WithScheme(testScheme).
 		WithObjects(
-			role, clusterRole, roleOtherNS,
+			role, clusterRole, roleOtherNS, wildcardRolesClusterRole,
 			saBinding, saClusterBinding, saCrossNSBinding, globalCrossNSBinding,
+			wildcardSABinding, wildcardSAClusterBinding,
 		).
 		Build()
 
@@ -171,6 +244,12 @@ func TestVerifyResourceNotEscalating(t *testing.T) {
 		return verb == "get" && gvr.Group == "" && gvr.Resource == "secrets"
 	}
 	holdsNothing := func(string, schema.GroupVersionResource, string) bool { return false }
+	holdsRolesVerbs := func(verbs []string) func(string, schema.GroupVersionResource, string) bool {
+		return func(verb string, gvr schema.GroupVersionResource, _ string) bool {
+			return gvr.Group == rbacv1.GroupName && gvr.Resource == "roles" &&
+				slices.Contains(verbs, verb)
+		}
+	}
 
 	testCases := []struct {
 		name             string
@@ -204,6 +283,17 @@ func TestVerifyResourceNotEscalating(t *testing.T) {
 			obj:   toUnstructured(t, role),
 		},
 		{
+			name:    `Role with "*" on Roles is rejected without "escalate" and "bind"`,
+			authz:   &fakeAuthorizer{allow: holdsRolesVerbs(allVerbs)},
+			obj:     toUnstructured(t, wildcardRolesRole),
+			wantErr: true,
+		},
+		{
+			name:  `Role with "*" on Roles is allowed with "escalate" and "bind"`,
+			authz: &fakeAuthorizer{allow: holdsRolesVerbs(append(slices.Clone(allVerbs), "bind", "escalate"))},
+			obj:   toUnstructured(t, wildcardRolesRole),
+		},
+		{
 			name:    "RoleBinding to a Role the requester lacks is rejected",
 			authz:   &fakeAuthorizer{allow: holdsNothing},
 			obj:     toUnstructured(t, roleBinding),
@@ -213,6 +303,61 @@ func TestVerifyResourceNotEscalating(t *testing.T) {
 			name:  "RoleBinding to a Role the requester holds is allowed",
 			authz: &fakeAuthorizer{allow: holdsSecretsGet},
 			obj:   toUnstructured(t, roleBinding),
+		},
+		{
+			name:    `RoleBinding to a ClusterRole with "*" on Roles is rejected without "escalate" and "bind"`,
+			authz:   &fakeAuthorizer{allow: holdsRolesVerbs(allVerbs)},
+			obj:     toUnstructured(t, wildcardRolesBinding),
+			wantErr: true,
+		},
+		{
+			name:  `RoleBinding to a ClusterRole with "*" on Roles is allowed with "escalate" and "bind"`,
+			authz: &fakeAuthorizer{allow: holdsRolesVerbs(append(slices.Clone(allVerbs), "bind", "escalate"))},
+			obj:   toUnstructured(t, wildcardRolesBinding),
+		},
+		{
+			name:    `ClusterRole with "*" on Roles is rejected without "escalate" and "bind"`,
+			authz:   &fakeAuthorizer{allow: holdsRolesVerbs(allVerbs)},
+			obj:     toUnstructured(t, wildcardRolesClusterRole),
+			wantErr: true,
+		},
+		{
+			name:  `ClusterRole with "*" on Roles is allowed with "escalate" and "bind"`,
+			authz: &fakeAuthorizer{allow: holdsRolesVerbs(append(slices.Clone(allVerbs), "bind", "escalate"))},
+			obj:   toUnstructured(t, wildcardRolesClusterRole),
+		},
+		{
+			name:    `ClusterRoleBinding to a ClusterRole with "*" on Roles is rejected without "escalate" and "bind"`,
+			authz:   &fakeAuthorizer{allow: holdsRolesVerbs(allVerbs)},
+			obj:     toUnstructured(t, wildcardRolesClusterBinding),
+			wantErr: true,
+		},
+		{
+			name:  `ClusterRoleBinding to a ClusterRole with "*" on Roles is allowed with "escalate" and "bind"`,
+			authz: &fakeAuthorizer{allow: holdsRolesVerbs(append(slices.Clone(allVerbs), "bind", "escalate"))},
+			obj:   toUnstructured(t, wildcardRolesClusterBinding),
+		},
+		{
+			name:    `ServiceAccount with claims bound to "*" on Roles is rejected without "escalate" and "bind"`,
+			authz:   &fakeAuthorizer{allow: holdsRolesVerbs(allVerbs)},
+			obj:     saWithClaims("wildcard-bound-sa"),
+			wantErr: true,
+		},
+		{
+			name:  `ServiceAccount with claims bound to "*" on Roles is allowed with "escalate" and "bind"`,
+			authz: &fakeAuthorizer{allow: holdsRolesVerbs(append(slices.Clone(allVerbs), "bind", "escalate"))},
+			obj:   saWithClaims("wildcard-bound-sa"),
+		},
+		{
+			name:    `ServiceAccount bound cluster-wide to "*" on Roles is rejected without "escalate" and "bind"`,
+			authz:   &fakeAuthorizer{allow: holdsRolesVerbs(allVerbs)},
+			obj:     saWithClaims("wildcard-cluster-bound-sa"),
+			wantErr: true,
+		},
+		{
+			name:  `ServiceAccount bound cluster-wide to "*" on Roles is allowed with "escalate" and "bind"`,
+			authz: &fakeAuthorizer{allow: holdsRolesVerbs(append(slices.Clone(allVerbs), "bind", "escalate"))},
+			obj:   saWithClaims("wildcard-cluster-bound-sa"),
 		},
 		{
 			name:    "ServiceAccount with claims bound to a Role the requester lacks is rejected",

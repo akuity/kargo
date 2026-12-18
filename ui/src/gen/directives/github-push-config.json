@@ -15,6 +15,7 @@
   },
   "targetBranch": {
    "type": "string",
+   "pattern": "^(?:[^\\x00-\\x20\\x7f~^:?*\\[\\\\-][^\\x00-\\x20\\x7f~^:?*\\[\\\\]*)?$",
    "description": "The target branch to push to. Mutually exclusive with 'generateTargetBranch=true'. If neither is provided, the target branch will be the currently checked out branch."
   },
   "force": {
