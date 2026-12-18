@@ -276,6 +276,21 @@ tests:
           path: data.IS_DEFAULT_CONTROLLER
           value: "true"
 
+  - it: omits plain HTTP chart registries by default
+    asserts:
+      - notExists:
+          path: data.PLAIN_HTTP_CHART_REGISTRIES
+
+  - it: lists plain HTTP chart registries
+    set:
+      controller.plainHTTPChartRegistries:
+      - registry.registry.svc:5000
+      - charts.internal
+    asserts:
+      - equal:
+          path: data.PLAIN_HTTP_CHART_REGISTRIES
+          value: registry.registry.svc:5000,charts.internal
+
   - it: includes the API server base URL when the API is enabled
     asserts:
       - equal:

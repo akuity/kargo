@@ -47,6 +47,9 @@ data:
   {{- end }}
   SHARED_RESOURCES_NAMESPACE: {{ quote .Values.global.sharedResources.namespace }}
   ALLOW_CREDENTIALS_OVER_HTTP: {{ quote .Values.controller.allowCredentialsOverHTTP }}
+  {{- with .Values.controller.plainHTTPChartRegistries }}
+  PLAIN_HTTP_CHART_REGISTRIES: {{ join "," . | quote }}
+  {{- end }}
   GITCLIENT_NAME: {{ quote .Values.controller.gitClient.name }}
   GITCLIENT_EMAIL: {{ quote .Values.controller.gitClient.email }}
   GIT_PUSH_INTEGRATION_POLICY: {{ quote .Values.controller.gitClient.pushIntegrationPolicy }}

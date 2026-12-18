@@ -17,10 +17,28 @@ import (
 	"sigs.k8s.io/kustomize/kyaml/yaml"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/credentials"
+	"github.com/akuity/kargo/pkg/helm"
 	"github.com/akuity/kargo/pkg/io/fs"
 	"github.com/akuity/kargo/pkg/promotion"
 	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
+
+func Test_newHelmChartUpdater(t *testing.T) {
+	testCredsDB := &credentials.FakeDB{}
+	testRegistryCfg := helm.RegistryConfig{
+		PlainHTTPHosts: []string{"registry:5000"},
+	}
+	r := newHelmChartUpdater(
+		promotion.StepRunnerCapabilities{CredsDB: testCredsDB},
+		testRegistryCfg,
+	)
+	runner, ok := r.(*helmChartUpdater)
+	require.True(t, ok)
+	require.Same(t, testCredsDB, runner.credsDB)
+	require.Equal(t, testRegistryCfg, runner.registryCfg)
+	require.NotNil(t, runner.schemaLoader)
+}
 
 func Test_helmChartUpdater_convert(t *testing.T) {
 	tests := []validationTestCase{
@@ -130,7 +148,10 @@ func Test_helmChartUpdater_convert(t *testing.T) {
 		},
 	}
 
-	r := newHelmChartUpdater(promotion.StepRunnerCapabilities{})
+	r := newHelmChartUpdater(
+		promotion.StepRunnerCapabilities{},
+		helm.RegistryConfig{},
+	)
 	runner, ok := r.(*helmChartUpdater)
 	require.True(t, ok)
 

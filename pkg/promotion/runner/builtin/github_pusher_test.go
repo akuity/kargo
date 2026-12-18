@@ -94,6 +94,14 @@ func Test_githubPusher_convert(t *testing.T) {
 			},
 		},
 		{
+			name: "targetBranch begins with a dash",
+			config: promotion.Config{
+				"path":         "/fake/path",
+				"targetBranch": "--add",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
 			name: "force is true",
 			config: promotion.Config{
 				"path":  "/fake/path",

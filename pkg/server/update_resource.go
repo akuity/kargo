@@ -124,6 +124,11 @@ func (s *server) updateResource(
 			Error: errTargetNotKubernetesResource.Error(),
 		}, errTargetNotKubernetesResource
 	}
+	if isServiceAccountTokenSecret(obj) {
+		return createOrUpdateResourceResult{
+			Error: errAPITokenSecret.Error(),
+		}, errAPITokenSecret
+	}
 
 	// Block RBAC privilege escalation via this generic path. Applies to both
 	// creating and replacing (e.g. rewriting a Role's rules), so it runs before
@@ -191,6 +196,14 @@ func (s *server) updateResource(
 	}
 
 	// If we get to here, the resource already exists, so we can update it.
+
+	// The manifest need not state the type of an existing Secret, so what was
+	// just read decides whether this is the Secret of an API token.
+	if isServiceAccountTokenSecret(existingObj) {
+		return createOrUpdateResourceResult{
+			Error: errAPITokenSecret.Error(),
+		}, errAPITokenSecret
+	}
 
 	obj.SetResourceVersion(existingObj.GetResourceVersion())
 	if err := cl.Update(ctx, obj); err != nil {

@@ -1767,9 +1767,9 @@ func Test_rolesDatabase_GetAPIToken(t *testing.T) {
 		).Build()
 		_, err := NewKubernetesRolesDatabase(c, c, RolesDatabaseConfigFromEnv()).
 			GetAPIToken(t.Context(), false, testProject, "regular-secret")
-		require.Error(t, err)
-		require.True(t, apierrors.IsBadRequest(err))
-		require.Contains(t, err.Error(), "not labeled as a Kargo API token")
+		// Reported exactly as a token that does not exist is
+		require.True(t, apierrors.IsNotFound(err))
+		require.NotContains(t, err.Error(), "Secret")
 	})
 
 	t.Run("success", func(t *testing.T) {
@@ -1852,10 +1852,19 @@ func Test_rolesDatabase_DeleteAPIToken(t *testing.T) {
 		).Build()
 		deleted, err := NewKubernetesRolesDatabase(c, c, RolesDatabaseConfigFromEnv()).
 			DeleteAPIToken(t.Context(), false, testProject, tokenName)
-		require.Error(t, err)
 		require.Nil(t, deleted)
-		require.True(t, apierrors.IsConflict(err))
-		require.Contains(t, err.Error(), "not labeled as a Kargo API token")
+		// Reported exactly as a token that does not exist is
+		require.True(t, apierrors.IsNotFound(err))
+		require.NotContains(t, err.Error(), "Secret")
+		// And left alone
+		require.NoError(
+			t,
+			c.Get(
+				t.Context(),
+				client.ObjectKey{Namespace: testProject, Name: tokenName},
+				&corev1.Secret{},
+			),
+		)
 	})
 
 	t.Run("token Secret not annotated as Kargo-managed", func(t *testing.T) {
@@ -2299,8 +2308,11 @@ func Test_rolesDatabase_waitForTokenData(t *testing.T) {
 			}
 			secret, err := s.waitForTokenData(
 				t.Context(),
-				testProject,
-				testTokenName,
+				testCase.client,
+				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+					Namespace: testProject,
+					Name:      testTokenName,
+				}},
 				2, // Only two attempts so that backoffs are minimal during tests
 			)
 			testCase.assertions(t, secret, err)

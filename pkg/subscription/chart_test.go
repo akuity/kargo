@@ -106,7 +106,24 @@ func Test_chartSubscriber_ValidateSubscription(t *testing.T) {
 	}
 }
 
+func Test_newChartSubscriber(t *testing.T) {
+	testCredsDB := &credentials.FakeDB{}
+	testRegistryCfg := helm.RegistryConfig{
+		PlainHTTPHosts: []string{"registry:5000"},
+	}
+	s, err := newChartSubscriber(t.Context(), testCredsDB, testRegistryCfg)
+	require.NoError(t, err)
+	c, ok := s.(*chartSubscriber)
+	require.True(t, ok)
+	require.Same(t, testCredsDB, c.credentialsDB)
+	require.Equal(t, testRegistryCfg, c.registryCfg)
+	require.NotNil(t, c.newSelectorFn)
+}
+
 func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
+	testRegistryCfg := helm.RegistryConfig{
+		PlainHTTPHosts: []string{"registry:5000"},
+	}
 	testCases := []struct {
 		name       string
 		subscriber *chartSubscriber
@@ -145,9 +162,11 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 			},
 		},
 		{
-			// Credentials found for the repository are passed along to the Selector.
-			name: "credentials are passed to selector",
+			// Credentials found for the repository are passed along to the
+			// Selector, as is the registry configuration.
+			name: "credentials and registry config are passed to selector",
 			subscriber: &chartSubscriber{
+				registryCfg: testRegistryCfg,
 				credentialsDB: &credentials.FakeDB{
 					GetFn: func(
 						_ context.Context,
@@ -174,10 +193,12 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					_ context.Context,
 					_ kargoapi.ChartSubscription,
 					creds *helm.Credentials,
+					registryCfg helm.RegistryConfig,
 				) (chart.Selector, error) {
 					require.NotNil(t, creds)
 					require.Equal(t, "fake-user", creds.Username)
 					require.Equal(t, "fake-password", creds.Password)
+					require.Equal(t, testRegistryCfg, registryCfg)
 					return &fakeChartSelector{
 						selectFn: func(context.Context) ([]string, error) {
 							return nil, nil
@@ -200,6 +221,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					_ context.Context,
 					_ kargoapi.ChartSubscription,
 					creds *helm.Credentials,
+					_ helm.RegistryConfig,
 				) (chart.Selector, error) {
 					require.Nil(t, creds)
 					return &fakeChartSelector{
@@ -222,6 +244,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					context.Context,
 					kargoapi.ChartSubscription,
 					*helm.Credentials,
+					helm.RegistryConfig,
 				) (chart.Selector, error) {
 					return nil, errors.New("something went wrong")
 				},
@@ -241,6 +264,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					context.Context,
 					kargoapi.ChartSubscription,
 					*helm.Credentials,
+					helm.RegistryConfig,
 				) (chart.Selector, error) {
 					return &fakeChartSelector{
 						selectFn: func(context.Context) ([]string, error) {
@@ -266,6 +290,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					context.Context,
 					kargoapi.ChartSubscription,
 					*helm.Credentials,
+					helm.RegistryConfig,
 				) (chart.Selector, error) {
 					return &fakeChartSelector{
 						selectFn: func(context.Context) ([]string, error) {
@@ -293,6 +318,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					context.Context,
 					kargoapi.ChartSubscription,
 					*helm.Credentials,
+					helm.RegistryConfig,
 				) (chart.Selector, error) {
 					return &fakeChartSelector{
 						selectFn: func(context.Context) ([]string, error) {
@@ -333,6 +359,7 @@ func Test_chartSubscriber_DiscoverArtifacts(t *testing.T) {
 					context.Context,
 					kargoapi.ChartSubscription,
 					*helm.Credentials,
+					helm.RegistryConfig,
 				) (chart.Selector, error) {
 					return &fakeChartSelector{
 						selectFn: func(context.Context) ([]string, error) {

@@ -35,6 +35,7 @@ import (
 const stepKindHelmTemplate = "helm-template"
 
 func init() {
+	registryCfg := helm.RegistryConfigFromEnv()
 	promotion.DefaultStepRunnerRegistry.MustRegister(
 		promotion.StepRunnerRegistration{
 			Name: stepKindHelmTemplate,
@@ -43,7 +44,11 @@ func init() {
 					promotion.StepCapabilityAccessCredentials,
 				},
 			},
-			Value: newHelmTemplateRunner,
+			Value: func(
+				caps promotion.StepRunnerCapabilities,
+			) promotion.StepRunner {
+				return newHelmTemplateRunner(caps, registryCfg)
+			},
 		},
 	)
 }
@@ -76,13 +81,18 @@ func outPathIsFile(cfg stepconfig.HelmTemplateConfig) bool {
 type helmTemplateRunner struct {
 	schemaLoader gojsonschema.JSONLoader
 	credsDB      credentials.Database
+	registryCfg  helm.RegistryConfig
 }
 
 // newHelmTemplateRunner returns an implementation of the promotion.StepRunner
 // interface that renders a Helm chart.
-func newHelmTemplateRunner(caps promotion.StepRunnerCapabilities) promotion.StepRunner {
+func newHelmTemplateRunner(
+	caps promotion.StepRunnerCapabilities,
+	registryCfg helm.RegistryConfig,
+) promotion.StepRunner {
 	return &helmTemplateRunner{
 		credsDB:      caps.CredsDB,
+		registryCfg:  registryCfg,
 		schemaLoader: getConfigSchemaLoader(stepKindHelmTemplate),
 	}
 }
@@ -199,7 +209,12 @@ func (h *helmTemplateRunner) buildDependencies(
 	stepCtx *promotion.StepContext,
 	relPath string,
 ) error {
-	manager, err := helm.NewEphemeralDependencyManager(h.credsDB, stepCtx.Project, stepCtx.WorkDir)
+	manager, err := helm.NewEphemeralDependencyManager(
+		h.credsDB,
+		h.registryCfg,
+		stepCtx.Project,
+		stepCtx.WorkDir,
+	)
 	if err != nil {
 		return fmt.Errorf("failed to create Helm dependency manager: %w", err)
 	}

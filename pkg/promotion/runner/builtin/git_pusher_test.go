@@ -170,6 +170,30 @@ func Test_gitPusher_convert(t *testing.T) {
 				"(root): Must validate one and only one schema",
 			},
 		},
+		{
+			name: "targetBranch begins with a dash",
+			config: promotion.Config{
+				"path":         "/fake/path",
+				"targetBranch": "--force",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
+			name: "targetBranch contains a refspec separator",
+			config: promotion.Config{
+				"path":         "/fake/path",
+				"targetBranch": "main:refs/heads/other",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
+			name: "tag begins with a dash",
+			config: promotion.Config{
+				"path": "/fake/path",
+				"tag":  "--delete",
+			},
+			expectedProblems: []string{"tag: Does not match pattern"},
+		},
 	}
 
 	r := newGitPusher(promotion.StepRunnerCapabilities{}, gitPusherConfig{})

@@ -61,6 +61,15 @@ func Test_gitTagger_convert(t *testing.T) {
 			},
 		},
 		{
+			name: "tag begins with a dash",
+			config: promotion.Config{
+				"path":    "/fake/path",
+				"tag":     "-f",
+				"message": "fake message",
+			},
+			expectedProblems: []string{"tag: Does not match pattern"},
+		},
+		{
 			name: "message not specified",
 			config: promotion.Config{
 				"path": "/tmp/foo",

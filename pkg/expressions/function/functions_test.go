@@ -1339,6 +1339,54 @@ func Test_getSecret(t *testing.T) {
 			},
 		},
 		{
+			name:            "ServiceAccount token Secret in the Project",
+			hasDirectAccess: true,
+			cache:           cache.New(cache.NoExpiration, cache.NoExpiration),
+			objects: []client.Object{
+				&corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: testProject,
+						Name:      testSecret,
+					},
+					Type: corev1.SecretTypeServiceAccountToken,
+					Data: map[string][]byte{
+						"token": []byte("fake-token"),
+					},
+				},
+			},
+			args: []any{testSecret},
+			assertions: func(t *testing.T, c *cache.Cache, result any, err error) {
+				assert.NoError(t, err)
+				assert.Equal(t, map[string]string{}, result)
+				// The token went nowhere else either
+				assert.Zero(t, c.ItemCount())
+			},
+		},
+		{
+			// Even one labeled as a generic credential
+			name: "ServiceAccount token Secret in the shared namespace",
+			objects: []client.Object{
+				&corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: testProject,
+						Name:      testSecret,
+						Labels: map[string]string{
+							kargoapi.LabelKeyCredentialType: kargoapi.LabelValueCredentialTypeGeneric,
+						},
+					},
+					Type: corev1.SecretTypeServiceAccountToken,
+					Data: map[string][]byte{
+						"token": []byte("fake-token"),
+					},
+				},
+			},
+			args: []any{testSecret},
+			assertions: func(t *testing.T, _ *cache.Cache, result any, err error) {
+				assert.NoError(t, err)
+				assert.Equal(t, map[string]string{}, result)
+			},
+		},
+		{
 			name:            "success",
 			hasDirectAccess: true,
 			objects: []client.Object{
