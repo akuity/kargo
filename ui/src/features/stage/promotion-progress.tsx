@@ -3,10 +3,7 @@ import classNames from 'classnames';
 import { ReactNode } from 'react';
 
 import { getPromotionDirectiveStepStatus } from '@ui/features/common/promotion-directive-step-status/utils';
-import {
-  isPromotionPhaseTerminal,
-  PromotionStatusPhase
-} from '@ui/features/common/promotion-status/utils';
+import { isPromotionPhaseTerminal } from '@ui/features/common/promotion-status/utils';
 import { Promotion } from '@ui/gen/api/v2/models';
 
 import { ExecutionDuration } from './promotion-step-duration';
@@ -30,11 +27,13 @@ export const PromotionProgress = ({
   onCurrentStepClick?: (key: string) => void;
   extra?: ReactNode;
 }) => {
-  const { phase, tasks, currentStep, currentStepIndex, currentTask, stepCount, doneStepCount } =
+  const { phase, tasks, currentStep, currentStepIndex, currentTask, stepCount, percent } =
     useGetPromotionProgress(promotion);
   const currentAlias = getUserStepAlias(currentStep?.as);
-  const terminal = isPromotionPhaseTerminal(phase);
-  const stoppedShort = terminal && phase !== PromotionStatusPhase.SUCCEEDED;
+
+  if (isPromotionPhaseTerminal(phase)) {
+    return null;
+  }
 
   return (
     <Card
@@ -47,60 +46,53 @@ export const PromotionProgress = ({
       )}
     >
       <Flex vertical gap={8}>
-        <Flex align='center' gap={8}>
-          {extra}
-          <Typography.Text strong>
-            {doneStepCount} / {stepCount} steps done
-          </Typography.Text>
-          <ExecutionDuration
-            meta={{
-              startedAt: getPromotionStartedAt(promotion),
-              finishedAt: promotion.status?.finishedAt
-            }}
-            progressing={!terminal}
-          />
-        </Flex>
-
-        <Progress
-          percent={stepCount ? Math.round((doneStepCount / stepCount) * 100) : 0}
-          status={stoppedShort ? 'exception' : undefined}
-          showInfo={false}
-        />
-
-        {currentStep && (
-          <Flex align='center' gap={8} wrap>
-            <StepStatusIcon
-              status={getPromotionDirectiveStepStatus(currentStepIndex, promotion.status)}
-            />
-            <Button
-              type='link'
-              size='small'
-              className='!p-0'
-              disabled={!onCurrentStepClick}
-              onClick={() =>
-                onCurrentStepClick?.(currentTask?.key ?? getStepKey(currentStep, currentStepIndex))
-              }
-            >
-              <Typography.Text strong code>
-                {currentStep.uses}
-              </Typography.Text>
-            </Button>
-            {currentAlias && (
-              <Tag color='blue' className='text-xs'>
-                {currentAlias}
-              </Tag>
-            )}
-            {currentTask && (
-              <Typography.Text strong>in {getTaskGroupName(currentTask)}</Typography.Text>
-            )}
-            <Typography.Text type='secondary' className='text-xs'>
-              {currentTask
-                ? `Task ${tasks.indexOf(currentTask) + 1} of ${tasks.length} · step ${currentTask.steps.findIndex(({ index }) => index === currentStepIndex) + 1} of ${currentTask.steps.length}`
-                : `Step ${currentStepIndex + 1} of ${stepCount}`}
-            </Typography.Text>
-            <TaskVarTags vars={getEffectiveVars(currentTask?.inflatedTask.vars)} />
+        {extra && (
+          <Flex align='center' gap={8}>
+            {extra}
           </Flex>
         )}
+
+        <Progress percent={percent} showInfo={false} />
+
+        <Flex align='center' gap={8} wrap>
+          {currentStep && (
+            <>
+              <StepStatusIcon
+                status={getPromotionDirectiveStepStatus(currentStepIndex, promotion.status)}
+              />
+              <Button
+                type='link'
+                size='small'
+                className='!p-0'
+                disabled={!onCurrentStepClick}
+                onClick={() =>
+                  onCurrentStepClick?.(
+                    currentTask?.key ?? getStepKey(currentStep, currentStepIndex)
+                  )
+                }
+              >
+                <Typography.Text strong code>
+                  {currentStep.uses}
+                </Typography.Text>
+              </Button>
+              {currentAlias && (
+                <Tag color='blue' className='text-xs'>
+                  {currentAlias}
+                </Tag>
+              )}
+              {currentTask && (
+                <Typography.Text strong>in {getTaskGroupName(currentTask)}</Typography.Text>
+              )}
+              <Typography.Text type='secondary' className='text-xs'>
+                {currentTask
+                  ? `Task ${tasks.indexOf(currentTask) + 1} of ${tasks.length} · step ${currentTask.steps.findIndex(({ index }) => index === currentStepIndex) + 1} of ${currentTask.steps.length}`
+                  : `Step ${currentStepIndex + 1} of ${stepCount}`}
+              </Typography.Text>
+              <TaskVarTags vars={getEffectiveVars(currentTask?.inflatedTask.vars)} />
+            </>
+          )}
+          <ExecutionDuration meta={{ startedAt: getPromotionStartedAt(promotion) }} progressing />
+        </Flex>
       </Flex>
     </Card>
   );
