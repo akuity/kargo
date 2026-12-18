@@ -196,6 +196,23 @@ test-db:
 		-coverpkg=./pkg/database/... \
 		./pkg/database/...
 
+# Flags for the benchmarks of kargo-yaml, each written as -flag=value.
+KARGO_YAML_BENCH_ARGS ?= -benchtime=1s
+
+# Compares the memory and time of kargo-yaml (cmd/kargo-yaml) with the Go code
+# it replaced, by input size. Memory is only measured on Linux: elsewhere, use
+# hack-bench-kargo-yaml. See pkg/kargoyaml/bench_test.go for how to read the
+# results.
+.PHONY: bench-kargo-yaml
+bench-kargo-yaml:
+	cd cmd/kargo-yaml && cargo build --release --locked
+	KARGO_YAML_PATH=$(CURDIR)/cmd/kargo-yaml/target/release/kargo-yaml go test \
+		-run '^$$' \
+		-bench . \
+		-timeout=60m \
+		$(KARGO_YAML_BENCH_ARGS) \
+		./pkg/kargoyaml/
+
 ################################################################################
 # Builds                                                                       #
 #                                                                              #
@@ -421,6 +438,32 @@ hack-test-unit: hack-build-dev-tools
 .PHONY: hack-codegen
 hack-codegen: hack-build-dev-tools
 	$(DOCKER_CMD) make codegen
+
+# Runs bench-kargo-yaml's benchmarks in a Linux container, where memory is
+# measured, with kargo-yaml built as it is for the Kargo image.
+# GOARCH above comes from uname -m, which is x86_64 rather than amd64 on Intel
+# Linux; go and the image platform both need Go's name for the architecture.
+KARGO_YAML_BENCH_GOARCH ?= $(shell go env GOARCH)
+
+.PHONY: hack-bench-kargo-yaml
+hack-bench-kargo-yaml:
+	$(CONTAINER_RUNTIME) build \
+		--platform linux/$(KARGO_YAML_BENCH_GOARCH) \
+		--target kargo-yaml \
+		--output type=local,dest=bin/kargoyaml-bench \
+		.
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(KARGO_YAML_BENCH_GOARCH) go test -c \
+		-o bin/kargoyaml-bench/kargoyaml-bench.test \
+		./pkg/kargoyaml/
+	$(CONTAINER_RUNTIME) run --rm \
+		-v $(CURDIR)/bin/kargoyaml-bench:/kargoyaml-bench:ro \
+		-e KARGO_YAML_PATH=/kargoyaml-bench/kargo-yaml \
+		docker.io/library/alpine:3 \
+		/kargoyaml-bench/kargoyaml-bench.test \
+			-test.run '^$$' \
+			-test.bench . \
+			-test.timeout=60m \
+			$(patsubst -%,-test.%,$(KARGO_YAML_BENCH_ARGS))
 
 # Build an image. Example usages:
 #

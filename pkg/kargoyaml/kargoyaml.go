@@ -40,6 +40,12 @@ const (
 	waitDelay = 5 * time.Second
 )
 
+// observeChild, when set, is called with the PID of each kargo-yaml process
+// once it has started, and returns a function that is called once that
+// process has been waited for. Only the benchmarks in bench_test.go set it,
+// to sample the memory of kargo-yaml while it runs.
+var observeChild func(pid int) (exited func())
+
 // exitError is the message kargo-yaml wrote to stderr when it failed.
 type exitError struct {
 	message string
@@ -74,7 +80,14 @@ func run(
 	errOut := &limitedBuffer{limit: maxStderr, truncate: true}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, errOut
 	cmd.WaitDelay = waitDelay
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		if observeChild != nil {
+			exited := observeChild(cmd.Process.Pid)
+			defer exited()
+		}
+		err = cmd.Wait()
+	}
 	if err == nil {
 		return nil
 	}
