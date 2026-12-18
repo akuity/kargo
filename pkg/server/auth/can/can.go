@@ -82,6 +82,11 @@ func (v Verb) Promotion(project, name string) Access {
 	return v.kargo("promotions", project, name)
 }
 
+// Freight returns the Verb on the named Freight in the Project.
+func (v Verb) Freight(project, name string) Access {
+	return v.kargo("freights", project, name)
+}
+
 // PromotionRollout returns the Verb on the named PromotionRollout in the
 // Project. PromotionRollouts live in the database rather than in
 // Kubernetes, but RBAC rules name them like any other Kargo resource. An
