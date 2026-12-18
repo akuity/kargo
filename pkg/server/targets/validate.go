@@ -15,15 +15,34 @@ import (
 	"github.com/akuity/kargo/pkg/server/request"
 )
 
+func bindTargetForUpdate(c *gin.Context) (*kargoapi.Target, bool) {
+	var req updateTargetRequest
+	if !request.BindJSON(c, &req) {
+		return nil, false
+	}
+	return bindTarget(req.Target, c)
+}
+
+func bindTargetForCreate(c *gin.Context) (*kargoapi.Target, bool) {
+	var req createTargetRequest
+	if !request.BindJSON(c, &req) {
+		return nil, false
+	}
+	return bindTarget(req.Target, c)
+}
+
 // bindTarget reads a Target from the request body and checks it the way
 // admission would have checked a Target custom resource. The Target's name
 // comes from the body, or from the route when it names one, in which case the
 // two must agree. Its namespace, if given, must be the project. It reports
 // false after recording the error, in which case the handler must return.
-func bindTarget(c *gin.Context) (*kargoapi.Target, bool) {
+func bindTarget(target *kargoapi.Target, c *gin.Context) (*kargoapi.Target, bool) {
 	project, urlName := c.Param(paramProject), c.Param(paramName)
-	target := &kargoapi.Target{}
-	if !request.BindJSON(c, target) {
+	if target == nil {
+		_ = c.Error(libhttp.ErrorStr(
+			"target is required",
+			http.StatusBadRequest,
+		))
 		return nil, false
 	}
 	if urlName != "" {
