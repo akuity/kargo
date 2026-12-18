@@ -173,6 +173,7 @@ tests:
   - it: omits the API server base URL when the API is disabled
     set:
       api.enabled: false
+      controller.apiServer.address: https://kargo.example.com
     asserts:
       - notExists:
           path: data.API_SERVER_BASE_URL
@@ -238,14 +239,33 @@ tests:
       - notExists:
           path: data.API_SERVER_CA_CERT_PATH
 
-  - it: has no API server address when the API is disabled
+  - it: reaches the API server at the configured address when the API is disabled
+    set:
+      api.enabled: false
+      controller.apiServer.address: https://kargo.example.com
+    asserts:
+      - equal:
+          path: data.API_SERVER_ADDRESS
+          value: https://kargo.example.com
+      - notExists:
+          path: data.API_SERVER_CA_CERT_PATH
+      - notExists:
+          path: data.API_SERVER_BASE_URL
+
+  - it: fails when the API is disabled and no API server address is set
     set:
       api.enabled: false
     asserts:
-      - notExists:
-          path: data.API_SERVER_ADDRESS
-      - notExists:
-          path: data.API_SERVER_CA_CERT_PATH
+      - failedTemplate:
+          errorPattern: controller\.apiServer\.address must be set when api\.enabled is false
+
+  - it: is not rendered without the API when the controller is disabled
+    set:
+      api.enabled: false
+      controller.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
 
   - it: omits METRICS_BIND_ADDRESS by default
     asserts:

@@ -102,21 +102,13 @@ tests:
             name: DATABASE_HOST
           any: true
 
-  - it: sets no database environment when no database is configured
+  - it: fails when no database is configured
     template: templates/management-controller/deployment.yaml
     set:
       database.postgres.enabled: false
     asserts:
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: DATABASE_URL
-          any: true
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: DATABASE_HOST
-          any: true
+      - failedTemplate:
+          errorPattern: a database is required
 
   - it: mounts a service account token in the pod by default
     template: templates/management-controller/deployment.yaml

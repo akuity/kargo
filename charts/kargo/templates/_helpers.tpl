@@ -118,8 +118,9 @@ Generate the base URL for the API service.
 
 {{/*
 Generate the address at which the controller reaches the API server, from
-which it reads Targets: the operator's, else the API server's internal Service
-when the chart installs one. Empty when there is neither.
+which it reads database records: the operator's, else the API server's internal
+Service when the chart installs one. Fails rendering when there is neither,
+since the controller cannot start without an API server.
 */}}
 {{- define "kargo.controller.apiServerAddress" -}}
 {{- if .Values.controller.apiServer.address -}}
@@ -130,6 +131,8 @@ when the chart installs one. Empty when there is neither.
 {{- else -}}
 {{- printf "http://kargo-api-internal.%s.svc" .Release.Namespace -}}
 {{- end -}}
+{{- else -}}
+{{- fail "controller.apiServer.address must be set when api.enabled is false: the controller requires an API server to connect to" -}}
 {{- end -}}
 {{- end -}}
 
@@ -420,10 +423,11 @@ app.kubernetes.io/component: migrations
 
 {{/*
 kargo.migrations.enabled returns "true" when the migration Job should be
-rendered: migrations are enabled and there is a database to migrate.
+rendered: workloads are installed and migrations are enabled. A database is
+always configured when the Job renders, since kargo.database.env requires one.
 */}}
 {{- define "kargo.migrations.enabled" -}}
-{{- if and .Values.workloads.install .Values.database.migrations.enabled (or .Values.database.postgres.enabled .Values.database.external.secretName) -}}
+{{- if and .Values.workloads.install .Values.database.migrations.enabled -}}
 true
 {{- end -}}
 {{- end -}}
@@ -531,8 +535,8 @@ at the database, for every component that uses one: the bundled PostgreSQL
 when it is enabled, otherwise the external database's connection string.
 For the bundled database the binary composes the connection string from
 these parts, escaping the password, which a $(VAR) reference could not.
-Renders nothing when no database is configured, which leaves database
-features disabled.
+Fails rendering when no database is configured: the components that use one
+cannot start without it.
 */}}
 {{- define "kargo.database.env" -}}
 {{- if .Values.database.postgres.enabled }}
@@ -557,6 +561,8 @@ features disabled.
     secretKeyRef:
       name: {{ .Values.database.external.secretName }}
       key: {{ .Values.database.external.secretKey }}
+{{- else }}
+{{- fail "a database is required: set database.postgres.enabled to use the bundled PostgreSQL, or set database.external.secretName to use an external database" }}
 {{- end }}
 {{- end -}}
 
