@@ -1,0 +1,18 @@
+[package]
+name = "kargo-yaml"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# The YAML event parser; documents are walked as events, not deserialized.
+# extended_details reports where a block scalar's header is.
+granit-parser = { version = "3.1", default-features = false, features = ["std", "error_messages", "extended_details"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true

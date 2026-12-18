@@ -71,6 +71,19 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 WORKDIR /kargo/bin
 
 ####################################################################################################
+# kargo-yaml-builder
+# - builds cmd/kargo-yaml, a static (musl) binary, for the target platform
+####################################################################################################
+FROM docker.io/library/rust:1.100-alpine AS kargo-yaml-builder
+
+WORKDIR /kargo-yaml
+COPY cmd/kargo-yaml/ .
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/kargo-yaml/target \
+    cargo build --release --locked \
+    && cp target/release/kargo-yaml /usr/local/bin/kargo-yaml
+
+####################################################################################################
 # back-end-dev
 # - no UI
 # - relies on go build that runs on host
@@ -122,6 +135,7 @@ CMD ["pnpm", "dev"]
 FROM ${BASE_IMAGE}:latest-${TARGETARCH} AS final
 
 COPY --from=back-end-builder /kargo/bin/ /usr/local/bin/
+COPY --from=kargo-yaml-builder /usr/local/bin/kargo-yaml /usr/local/bin/kargo-yaml
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["/usr/local/bin/kargo"]
