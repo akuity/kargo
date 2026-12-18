@@ -272,14 +272,17 @@ export const AssembleFreight = ({
         )}
       </div>
       {warehouse ? (
-        <div className='flex w-full border border-solid border-gray-200 dark:border-neutral-700 rounded-md overflow-hidden'>
-          <div className='bg-gray-50 dark:bg-neutral-800 p-4' style={{ width: '250px' }}>
+        <div className='flex w-full max-h-[70vh] border border-solid border-gray-200 dark:border-neutral-700 rounded-md overflow-hidden'>
+          <div
+            className='bg-gray-50 dark:bg-neutral-800 p-4 overflow-y-auto'
+            style={{ width: '250px' }}
+          >
             <ArtifactMenuGroup icon={faDocker} label='Images' items={images} {...commonProps} />
             <ArtifactMenuGroup icon={faAnchor} label='Charts' items={charts} {...commonProps} />
             <ArtifactMenuGroup icon={faGitAlt} label='Git' items={git} {...commonProps} />
             <ArtifactMenuGroup icon={null} label='Other' items={other} {...commonProps} />
           </div>
-          <div className='w-full p-4 overflow-auto'>
+          <div className='w-full p-4 overflow-auto min-w-0'>
             <DiscoveryTable selected={selected} chosenItems={chosenItems} select={select} />
           </div>
         </div>
