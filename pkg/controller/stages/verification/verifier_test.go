@@ -348,7 +348,6 @@ func TestVerifier_startVerification(t *testing.T) {
 	tests := []struct {
 		name             string
 		stage            *kargoapi.Stage
-		freightCol       kargoapi.FreightCollection
 		req              *kargoapi.VerificationRequest
 		objects          []client.Object
 		credsDB          credentials.Database
@@ -365,11 +364,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			rolloutsDisabled: true,
@@ -395,11 +396,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -434,6 +437,187 @@ func TestVerifier_startVerification(t *testing.T) {
 			},
 		},
 		{
+			name: "does not reuse existing unsuccessful analysis run",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Failed",
+						Message: "Analysis failed",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
+			name: "does not reuse existing successful analysis run when always rerunning verifications",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{
+						AlwaysRerunVerifications: true,
+					},
+				},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Successful",
+						Message: "Analysis completed successfully",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
+			name: "does not reuse existing successful analysis run when re-promoting same Freight",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					// The same Freight was promoted again: the new current entry
+					// has not been verified yet, the previous one has.
+					FreightHistory: kargoapi.FreightHistory{
+						{
+							ID: "test-collection",
+							Freight: map[string]kargoapi.FreightReference{
+								"warehouse": {Name: "test-freight"},
+							},
+						},
+						{
+							ID: "test-collection",
+							Freight: map[string]kargoapi.FreightReference{
+								"warehouse": {Name: "test-freight"},
+							},
+							VerificationHistory: []kargoapi.VerificationInfo{{
+								ID:    "prev-verification",
+								Phase: kargoapi.VerificationPhaseSuccessful,
+							}},
+						},
+					},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Successful",
+						Message: "Analysis completed successfully",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
 			name: "finds existing analysis run with stage name exceeding max label length",
 			stage: &kargoapi.Stage{
 				ObjectMeta: metav1.ObjectMeta{
@@ -443,11 +627,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -492,11 +678,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -540,11 +728,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -601,17 +791,17 @@ func TestVerifier_startVerification(t *testing.T) {
 					LastPromotion: &kargoapi.PromotionReference{
 						Name: "test-promotion",
 					},
-				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
-				},
-				VerificationHistory: []kargoapi.VerificationInfo{
-					{
-						ID: "prev-verification",
-					},
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+						VerificationHistory: []kargoapi.VerificationInfo{
+							{
+								ID: "prev-verification",
+							},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -620,6 +810,17 @@ func TestVerifier_startVerification(t *testing.T) {
 						Namespace: "fake-project",
 						Name:      "test-freight",
 					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{Phase: "Successful"},
 				},
 			},
 			req: &kargoapi.VerificationRequest{
@@ -633,6 +834,14 @@ func TestVerifier_startVerification(t *testing.T) {
 				require.NotNil(t, vi)
 				assert.NotEmpty(t, vi.ID)
 				assert.Equal(t, "test-user", vi.Actor)
+
+				// Existing successful AnalysisRun was not reused
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
 
 				// Verify promotion annotation was added
 				ar := &rolloutsapi.AnalysisRun{}
@@ -661,17 +870,17 @@ func TestVerifier_startVerification(t *testing.T) {
 					LastPromotion: &kargoapi.PromotionReference{
 						Name: "test-promotion",
 					},
-				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
-				},
-				VerificationHistory: []kargoapi.VerificationInfo{
-					{
-						ID: "prev-verification",
-					},
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+						VerificationHistory: []kargoapi.VerificationInfo{
+							{
+								ID: "prev-verification",
+							},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -680,6 +889,20 @@ func TestVerifier_startVerification(t *testing.T) {
 						Namespace: "fake-project",
 						Name:      "test-freight",
 					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "this-is-a-very-long-stage-name-that-exceeds-the-label-1c0a17e1",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+						Annotations: map[string]string{
+							kargoapi.AnnotationKeyStage: "this-is-a-very-long-stage-name-that-exceeds-the-label-length-and-should-be-truncated", // nolint:lll
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{Phase: "Successful"},
 				},
 			},
 			req: &kargoapi.VerificationRequest{
@@ -693,6 +916,14 @@ func TestVerifier_startVerification(t *testing.T) {
 				require.NotNil(t, vi)
 				assert.NotEmpty(t, vi.ID)
 				assert.Equal(t, "test-user", vi.Actor)
+
+				// Existing successful AnalysisRun was not reused
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
 
 				// Verify analysis run was created
 				ar := &rolloutsapi.AnalysisRun{}
@@ -740,11 +971,13 @@ func TestVerifier_startVerification(t *testing.T) {
 						},
 					},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -816,11 +1049,13 @@ func TestVerifier_startVerification(t *testing.T) {
 						},
 					},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -860,11 +1095,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			objects: []client.Object{
@@ -888,13 +1125,15 @@ func TestVerifier_startVerification(t *testing.T) {
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
 				},
-			},
-			// New Freight has no verification yet, so the request below is a
-			// leftover from re-verifying earlier Freight.
-			freightCol: kargoapi.FreightCollection{
-				ID: "test-collection",
-				Freight: map[string]kargoapi.FreightReference{
-					"warehouse": {Name: "test-freight"},
+				Status: kargoapi.StageStatus{
+					// New Freight has no verification yet, so the request below is a
+					// leftover from re-verifying earlier Freight.
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
 				},
 			},
 			req: &kargoapi.VerificationRequest{
@@ -912,14 +1151,14 @@ func TestVerifier_startVerification(t *testing.T) {
 							kargoapi.LabelKeyFreightCollection: "test-collection",
 						},
 					},
-					Status: rolloutsapi.AnalysisRunStatus{Phase: "Running"},
+					Status: rolloutsapi.AnalysisRunStatus{Phase: "Successful"},
 				},
 			},
 			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
 				require.NoError(t, err)
 
 				require.NotNil(t, vi)
-				assert.Equal(t, kargoapi.VerificationPhaseRunning, vi.Phase)
+				assert.Equal(t, kargoapi.VerificationPhaseSuccessful, vi.Phase)
 				require.NotNil(t, vi.AnalysisRun)
 				assert.Equal(t, "existing-analysis", vi.AnalysisRun.Name)
 				assert.Empty(t, vi.Actor)
@@ -954,7 +1193,7 @@ func TestVerifier_startVerification(t *testing.T) {
 				selectRunnerForCreateFn: selectRunnerForCreate,
 			}
 
-			vi, err := ver.startVerification(t.Context(), tt.stage, tt.freightCol, tt.req, startTime, fixedEndTime)
+			vi, err := ver.startVerification(t.Context(), tt.stage, tt.req, startTime, fixedEndTime)
 			tt.assertions(t, c, vi, err)
 		})
 	}
@@ -1967,8 +2206,10 @@ func TestVerifier_startVerification_rolloutsNotInstalled(t *testing.T) {
 				Name:      "test-stage",
 			},
 			Spec: kargoapi.StageSpec{Verification: &kargoapi.Verification{}},
+			Status: kargoapi.StageStatus{
+				FreightHistory: kargoapi.FreightHistory{{ID: "test-collection"}},
+			},
 		},
-		kargoapi.FreightCollection{ID: "test-collection"},
 		nil,
 		startTime,
 		func() time.Time { return startTime.Add(time.Minute) },
@@ -1977,4 +2218,66 @@ func TestVerifier_startVerification_rolloutsNotInstalled(t *testing.T) {
 	require.NotNil(t, vi)
 	require.Equal(t, kargoapi.VerificationPhaseError, vi.Phase)
 	require.Contains(t, vi.Message, "Rollouts integration is disabled")
+}
+
+func Test_isRepromotingSameFreight(t *testing.T) {
+	testCases := []struct {
+		name         string
+		history      kargoapi.FreightHistory
+		collectionID string
+		expected     bool
+	}{
+		{
+			name:         "history is empty",
+			collectionID: "foo",
+			expected:     false,
+		},
+		{
+			name:         "history has only current Freight",
+			history:      kargoapi.FreightHistory{{ID: "foo"}},
+			collectionID: "foo",
+			expected:     false,
+		},
+		{
+			name:         "previous Freight is nil",
+			history:      kargoapi.FreightHistory{{ID: "foo"}, nil},
+			collectionID: "foo",
+			expected:     false,
+		},
+		{
+			name:         "previous Freight differs",
+			history:      kargoapi.FreightHistory{{ID: "foo"}, {ID: "bar"}},
+			collectionID: "foo",
+			expected:     false,
+		},
+		{
+			name:         "previous Freight is the same",
+			history:      kargoapi.FreightHistory{{ID: "foo"}, {ID: "foo"}},
+			collectionID: "foo",
+			expected:     true,
+		},
+		{
+			name: "promoting back to older Freight",
+			history: kargoapi.FreightHistory{
+				{ID: "foo"},
+				{ID: "bar"},
+				{ID: "foo"},
+			},
+			collectionID: "foo",
+			expected:     false,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			stage := &kargoapi.Stage{
+				Status: kargoapi.StageStatus{FreightHistory: testCase.history},
+			}
+			require.Equal(
+				t,
+				testCase.expected,
+				isRepromotingSameFreight(stage, testCase.collectionID),
+			)
+		})
+	}
 }

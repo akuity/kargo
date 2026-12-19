@@ -776,6 +776,13 @@ func (f *FreightHistory) Current() *FreightCollection {
 	return (*f)[0]
 }
 
+func (f *FreightHistory) Previous() *FreightCollection {
+	if f == nil || len(*f) < 2 {
+		return nil
+	}
+	return (*f)[1]
+}
+
 // Record appends the provided FreightCollection as the most recent (current)
 // FreightCollection in the history. I.e. The provided FreightCollection becomes
 // the first item in the list. If the list grows beyond ten items, the bottom
@@ -965,6 +972,11 @@ type Verification struct {
 	AnalysisRunMetadata *AnalysisRunMetadata `json:"analysisRunMetadata,omitempty"`
 	// Args lists arguments that should be added to all AnalysisRuns.
 	Args []AnalysisRunArgument `json:"args,omitempty"`
+	// AlwaysRerunVerifications controls whether verifications which
+	// already succeeded for a freight should be always re-run if freight is promoted.
+	// Default behaviour `false` - is to only rerun them when re-promoting current freight.
+	// Non-successful verifications will always rerun.
+	AlwaysRerunVerifications bool `json:"alwaysRerunVerifications,omitempty"`
 }
 
 // AnalysisTemplateReference is a reference to an AnalysisTemplate.
