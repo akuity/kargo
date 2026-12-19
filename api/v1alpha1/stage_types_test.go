@@ -935,6 +935,60 @@ func TestFreightHistoryCurrent(t *testing.T) {
 	}
 }
 
+func TestFreightHistoryPrevious(t *testing.T) {
+	testCases := []struct {
+		name           string
+		history        FreightHistory
+		expectedResult *FreightCollection
+	}{
+		{
+			name:           "history is nil",
+			history:        nil,
+			expectedResult: nil,
+		},
+		{
+			name:           "history is empty",
+			history:        FreightHistory{},
+			expectedResult: nil,
+		},
+		{
+			name:           "history has one element",
+			history:        FreightHistory{{ID: "foo"}},
+			expectedResult: nil,
+		},
+		{
+			name: "history has two elements",
+			history: FreightHistory{
+				{ID: "bar"},
+				{ID: "foo"},
+			},
+			expectedResult: &FreightCollection{ID: "foo"},
+		},
+		{
+			name: "history has multiple elements",
+			history: FreightHistory{
+				{ID: "baz"},
+				{ID: "bar"},
+				{ID: "foo"},
+			},
+			expectedResult: &FreightCollection{ID: "bar"},
+		},
+		{
+			name: "previous element is nil",
+			history: FreightHistory{
+				{ID: "bar"},
+				nil,
+			},
+			expectedResult: nil,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expectedResult, testCase.history.Previous())
+		})
+	}
+}
+
 func TestFreightHistoryRecord(t *testing.T) {
 	testCases := []struct {
 		name            string
