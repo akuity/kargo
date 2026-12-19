@@ -339,8 +339,12 @@ func TestVerifier_startVerification_runnerWithoutRun(t *testing.T) {
 						Name:      "test-stage",
 					},
 					Spec: kargoapi.StageSpec{Verification: &kargoapi.Verification{}},
+					Status: kargoapi.StageStatus{
+						FreightHistory: kargoapi.FreightHistory{
+							&kargoapi.FreightCollection{ID: "test-collection"},
+						},
+					},
 				},
-				kargoapi.FreightCollection{ID: "test-collection"},
 				nil,
 				startTime,
 				endTime,
