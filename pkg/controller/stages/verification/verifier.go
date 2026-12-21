@@ -21,11 +21,12 @@ import (
 )
 
 type Verifier struct {
-	controllerName          string
-	client                  client.Client
-	eventSender             kargoEvent.Sender
-	analysisRunners         map[kargoapi.AnalysisRunKind]AnalysisRunner
-	selectRunnerForCreateFn func(
+	controllerName              string
+	client                      client.Client
+	eventSender                 kargoEvent.Sender
+	analysisRunners             map[kargoapi.AnalysisRunKind]AnalysisRunner
+	reuseSuccessfulAnalysisRuns bool
+	selectRunnerForCreateFn     func(
 		kargoapi.Stage,
 		map[kargoapi.AnalysisRunKind]AnalysisRunner) (AnalysisRunner, bool, error)
 }
@@ -35,6 +36,7 @@ func NewVerifier(
 	cl client.Client,
 	eventSender kargoEvent.Sender,
 	analysisRunners map[kargoapi.AnalysisRunKind]AnalysisRunner,
+	reuseSuccessfulAnalysisRuns bool,
 	selectRunnerForCreateFn func(
 		kargoapi.Stage,
 		map[kargoapi.AnalysisRunKind]AnalysisRunner) (AnalysisRunner, bool, error),
@@ -43,11 +45,12 @@ func NewVerifier(
 		selectRunnerForCreateFn = selectRunnerForCreate
 	}
 	return Verifier{
-		controllerName:          controllerName,
-		client:                  cl,
-		eventSender:             eventSender,
-		analysisRunners:         analysisRunners,
-		selectRunnerForCreateFn: selectRunnerForCreateFn,
+		controllerName:              controllerName,
+		client:                      cl,
+		eventSender:                 eventSender,
+		analysisRunners:             analysisRunners,
+		reuseSuccessfulAnalysisRuns: reuseSuccessfulAnalysisRuns,
+		selectRunnerForCreateFn:     selectRunnerForCreateFn,
 	}
 }
 
@@ -360,7 +363,7 @@ func (ver Verifier) startVerification(
 
 	newVI.PromotionName = lastPromoName
 
-	reuseAnalysisRun := canReuseAnalysisRun(stage, *freight, isReverification)
+	reuseAnalysisRun := ver.canReuseAnalysisRun(stage, *freight, isReverification)
 
 	logger := logging.LoggerFromContext(ctx)
 
@@ -437,12 +440,12 @@ func (ver Verifier) startVerification(
 	return newVI, nil
 }
 
-func canReuseAnalysisRun(
+func (ver Verifier) canReuseAnalysisRun(
 	stage *kargoapi.Stage,
 	freight kargoapi.FreightCollection,
 	isReverification bool,
 ) bool {
-	if alwaysRerunVerifications(stage) {
+	if !ver.reuseSuccessfulAnalysisRuns {
 		return false
 	}
 
@@ -460,13 +463,6 @@ func canReuseAnalysisRun(
 func isRepromotingSameFreight(stage *kargoapi.Stage, collectionID string) bool {
 	prevFreight := stage.Status.FreightHistory.Previous()
 	return prevFreight != nil && prevFreight.ID == collectionID
-}
-
-func alwaysRerunVerifications(stage *kargoapi.Stage) bool {
-	if stage.Spec.Verification == nil {
-		return false
-	}
-	return stage.Spec.Verification.AlwaysRerunVerifications
 }
 
 func (ver Verifier) analysisRunReusable(existingAnalysisRun *AnalysisRun) bool {

@@ -257,9 +257,10 @@ func TestVerifier_startVerification_runnerWithoutRun(t *testing.T) {
 	endTime := func() time.Time { return startTime.Add(time.Minute) }
 
 	tests := []struct {
-		name       string
-		runner     *fakeAnalysisRunner
-		assertions func(*testing.T, *kargoapi.VerificationInfo, error)
+		name                        string
+		reuseSuccessfulAnalysisRuns bool
+		runner                      *fakeAnalysisRunner
+		assertions                  func(*testing.T, *kargoapi.VerificationInfo, error)
 	}{
 		{
 			name:   "error without a message: nothing recorded, error returned",
@@ -289,16 +290,18 @@ func TestVerifier_startVerification_runnerWithoutRun(t *testing.T) {
 			},
 		},
 		{
-			name:   "transient error finding an existing run: nothing recorded, error returned",
-			runner: &fakeAnalysisRunner{findErr: fmt.Errorf("timed out: %w", ErrTransient)},
+			name:                        "transient error finding an existing run: nothing recorded, error returned",
+			reuseSuccessfulAnalysisRuns: true,
+			runner:                      &fakeAnalysisRunner{findErr: fmt.Errorf("timed out: %w", ErrTransient)},
 			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
 				require.ErrorIs(t, err, ErrTransient)
 				assert.Nil(t, vi)
 			},
 		},
 		{
-			name:   "other error finding an existing run: recorded as an error",
-			runner: &fakeAnalysisRunner{findErr: fmt.Errorf("list error")},
+			name:                        "other error finding an existing run: recorded as an error",
+			reuseSuccessfulAnalysisRuns: true,
+			runner:                      &fakeAnalysisRunner{findErr: fmt.Errorf("list error")},
 			assertions: func(t *testing.T, vi *kargoapi.VerificationInfo, err error) {
 				require.NoError(t, err)
 				require.NotNil(t, vi)
@@ -325,6 +328,7 @@ func TestVerifier_startVerification_runnerWithoutRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ver := Verifier{
+				reuseSuccessfulAnalysisRuns: tt.reuseSuccessfulAnalysisRuns,
 				analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
 					kargoapi.AnalysisRunKindRun: tt.runner,
 				},
@@ -369,14 +373,16 @@ func TestVerifier_VerifyStageFreight_transientRunnerError(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		runner      *fakeAnalysisRunner
-		annotations map[string]string
-		history     kargoapi.VerificationInfoStack
+		name                        string
+		runner                      *fakeAnalysisRunner
+		reuseSuccessfulAnalysisRuns bool
+		annotations                 map[string]string
+		history                     kargoapi.VerificationInfoStack
 	}{
 		{
-			name:   "finding an existing run",
-			runner: &fakeAnalysisRunner{findErr: errTimedOut},
+			name:                        "finding an existing run",
+			reuseSuccessfulAnalysisRuns: true,
+			runner:                      &fakeAnalysisRunner{findErr: errTimedOut},
 		},
 		{
 			name:   "creating a run",
@@ -421,6 +427,7 @@ func TestVerifier_VerifyStageFreight_transientRunnerError(t *testing.T) {
 				},
 			}
 			ver := Verifier{
+				reuseSuccessfulAnalysisRuns: tt.reuseSuccessfulAnalysisRuns,
 				analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
 					kargoapi.AnalysisRunKindRun: tt.runner,
 				},

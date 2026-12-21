@@ -52,6 +52,7 @@ type ReconcilerConfig struct {
 	MaxConcurrentControlFlowReconciles int    `envconfig:"MAX_CONCURRENT_CONTROL_FLOW_RECONCILES" default:"4"`
 	MaxConcurrentReconciles            int    `envconfig:"MAX_CONCURRENT_STAGE_RECONCILES" default:"4"`
 	MaxConcurrentFleetReconciles       int    `envconfig:"MAX_CONCURRENT_FLEET_STAGE_RECONCILES" default:"4"`
+	ReuseSuccessfulAnalysisRuns        bool   `envconfig:"REUSE_SUCCESSFUL_ANALYSIS_RUNS"`
 }
 
 // Name returns the name of the Stage controller.
@@ -1191,6 +1192,7 @@ func (r *RegularStageReconciler) newVerifier() verification.Verifier {
 		r.client,
 		r.eventSender,
 		analysisRunners,
+		r.cfg.ReuseSuccessfulAnalysisRuns,
 		nil,
 	)
 	return ver

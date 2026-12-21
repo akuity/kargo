@@ -315,44 +315,6 @@ for further details.
 
 :::
 
-## Reusing Successful AnalysisRuns
-
-When a `Stage` is promoted to `Freight` that has previously been verified in
-that `Stage`, Kargo may reuse the existing successful `AnalysisRun` rather than starting a
-new one. The verification is recorded as successful immediately in that case.
-
-An existing `AnalysisRun` may be reused when:
-
-- It was created for the same `Stage` and the exact same combination of
-  `Freight`. (For `Stage`s that request `Freight` from multiple origins,
-  changing any one of them results in a new `AnalysisRun`.)
-- It completed `Successful`.
-- Re-verification was not explicitly requested.
-
-Re-verification is requested automatically when the `Stage`'s _current_ `Freight` is promoted again, and manually when using [Reverify](./40-working-with-stages.md#reverifying-a-stages-current-freight)
-in the UI or `kargo verify stage` in the CLI. As a result, re-promoting the
-current `Freight` always starts a new `AnalysisRun`, while promoting back to
-older, previously verified `Freight` (including an automatic rollback) does not.
-
-To start a new `AnalysisRun` after every successful `Promotion`, regardless of
-earlier results, set `alwaysRerunVerifications` to `true`:
-
-```yaml
-apiVersion: kargo.akuity.io/v1alpha1
-kind: Stage
-metadata:
-  name: test
-  namespace: kargo-demo
-spec:
-  # ...
-  verification:
-    analysisTemplates:
-      - name: kargo-demo
-    alwaysRerunVerifications: true
-```
-
-`alwaysRerunVerifications` defaults to `false`.
-
 ## Implicit Argo CD Verification
 
 It is usually desirable for changes to be fully rolled out before performing

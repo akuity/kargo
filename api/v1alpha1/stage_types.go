@@ -972,11 +972,6 @@ type Verification struct {
 	AnalysisRunMetadata *AnalysisRunMetadata `json:"analysisRunMetadata,omitempty"`
 	// Args lists arguments that should be added to all AnalysisRuns.
 	Args []AnalysisRunArgument `json:"args,omitempty"`
-	// AlwaysRerunVerifications controls whether verifications which
-	// already succeeded for a freight should be always re-run if freight is promoted.
-	// Default behaviour `false` - is to only rerun them when re-promoting current freight.
-	// Non-successful verifications will always rerun.
-	AlwaysRerunVerifications bool `json:"alwaysRerunVerifications,omitempty"`
 }
 
 // AnalysisTemplateReference is a reference to an AnalysisTemplate.

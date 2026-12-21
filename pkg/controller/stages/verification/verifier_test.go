@@ -387,7 +387,7 @@ func TestVerifier_startVerification(t *testing.T) {
 			},
 		},
 		{
-			name: "finds existing analysis run",
+			name: "does not reuse existing successful analysis run by default",
 			stage: &kargoapi.Stage{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: "fake-project",
@@ -395,113 +395,6 @@ func TestVerifier_startVerification(t *testing.T) {
 				},
 				Spec: kargoapi.StageSpec{
 					Verification: &kargoapi.Verification{},
-				},
-				Status: kargoapi.StageStatus{
-					FreightHistory: kargoapi.FreightHistory{{
-						ID: "test-collection",
-						Freight: map[string]kargoapi.FreightReference{
-							"warehouse": {Name: "test-freight"},
-						},
-					}},
-				},
-			},
-			objects: []client.Object{
-				&rolloutsapi.AnalysisRun{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "existing-analysis",
-						Namespace: "fake-project",
-						Labels: map[string]string{
-							kargoapi.LabelKeyStage:             "test-stage",
-							kargoapi.LabelKeyFreightCollection: "test-collection",
-						},
-					},
-					Status: rolloutsapi.AnalysisRunStatus{
-						Phase:   "Successful",
-						Message: "Analysis completed successfully",
-					},
-				},
-			},
-			assertions: func(t *testing.T, _ client.Client, vi *kargoapi.VerificationInfo, err error) {
-				require.NoError(t, err)
-
-				require.NotNil(t, vi)
-				assert.NotEmpty(t, vi.ID)
-				assert.Equal(t, kargoapi.VerificationPhaseSuccessful, vi.Phase)
-				assert.Equal(t, "existing-analysis", vi.AnalysisRun.Name)
-				// StartTime is the injected reconciliation time; FinishTime is
-				// the injected end time stamped when the result is recorded.
-				require.NotNil(t, vi.StartTime)
-				require.NotNil(t, vi.FinishTime)
-				assert.Equal(t, startTime.Unix(), vi.StartTime.Unix())
-				assert.Equal(t, endTime.Unix(), vi.FinishTime.Unix())
-			},
-		},
-		{
-			name: "does not reuse existing unsuccessful analysis run",
-			stage: &kargoapi.Stage{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "fake-project",
-					Name:      "test-stage",
-				},
-				Spec: kargoapi.StageSpec{
-					Verification: &kargoapi.Verification{},
-				},
-				Status: kargoapi.StageStatus{
-					FreightHistory: kargoapi.FreightHistory{{
-						ID: "test-collection",
-						Freight: map[string]kargoapi.FreightReference{
-							"warehouse": {Name: "test-freight"},
-						},
-					}},
-				},
-			},
-			objects: []client.Object{
-				&kargoapi.Freight{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "test-freight",
-						Namespace: "fake-project",
-					},
-				},
-				&rolloutsapi.AnalysisRun{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "existing-analysis",
-						Namespace: "fake-project",
-						Labels: map[string]string{
-							kargoapi.LabelKeyStage:             "test-stage",
-							kargoapi.LabelKeyFreightCollection: "test-collection",
-						},
-					},
-					Status: rolloutsapi.AnalysisRunStatus{
-						Phase:   "Failed",
-						Message: "Analysis failed",
-					},
-				},
-			},
-			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
-				require.NoError(t, err)
-
-				require.NotNil(t, vi)
-				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
-				require.NotNil(t, vi.AnalysisRun)
-				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
-
-				// A second AnalysisRun was created
-				analysisRuns := &rolloutsapi.AnalysisRunList{}
-				require.NoError(t, c.List(t.Context(), analysisRuns))
-				assert.Len(t, analysisRuns.Items, 2)
-			},
-		},
-		{
-			name: "does not reuse existing successful analysis run when always rerunning verifications",
-			stage: &kargoapi.Stage{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "fake-project",
-					Name:      "test-stage",
-				},
-				Spec: kargoapi.StageSpec{
-					Verification: &kargoapi.Verification{
-						AlwaysRerunVerifications: true,
-					},
 				},
 				Status: kargoapi.StageStatus{
 					FreightHistory: kargoapi.FreightHistory{{
@@ -546,126 +439,6 @@ func TestVerifier_startVerification(t *testing.T) {
 				analysisRuns := &rolloutsapi.AnalysisRunList{}
 				require.NoError(t, c.List(t.Context(), analysisRuns))
 				assert.Len(t, analysisRuns.Items, 2)
-			},
-		},
-		{
-			name: "does not reuse existing successful analysis run when re-promoting same Freight",
-			stage: &kargoapi.Stage{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "fake-project",
-					Name:      "test-stage",
-				},
-				Spec: kargoapi.StageSpec{
-					Verification: &kargoapi.Verification{},
-				},
-				Status: kargoapi.StageStatus{
-					// The same Freight was promoted again: the new current entry
-					// has not been verified yet, the previous one has.
-					FreightHistory: kargoapi.FreightHistory{
-						{
-							ID: "test-collection",
-							Freight: map[string]kargoapi.FreightReference{
-								"warehouse": {Name: "test-freight"},
-							},
-						},
-						{
-							ID: "test-collection",
-							Freight: map[string]kargoapi.FreightReference{
-								"warehouse": {Name: "test-freight"},
-							},
-							VerificationHistory: []kargoapi.VerificationInfo{{
-								ID:    "prev-verification",
-								Phase: kargoapi.VerificationPhaseSuccessful,
-							}},
-						},
-					},
-				},
-			},
-			objects: []client.Object{
-				&kargoapi.Freight{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "test-freight",
-						Namespace: "fake-project",
-					},
-				},
-				&rolloutsapi.AnalysisRun{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "existing-analysis",
-						Namespace: "fake-project",
-						Labels: map[string]string{
-							kargoapi.LabelKeyStage:             "test-stage",
-							kargoapi.LabelKeyFreightCollection: "test-collection",
-						},
-					},
-					Status: rolloutsapi.AnalysisRunStatus{
-						Phase:   "Successful",
-						Message: "Analysis completed successfully",
-					},
-				},
-			},
-			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
-				require.NoError(t, err)
-
-				require.NotNil(t, vi)
-				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
-				require.NotNil(t, vi.AnalysisRun)
-				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
-
-				// A second AnalysisRun was created
-				analysisRuns := &rolloutsapi.AnalysisRunList{}
-				require.NoError(t, c.List(t.Context(), analysisRuns))
-				assert.Len(t, analysisRuns.Items, 2)
-			},
-		},
-		{
-			name: "finds existing analysis run with stage name exceeding max label length",
-			stage: &kargoapi.Stage{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "fake-project",
-					Name:      "this-is-a-very-long-stage-name-that-exceeds-the-label-length-and-should-be-truncated",
-				},
-				Spec: kargoapi.StageSpec{
-					Verification: &kargoapi.Verification{},
-				},
-				Status: kargoapi.StageStatus{
-					FreightHistory: kargoapi.FreightHistory{{
-						ID: "test-collection",
-						Freight: map[string]kargoapi.FreightReference{
-							"warehouse": {Name: "test-freight"},
-						},
-					}},
-				},
-			},
-			objects: []client.Object{
-				&rolloutsapi.AnalysisRun{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "existing-analysis",
-						Namespace: "fake-project",
-						Labels: map[string]string{
-							kargoapi.LabelKeyStage:             "this-is-a-very-long-stage-name-that-exceeds-the-label-1c0a17e1",
-							kargoapi.LabelKeyFreightCollection: "test-collection",
-						},
-						Annotations: map[string]string{
-							kargoapi.AnnotationKeyStage: "this-is-a-very-long-stage-name-that-exceeds-the-label-length-and-should-be-truncated", // nolint:lll
-						},
-					},
-					Status: rolloutsapi.AnalysisRunStatus{
-						Phase:   "Successful",
-						Message: "Analysis completed successfully",
-					},
-				},
-			},
-			assertions: func(t *testing.T, _ client.Client, vi *kargoapi.VerificationInfo, err error) {
-				require.NoError(t, err)
-
-				require.NotNil(t, vi)
-				assert.NotEmpty(t, vi.ID)
-				assert.Equal(t, kargoapi.VerificationPhaseSuccessful, vi.Phase)
-				assert.Equal(t, "existing-analysis", vi.AnalysisRun.Name)
-				require.NotNil(t, vi.StartTime)
-				require.NotNil(t, vi.FinishTime)
-				assert.Equal(t, startTime.Unix(), vi.StartTime.Unix())
-				assert.Equal(t, endTime.Unix(), vi.FinishTime.Unix())
 			},
 		},
 		{
@@ -1115,8 +888,383 @@ func TestVerifier_startVerification(t *testing.T) {
 				assert.Contains(t, vi.Message, "error building AnalysisRun")
 			},
 		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(tt.objects...).
+				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}, &rolloutsapi.AnalysisRun{}).
+				Build()
+
+			ver := Verifier{
+				client: c,
+				analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
+					kargoapi.AnalysisRunKindRun: &analysisRunnerRollouts{
+						client:                       c,
+						rolloutsControllerInstanceID: "test-instance",
+						credentialsDB:                tt.credsDB,
+						rolloutsIntegrationEnabled:   !tt.rolloutsDisabled,
+					},
+				},
+				selectRunnerForCreateFn: selectRunnerForCreate,
+			}
+
+			vi, err := ver.startVerification(t.Context(), tt.stage, tt.req, startTime, fixedEndTime)
+			tt.assertions(t, c, vi, err)
+		})
+	}
+}
+
+func TestVerifier_startVerification_withReuse(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, kargoapi.AddToScheme(scheme))
+	require.NoError(t, rolloutsapi.AddToScheme(scheme))
+
+	startTime := time.Now()
+	endTime := startTime.Add(5 * time.Minute)
+	fixedEndTime := func() time.Time { return endTime }
+
+	tests := []struct {
+		name       string
+		stage      *kargoapi.Stage
+		req        *kargoapi.VerificationRequest
+		objects    []client.Object
+		assertions func(*testing.T, client.Client, *kargoapi.VerificationInfo, error)
+	}{
 		{
-			name: "finds existing analysis run despite stale reverification request",
+			name: "finds existing analysis run if reuse is enabled",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Successful",
+						Message: "Analysis completed successfully",
+					},
+				},
+			},
+			assertions: func(t *testing.T, _ client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.NotEmpty(t, vi.ID)
+				assert.Equal(t, kargoapi.VerificationPhaseSuccessful, vi.Phase)
+				assert.Equal(t, "existing-analysis", vi.AnalysisRun.Name)
+				// StartTime is the injected reconciliation time; FinishTime is
+				// the injected end time stamped when the result is recorded.
+				require.NotNil(t, vi.StartTime)
+				require.NotNil(t, vi.FinishTime)
+				assert.Equal(t, startTime.Unix(), vi.StartTime.Unix())
+				assert.Equal(t, endTime.Unix(), vi.FinishTime.Unix())
+			},
+		},
+		{
+			name: "does not reuse existing unsuccessful analysis run when reuse is enabled",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Failed",
+						Message: "Analysis failed",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
+			name: "does not reuse existing successful analysis run when re-promoting same Freight",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					// The same Freight was promoted again: the new current entry
+					// has not been verified yet, the previous one has.
+					FreightHistory: kargoapi.FreightHistory{
+						{
+							ID: "test-collection",
+							Freight: map[string]kargoapi.FreightReference{
+								"warehouse": {Name: "test-freight"},
+							},
+						},
+						{
+							ID: "test-collection",
+							Freight: map[string]kargoapi.FreightReference{
+								"warehouse": {Name: "test-freight"},
+							},
+							VerificationHistory: []kargoapi.VerificationInfo{{
+								ID:    "prev-verification",
+								Phase: kargoapi.VerificationPhaseSuccessful,
+							}},
+						},
+					},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Successful",
+						Message: "Analysis completed successfully",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
+			name: "finds existing analysis run with stage name exceeding max label length when reuse enabled",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "this-is-a-very-long-stage-name-that-exceeds-the-label-length-and-should-be-truncated",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "this-is-a-very-long-stage-name-that-exceeds-the-label-1c0a17e1",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+						Annotations: map[string]string{
+							kargoapi.AnnotationKeyStage: "this-is-a-very-long-stage-name-that-exceeds-the-label-length-and-should-be-truncated", // nolint:lll
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{
+						Phase:   "Successful",
+						Message: "Analysis completed successfully",
+					},
+				},
+			},
+			assertions: func(t *testing.T, _ client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.NotEmpty(t, vi.ID)
+				assert.Equal(t, kargoapi.VerificationPhaseSuccessful, vi.Phase)
+				assert.Equal(t, "existing-analysis", vi.AnalysisRun.Name)
+				require.NotNil(t, vi.StartTime)
+				require.NotNil(t, vi.FinishTime)
+				assert.Equal(t, startTime.Unix(), vi.StartTime.Unix())
+				assert.Equal(t, endTime.Unix(), vi.FinishTime.Unix())
+			},
+		},
+		{
+			name: "creates new analysis run when there is nothing to reuse",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-freight",
+						Namespace: "fake-project",
+					},
+				},
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 1)
+			},
+		},
+		{
+			name: "does not reuse existing successful analysis run on reverification",
+			stage: &kargoapi.Stage{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "fake-project",
+					Name:      "test-stage",
+				},
+				Spec: kargoapi.StageSpec{
+					Verification: &kargoapi.Verification{},
+				},
+				Status: kargoapi.StageStatus{
+					LastPromotion: &kargoapi.PromotionReference{
+						Name: "test-promotion",
+					},
+					FreightHistory: kargoapi.FreightHistory{{
+						ID: "test-collection",
+						Freight: map[string]kargoapi.FreightReference{
+							"warehouse": {Name: "test-freight"},
+						},
+						VerificationHistory: []kargoapi.VerificationInfo{
+							{
+								ID: "prev-verification",
+							},
+						},
+					}},
+				},
+			},
+			objects: []client.Object{
+				&kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: "fake-project",
+						Name:      "test-freight",
+					},
+				},
+				&rolloutsapi.AnalysisRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "existing-analysis",
+						Namespace: "fake-project",
+						Labels: map[string]string{
+							kargoapi.LabelKeyStage:             "test-stage",
+							kargoapi.LabelKeyFreightCollection: "test-collection",
+						},
+					},
+					Status: rolloutsapi.AnalysisRunStatus{Phase: "Successful"},
+				},
+			},
+			req: &kargoapi.VerificationRequest{
+				ID:           "prev-verification",
+				Actor:        "test-user",
+				ControlPlane: true,
+			},
+			assertions: func(t *testing.T, c client.Client, vi *kargoapi.VerificationInfo, err error) {
+				require.NoError(t, err)
+
+				require.NotNil(t, vi)
+				assert.Equal(t, "test-user", vi.Actor)
+				assert.Equal(t, kargoapi.VerificationPhasePending, vi.Phase)
+				require.NotNil(t, vi.AnalysisRun)
+				assert.NotEqual(t, "existing-analysis", vi.AnalysisRun.Name)
+
+				// A second AnalysisRun was created
+				analysisRuns := &rolloutsapi.AnalysisRunList{}
+				require.NoError(t, c.List(t.Context(), analysisRuns))
+				assert.Len(t, analysisRuns.Items, 2)
+			},
+		},
+		{
+			name: "finds existing analysis run when reuse enabled despite stale reverification request",
 			stage: &kargoapi.Stage{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: "fake-project",
@@ -1180,14 +1328,13 @@ func TestVerifier_startVerification(t *testing.T) {
 				Build()
 
 			ver := Verifier{
-				client: c,
-
+				client:                      c,
+				reuseSuccessfulAnalysisRuns: true,
 				analysisRunners: map[kargoapi.AnalysisRunKind]AnalysisRunner{
 					kargoapi.AnalysisRunKindRun: &analysisRunnerRollouts{
 						client:                       c,
 						rolloutsControllerInstanceID: "test-instance",
-						credentialsDB:                tt.credsDB,
-						rolloutsIntegrationEnabled:   !tt.rolloutsDisabled,
+						rolloutsIntegrationEnabled:   true,
 					},
 				},
 				selectRunnerForCreateFn: selectRunnerForCreate,
