@@ -45,3 +45,17 @@ func SkipIfNoEnvValue(path []string) features.Func {
 		return ctx
 	}
 }
+
+// RequireEnvString returns the string at path in the test env, failing the
+// test if it is missing or not a string.
+func RequireEnvString(ctx context.Context, t *testing.T, path ...string) string {
+	val, err := envfuncs.GetEnv(ctx, path)
+	if err != nil {
+		t.Fatalf("cannot get %v from env: %v", path, err)
+	}
+	s, ok := val.(string)
+	if !ok {
+		t.Fatalf("%v in env is not a string: %v", path, val)
+	}
+	return s
+}

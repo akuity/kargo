@@ -67,3 +67,20 @@ func MutateOptionFor(kind, name string, mutateFunc func(obj k8s.Object) error) d
 		return nil
 	})
 }
+
+// MutateProject moves fixtures into the given project: it sets the namespace
+// of namespaced objects and renames Project and ProjectConfig objects, whose
+// names must match the project. This allows seeding several projects from the
+// same fixtures.
+func MutateProject(project string) decoder.DecodeOption {
+	return decoder.MutateOption(func(obj k8s.Object) error {
+		switch obj.GetObjectKind().GroupVersionKind().Kind {
+		case "Project", "ProjectConfig":
+			obj.SetName(project)
+		}
+		if obj.GetNamespace() != "" {
+			obj.SetNamespace(project)
+		}
+		return nil
+	})
+}
