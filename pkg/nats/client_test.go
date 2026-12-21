@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/jwt/v2"
+	"github.com/nats-io/nats-server/v2/server"
 	natstest "github.com/nats-io/nats-server/v2/test"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
@@ -273,6 +275,100 @@ func TestConfigConnectRereadsUsernameAndPasswordFiles(t *testing.T) {
 		5*time.Second,
 		10*time.Millisecond,
 	)
+}
+
+func TestConfigConnectWithCredsFile(t *testing.T) {
+	t.Parallel()
+
+	for _, alg := range []nkeys.Alg{nkeys.AlgEd25519, nkeys.AlgMLDSA65} {
+		t.Run(alg.String(), func(t *testing.T) {
+			t.Parallel()
+
+			operatorKey, operatorPubKey := createKey(t, nkeys.PrefixByteOperator, alg)
+			accountKey, accountPubKey := createKey(t, nkeys.PrefixByteAccount, alg)
+			accountClaims := jwt.NewAccountClaims(accountPubKey)
+			accountJWT, err := accountClaims.Encode(operatorKey)
+			require.NoError(t, err)
+			resolver := &server.MemAccResolver{}
+			require.NoError(t, resolver.Store(accountClaims.Subject, accountJWT))
+			srv := natstest.RunServer(&server.Options{
+				Host:             "127.0.0.1",
+				Port:             -1,
+				NoSigs:           true,
+				TrustedOperators: []*jwt.OperatorClaims{jwt.NewOperatorClaims(operatorPubKey)},
+				AccountResolver:  resolver,
+			})
+			t.Cleanup(srv.Shutdown)
+
+			// newCreds returns the content of a creds file for a new user, along
+			// with the identifier the server knows that user by.
+			newCreds := func() (string, string) {
+				userKey, userPubKey := createKey(t, nkeys.PrefixByteUser, alg)
+				userClaims := jwt.NewUserClaims(userPubKey)
+				userJWT, userErr := userClaims.Encode(accountKey)
+				require.NoError(t, userErr)
+				seed, userErr := userKey.Seed()
+				require.NoError(t, userErr)
+				creds, userErr := jwt.FormatUserConfig(userJWT, seed)
+				require.NoError(t, userErr)
+				return string(creds), userClaims.Subject
+			}
+			isConnectedAs := func(user string) bool {
+				connz, connzErr := srv.Connz(&server.ConnzOptions{Username: true})
+				return connzErr == nil && len(connz.Conns) == 1 &&
+					connz.Conns[0].AuthorizedUser == user
+			}
+
+			credsFile := filepath.Join(t.TempDir(), "user.creds")
+			creds, user := newCreds()
+			writeAtomically(t, credsFile, creds)
+			conn, err := Config{
+				ServerURL: srv.ClientURL(),
+				CredsFile: credsFile,
+			}.Connect(
+				context.Background(),
+				nats.ReconnectWait(10*time.Millisecond),
+			)
+			require.NoError(t, err)
+			t.Cleanup(conn.Close)
+			require.True(t, isConnectedAs(user))
+
+			// A file that is cut off fails every attempt to reconnect, but must
+			// not end them. Once the file is whole again, the client connects
+			// as the user it now holds.
+			newContent, newUser := newCreds()
+			writeAtomically(t, credsFile, newContent[:len(newContent)/2])
+			require.NoError(t, conn.ForceReconnect())
+			require.Never(
+				t,
+				func() bool { return conn.IsConnected() || conn.IsClosed() },
+				200*time.Millisecond,
+				10*time.Millisecond,
+			)
+			writeAtomically(t, credsFile, newContent)
+			require.Eventually(
+				t,
+				func() bool { return isConnectedAs(newUser) },
+				5*time.Second,
+				10*time.Millisecond,
+			)
+		})
+	}
+}
+
+// createKey returns a new nkey of the given kind and algorithm, along with its
+// encoded public key.
+func createKey(
+	t *testing.T,
+	prefix nkeys.PrefixByte,
+	alg nkeys.Alg,
+) (nkeys.KeyPair, string) {
+	t.Helper()
+	key, err := nkeys.CreatePairWithAlg(prefix, alg)
+	require.NoError(t, err)
+	pubKey, err := key.PublicKey()
+	require.NoError(t, err)
+	return key, pubKey
 }
 
 // writeAtomically replaces the content of the file at the given path in a

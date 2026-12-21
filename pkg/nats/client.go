@@ -13,6 +13,7 @@ import (
 
 	"github.com/kelseyhightower/envconfig"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 
 	"github.com/akuity/kargo/pkg/logging"
 )
@@ -31,8 +32,9 @@ type Config struct {
 	SeedKeyFile string `envconfig:"NATS_SEED_KEY_FILE"`
 	// CredsFile is the path to a credentials file containing a user JWT and
 	// the nkey seed used to sign server challenges, as used by servers in
-	// decentralized (operator) mode. Unlike the other credentials, it is
-	// re-read on every (re)connect, so it can be rotated without a restart.
+	// decentralized (operator) mode. The key may be an Ed25519 or an ML-DSA one.
+	// Unlike the other credentials, the file is re-read on every (re)connect, so
+	// it can be rotated without a restart.
 	CredsFile string `envconfig:"NATS_CREDS_FILE"`
 	// Token is a token used to authenticate with the NATS server.
 	Token string `envconfig:"NATS_TOKEN"`
@@ -231,7 +233,7 @@ func (c Config) authOptions(logger *logging.Logger) ([]nats.Option, error) {
 		if _, err := os.Stat(c.CredsFile); err != nil {
 			return nil, fmt.Errorf("error loading NATS credentials: %w", err)
 		}
-		opts = append(opts, nats.UserCredentials(c.CredsFile))
+		opts = append(opts, userCredentials(c.CredsFile))
 	case c.Token != "":
 		opts = append(opts, nats.Token(c.Token))
 	case c.Username != "":
@@ -258,6 +260,47 @@ func (c Config) authOptions(logger *logging.Logger) ([]nats.Option, error) {
 		opts = append(opts, nats.ClientCert(c.TLSCertFile, c.TLSKeyFile))
 	}
 	return opts, nil
+}
+
+// userCredentials is nats.UserCredentials with support for ML-DSA keys. The
+// library still reads the JWT; only the signing of the server's nonce is
+// overridden.
+//
+// The server requires an ML-DSA key to sign the nonce with the context "NATS
+// client auth nonce v1". nats.go signs without it, so the server refuses the
+// login. Ed25519 keys have no context and work with nats.UserCredentials alone.
+// This function can be replaced by nats.UserCredentials once nats.go signs with
+// the context itself, which v1.56.0 does not.
+//
+// The file is read on each connection attempt. If that fails, so does the
+// attempt, and the reconnect options set in Config.options keep retrying.
+func userCredentials(path string) nats.Option {
+	return func(o *nats.Options) error {
+		if err := nats.UserCredentials(path)(o); err != nil {
+			return err
+		}
+		o.SignatureCB = func(nonce []byte) ([]byte, error) {
+			creds, err := os.ReadFile(path)
+			if err != nil {
+				return nil, fmt.Errorf("error reading NATS creds file: %w", err)
+			}
+			// Don't leave the seed in memory.
+			defer clear(creds)
+			key, err := nkeys.ParseDecoratedNKey(creds)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"error loading user key from NATS creds file: %w", err,
+				)
+			}
+			defer key.Wipe()
+			if key.Algorithm().IsPostQuantum() {
+				return key.SignWithContext(nonce, nkeys.ContextClientAuthNonceV1)
+			}
+			// Ed25519 keys do not support a context.
+			return key.Sign(nonce)
+		}
+		return nil
+	}
 }
 
 // userInfoFromFiles returns a nats.UserInfoCB that reads the username and
