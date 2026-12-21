@@ -2,11 +2,11 @@ package freightstore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
@@ -25,7 +25,7 @@ type waitingStore struct {
 // waitingStore implements Store by waiting for isReady to be true and passing calls through to the backingStore
 var _ Store = (*waitingStore)(nil)
 
-var ErrStoreNotReady = errors.New("freight store is not ready yet")
+var ErrStoreNotReady = apierrors.NewServiceUnavailable("freight store is not ready yet")
 
 // NewWaitingForMigrationStore returns a freight store
 // which returns ErrStoreNotReady for freight operations until migration is finished.
