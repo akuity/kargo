@@ -32,6 +32,9 @@ const (
 	// PromotionRequestKey is the attribute under which the name of a
 	// PromotionRequest is recorded.
 	PromotionRequestKey = attribute.Key("kargo.promotion_request")
+	// RefreshCountKey is the attribute under which the number of objects a
+	// request selected for refresh is recorded.
+	RefreshCountKey = attribute.Key("kargo.refresh.count")
 	// FreightKey is the attribute under which the name of a Freight is
 	// recorded.
 	FreightKey = attribute.Key("kargo.freight")
@@ -41,6 +44,23 @@ const (
 	// VCSCommitKey is the attribute under which a Git commit ID is recorded
 	// (OTel semconv).
 	VCSCommitKey = semconv.VCSRefHeadRevisionKey
+
+	// KindKey is the attribute under which the kind of a Kubernetes object a
+	// span concerns is recorded.
+	KindKey = attribute.Key("kargo.object.kind")
+	// NameKey is the attribute under which the name of the Kubernetes object
+	// a span concerns is recorded.
+	NameKey = attribute.Key("kargo.object.name")
+
+	// ResourceKey is the attribute under which a Kubernetes API request's
+	// resource (e.g. "freights") is recorded.
+	ResourceKey = attribute.Key("kargo.k8s.resource")
+	// SubresourceKey is the attribute under which a Kubernetes API request's
+	// subresource (e.g. "status") is recorded.
+	SubresourceKey = attribute.Key("kargo.k8s.subresource")
+	// VerbKey is the attribute under which a Kubernetes API request's verb
+	// (e.g. "patch") is recorded.
+	VerbKey = attribute.Key("kargo.k8s.verb")
 
 	// StepAliasKey is the attribute under which a promotion step's alias is
 	// recorded.
@@ -52,3 +72,9 @@ const (
 	// finished in is recorded.
 	StepStatusKey = attribute.Key("kargo.promotion.step.status")
 )
+
+// NamespaceAttribute returns the attribute recording the namespace of a
+// Kubernetes object that is not a Kargo object (OTel semconv).
+func NamespaceAttribute(namespace string) attribute.KeyValue {
+	return semconv.K8SNamespaceName(namespace)
+}

@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -16,13 +17,14 @@ import (
 const maxErrorMessageLength = defaultAttributeValueLengthLimit
 
 // RecordError records err, if any, on span and sets its status to Error, with
-// URLs and Secret names in the message redacted and the message cut to
+// credentials and Secret names in the message redacted and the message cut to
 // maxErrorMessageLength.
 func RecordError(span trace.Span, err error) {
 	if err == nil || !span.IsRecording() {
 		return
 	}
-	msg := redactSecretNames(RedactURLs(err.Error()))
+	msg := redactRequestPaths(RedactURLs(err.Error()))
+	msg = redactSecretNames(redactBearerTokens(msg))
 	if utf8.RuneCountInString(msg) > maxErrorMessageLength {
 		msg = string([]rune(msg)[:maxErrorMessageLength])
 	}
@@ -34,6 +36,15 @@ func RecordError(span trace.Span, err error) {
 		),
 	)
 	span.SetStatus(codes.Error, msg)
+}
+
+// RecordErrorCtx is RecordError, skipped when err or ctx is canceled. A
+// command killed on cancellation fails without wrapping context.Canceled.
+func RecordErrorCtx(ctx context.Context, span trace.Span, err error) {
+	if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	RecordError(span, err)
 }
 
 // errorType returns err's type, skipping fmt.Errorf("...: %w") layers. It
