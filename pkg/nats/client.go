@@ -13,6 +13,7 @@ import (
 
 	"github.com/kelseyhightower/envconfig"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 
 	"github.com/akuity/kargo/pkg/logging"
 )
@@ -23,16 +24,18 @@ type Config struct {
 	// "nats://<host>:4222". Multiple, comma-separated URLs may be given.
 	ServerURL string `envconfig:"NATS_SERVER_URL"`
 	// SeedKeyFile is the path to a file containing the nkey seed used to
-	// authenticate with the NATS server. It is optional so that a server
-	// running without authentication can be used.
+	// authenticate with the NATS server. The key may be an Ed25519 or an ML-DSA
+	// one. It is optional so that a server running without authentication can be
+	// used.
 	//
 	// At most one of SeedKeyFile, CredsFile, Token, Username/Password, or
 	// UsernameFile/PasswordFile may be specified.
 	SeedKeyFile string `envconfig:"NATS_SEED_KEY_FILE"`
 	// CredsFile is the path to a credentials file containing a user JWT and
 	// the nkey seed used to sign server challenges, as used by servers in
-	// decentralized (operator) mode. Unlike the other credentials, it is
-	// re-read on every (re)connect, so it can be rotated without a restart.
+	// decentralized (operator) mode. The key may be an Ed25519 or an ML-DSA one.
+	// Unlike the other credentials, the file is re-read on every (re)connect, so
+	// it can be rotated without a restart.
 	CredsFile string `envconfig:"NATS_CREDS_FILE"`
 	// Token is a token used to authenticate with the NATS server.
 	Token string `envconfig:"NATS_TOKEN"`
@@ -223,7 +226,7 @@ func (c Config) authOptions(logger *logging.Logger) ([]nats.Option, error) {
 		if err != nil {
 			return nil, fmt.Errorf("error loading NATS nkey seed: %w", err)
 		}
-		opts = append(opts, nkeyOpt)
+		opts = append(opts, nkeyOpt, signNonceWithKeyFrom(c.SeedKeyFile))
 	case c.CredsFile != "":
 		// The library reads this lazily, on each connection attempt. Check it
 		// up front so that a missing file is reported clearly rather than as a
@@ -231,7 +234,11 @@ func (c Config) authOptions(logger *logging.Logger) ([]nats.Option, error) {
 		if _, err := os.Stat(c.CredsFile); err != nil {
 			return nil, fmt.Errorf("error loading NATS credentials: %w", err)
 		}
-		opts = append(opts, nats.UserCredentials(c.CredsFile))
+		opts = append(
+			opts,
+			nats.UserCredentials(c.CredsFile),
+			signNonceWithKeyFrom(c.CredsFile),
+		)
 	case c.Token != "":
 		opts = append(opts, nats.Token(c.Token))
 	case c.Username != "":
@@ -258,6 +265,42 @@ func (c Config) authOptions(logger *logging.Logger) ([]nats.Option, error) {
 		opts = append(opts, nats.ClientCert(c.TLSCertFile, c.TLSKeyFile))
 	}
 	return opts, nil
+}
+
+// signNonceWithKeyFrom overrides how the server's nonce is signed, adding
+// support for ML-DSA keys. It must follow the option that sets up
+// authentication with the key in the given file, which may be a seed file or a
+// creds file.
+//
+// The server requires an ML-DSA key to sign the nonce with the context "NATS
+// client auth nonce v1". nats.go signs without it, so the server refuses the
+// login. Ed25519 keys have no context and work without this option. It can be
+// removed once nats.go signs with the context itself, which v1.56.0 does not.
+//
+// The file is read on each connection attempt. If that fails, so does the
+// attempt, and the reconnect options set in Config.options keep retrying.
+func signNonceWithKeyFrom(path string) nats.Option {
+	return func(o *nats.Options) error {
+		o.SignatureCB = func(nonce []byte) ([]byte, error) {
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return nil, fmt.Errorf("error reading NATS user key file: %w", err)
+			}
+			// Don't leave the seed in memory.
+			defer clear(content)
+			key, err := nkeys.ParseDecoratedNKey(content)
+			if err != nil {
+				return nil, fmt.Errorf("error loading NATS user key: %w", err)
+			}
+			defer key.Wipe()
+			if key.Algorithm().IsPostQuantum() {
+				return key.SignWithContext(nonce, nkeys.ContextClientAuthNonceV1)
+			}
+			// Ed25519 keys do not support a context.
+			return key.Sign(nonce)
+		}
+		return nil
+	}
 }
 
 // userInfoFromFiles returns a nats.UserInfoCB that reads the username and
