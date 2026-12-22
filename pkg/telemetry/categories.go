@@ -17,12 +17,27 @@ const (
 	// CategoryDiscovery covers artifact discovery, container registry request
 	// and Freight creation spans.
 	CategoryDiscovery Category = "discovery"
+	// CategoryK8s covers Kubernetes API request spans.
+	CategoryK8s Category = "k8s"
+	// CategoryStage covers Stage sub-reconciler and auto-promotion spans.
+	CategoryStage Category = "stage"
+	// CategoryRefresh covers refresh request spans.
+	CategoryRefresh Category = "refresh"
+	// CategoryAPI covers API server request spans.
+	CategoryAPI Category = "api"
+	// CategoryWebhooks covers external webhook request spans.
+	CategoryWebhooks Category = "webhooks"
 )
 
 // categories maps every Category to whether it is on by default.
 var categories = map[Category]bool{
 	CategoryDatabase:  true,
 	CategoryDiscovery: false,
+	CategoryK8s:       false,
+	CategoryStage:     false,
+	CategoryRefresh:   false,
+	CategoryAPI:       true,
+	CategoryWebhooks:  true,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

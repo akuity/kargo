@@ -17,13 +17,14 @@ import (
 const maxErrorMessageLength = defaultAttributeValueLengthLimit
 
 // RecordError records err, if any, on span and sets its status to Error, with
-// URLs and Secret names in the message redacted and the message cut to
+// credentials and Secret names in the message redacted and the message cut to
 // maxErrorMessageLength.
 func RecordError(span trace.Span, err error) {
 	if err == nil || !span.IsRecording() {
 		return
 	}
-	msg := redactSecretNames(RedactURLs(err.Error()))
+	msg := redactRequestPaths(RedactURLs(err.Error()))
+	msg = redactSecretNames(redactBearerTokens(msg))
 	if utf8.RuneCountInString(msg) > maxErrorMessageLength {
 		msg = string([]rune(msg)[:maxErrorMessageLength])
 	}

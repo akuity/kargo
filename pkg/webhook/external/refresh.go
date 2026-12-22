@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"go.opentelemetry.io/otel/trace"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
@@ -17,6 +18,7 @@ import (
 	"github.com/akuity/kargo/pkg/image"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/telemetry"
 	"github.com/akuity/kargo/pkg/urls"
 )
 
@@ -170,6 +172,7 @@ func refreshWarehouses(
 		"count", len(toRefresh),
 		"skipped", len(skipped),
 	)
+	trace.SpanFromContext(ctx).SetAttributes(telemetry.RefreshCountKey.Int(len(toRefresh)))
 
 	var failures int
 	for _, wh := range toRefresh {
