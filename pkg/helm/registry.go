@@ -5,11 +5,17 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/go-cleanhttp"
-	"helm.sh/helm/v3/pkg/registry"
+	"github.com/kelseyhightower/envconfig"
+	"helm.sh/helm/v4/pkg/registry"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/credentials"
@@ -24,6 +30,29 @@ import (
 // dead. This bounds only time-to-first-header per request and imposes no
 // limit on the total duration of a response transfer.
 const responseHeaderTimeout = 30 * time.Second
+
+// RegistryConfig is configuration for access to OCI chart registries.
+type RegistryConfig struct {
+	// PlainHTTPHosts lists hosts that may serve plain HTTP in addition to
+	// loopback IP literals. Each must match host[:port] in the oci:// URL
+	// exactly.
+	PlainHTTPHosts []string `envconfig:"PLAIN_HTTP_CHART_REGISTRIES"`
+}
+
+// RegistryConfigFromEnv returns a RegistryConfig populated from environment
+// variables. Blank entries are dropped and the rest trimmed.
+func RegistryConfigFromEnv() RegistryConfig {
+	cfg := RegistryConfig{}
+	envconfig.MustProcess("", &cfg)
+	hosts := make([]string, 0, len(cfg.PlainHTTPHosts))
+	for _, h := range cfg.PlainHTTPHosts {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	cfg.PlainHTTPHosts = hosts
+	return cfg
+}
 
 // NewRegistryClient creates a new registry client using the provided authorizer.
 // This can be combined with an EphemeralAuthorizer to create a client that
@@ -57,17 +86,27 @@ type EphemeralAuthorizer struct {
 	auth.Client
 	credentials.Store
 
-	// insecure records whether TLS verification is skipped, so scheme probing
-	// during Login uses the same TLS posture as the authorizer's real requests.
+	// insecure records whether TLS verification is skipped.
 	insecure bool
+	cfg      RegistryConfig
+
+	// plainHTTPHosts maps each probed host to whether it uses plain HTTP, so
+	// that a host is probed at most once and every request this authorizer
+	// serves for that host uses the same scheme.
+	plainHTTPHosts   map[string]bool
+	plainHTTPHostsMu sync.Mutex
 }
 
 // NewEphemeralAuthorizer creates a new EphemeralAuthorizer with an in-memory
 // credentials store. This authorizer does not persist credentials to disk and
 // is suitable for temporary operations where you do not want to store
 // credentials permanently. When insecure is true, TLS certificate verification
-// errors are ignored. This should be enabled only with great caution.
-func NewEphemeralAuthorizer(insecure bool) *EphemeralAuthorizer {
+// errors are ignored. This should be enabled only with great caution. cfg
+// controls which hosts may serve plain HTTP.
+func NewEphemeralAuthorizer(
+	insecure bool,
+	cfg RegistryConfig,
+) *EphemeralAuthorizer {
 	httpClient := &http.Client{
 		Transport: retry.NewTransport(newRegistryTransport(insecure)),
 	}
@@ -82,9 +121,11 @@ func NewEphemeralAuthorizer(insecure bool) *EphemeralAuthorizer {
 	client.SetUserAgent("Kargo/" + version.GetVersion().Version)
 
 	return &EphemeralAuthorizer{
-		Client:   client,
-		Store:    store,
-		insecure: insecure,
+		Client:         client,
+		Store:          store,
+		insecure:       insecure,
+		cfg:            cfg,
+		plainHTTPHosts: map[string]bool{},
 	}
 }
 
@@ -92,13 +133,14 @@ func NewEphemeralAuthorizer(insecure bool) *EphemeralAuthorizer {
 // password. It uses the in-memory credentials store to save the credentials
 // for the registry host. This method does not persist credentials to disk, so
 // it is suitable for ephemeral operations where you do not want to store
-// credentials permanently.
+// credentials permanently. Credentials are sent over plain HTTP only when
+// IsPlainHTTP reports true for host.
 func (a *EphemeralAuthorizer) Login(ctx context.Context, host, username, password string) error {
 	reg, err := remote.NewRegistry(host)
 	if err != nil {
 		return err
 	}
-	reg.PlainHTTP = IsPlainHTTP(ctx, host, a.insecure)
+	reg.PlainHTTP = a.IsPlainHTTP(ctx, host)
 	// NB: We set the authorizer on the registry client to ensure that the
 	// HTTP transport is used by the login operation below.
 	reg.Client = &a.Client
@@ -122,12 +164,20 @@ func newRegistryTransport(insecure bool) *http.Transport {
 	return transport
 }
 
-// IsPlainHTTP reports whether the OCI registry at host serves plain HTTP rather
-// than HTTPS. It probes https://<host>/v2/ and treats evidence that the server
-// spoke HTTP to an HTTPS request -- http.ErrSchemeMismatch, or a TLS
-// record-header error whose first bytes spell "HTTP/" -- as conclusive.
-// insecure must match the TLS posture of real registry traffic so the probe
-// behaves identically.
+// IsPlainHTTP reports whether the OCI registry at host is to be contacted over
+// plain HTTP rather than HTTPS. Only a loopback IP literal or a host listed in
+// the authorizer's RegistryConfig can use plain HTTP. For any other host it
+// returns false without contacting the host, so an endpoint answering in
+// plaintext can never select plain HTTP for that host. Skipping TLS
+// verification does not change this: it accepts any certificate, but still
+// requires TLS.
+//
+// A host that may use plain HTTP is probed, once, and the result is remembered
+// for the life of the authorizer, so that login and every later request agree
+// on the scheme. The probe requests https://<host>/v2/ and treats evidence that
+// the server spoke HTTP to an HTTPS request -- http.ErrSchemeMismatch, or a TLS
+// record-header error whose first bytes spell "HTTP/" -- as conclusive. It
+// uses the authorizer's TLS posture so it behaves like real registry traffic.
 //
 // On an inconclusive result (for example, an unreachable host) it returns
 // false, so callers default to HTTPS and surface the real error on the actual
@@ -137,7 +187,26 @@ func newRegistryTransport(insecure bool) *http.Transport {
 // refuses to silently downgrade HTTPS to HTTP: it compares the scheme of the
 // request it builds against the registry's responses, so the scheme must be
 // chosen before the request is built.
-func IsPlainHTTP(ctx context.Context, host string, insecure bool) bool {
+func (a *EphemeralAuthorizer) IsPlainHTTP(ctx context.Context, host string) bool {
+	if !a.plainHTTPAllowed(host) {
+		return false
+	}
+	a.plainHTTPHostsMu.Lock()
+	defer a.plainHTTPHostsMu.Unlock()
+	plainHTTP, ok := a.plainHTTPHosts[host]
+	if !ok {
+		plainHTTP = a.probePlainHTTP(ctx, host)
+		a.plainHTTPHosts[host] = plainHTTP
+	}
+	return plainHTTP
+}
+
+// probePlainHTTP requests https://<host>/v2/ and reports whether the server
+// answered in plain HTTP.
+func (a *EphemeralAuthorizer) probePlainHTTP(
+	ctx context.Context,
+	host string,
+) bool {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
@@ -148,7 +217,7 @@ func IsPlainHTTP(ctx context.Context, host string, insecure bool) bool {
 		return false
 	}
 
-	client := &http.Client{Transport: newRegistryTransport(insecure)}
+	client := &http.Client{Transport: newRegistryTransport(a.insecure)}
 	// #nosec G704 -- host identifies the operator-configured registry the caller
 	// is already about to contact; this probe only determines its scheme and
 	// introduces no new SSRF surface.
@@ -160,4 +229,19 @@ func IsPlainHTTP(ctx context.Context, host string, insecure bool) bool {
 	}
 	_ = resp.Body.Close()
 	return false
+}
+
+// plainHTTPAllowed reports whether host is listed in cfg.PlainHTTPHosts or is
+// a loopback IP literal. Names are not resolved.
+func (a *EphemeralAuthorizer) plainHTTPAllowed(host string) bool {
+	if slices.ContainsFunc(a.cfg.PlainHTTPHosts, func(h string) bool {
+		return strings.EqualFold(h, host)
+	}) {
+		return true
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && addr.IsLoopback()
 }

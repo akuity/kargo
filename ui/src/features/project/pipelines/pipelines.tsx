@@ -9,7 +9,11 @@ import { generatePath, Link, useNavigate, useParams } from 'react-router-dom';
 import { paths } from '@ui/config/paths';
 import { ColorContext } from '@ui/context/colors';
 import { WarehouseExpanded } from '@ui/extend/types';
-import { getControllerStatus } from '@ui/features/common/controller-status/controller-status';
+import {
+  getControllerStatus,
+  HEARTBEATS_POLL_INTERVAL_MS,
+  selectControllerLiveness
+} from '@ui/features/common/controller-status/controller-status';
 import { mapToNames } from '@ui/features/common/utils';
 import FreightDetails from '@ui/features/freight/freight-details';
 import WarehouseDetails from '@ui/features/project/pipelines/warehouse/warehouse-details';
@@ -68,9 +72,16 @@ export const Pipelines = (props: { creatingStage?: boolean; creatingWarehouse?: 
 
   const argocdShards = getConfigQuery?.data?.data?.argocdShards;
 
-  const heartbeatsQuery = useGetControllerHeartbeats();
-  const heartbeatsByController = heartbeatsQuery.data?.data?.heartbeats;
-  const defaultControllerName = heartbeatsQuery.data?.data?.defaultController;
+  const heartbeatsQuery = useGetControllerHeartbeats({
+    query: {
+      refetchInterval: HEARTBEATS_POLL_INTERVAL_MS,
+      // a read on a timer fails on every tick while whatever broke it lasts
+      meta: { notifyErrorOnce: true },
+      select: selectControllerLiveness
+    }
+  });
+  const heartbeatsByController = heartbeatsQuery.data?.heartbeats;
+  const defaultControllerName = heartbeatsQuery.data?.defaultController;
 
   const projectQuery = useGetProject(name);
 

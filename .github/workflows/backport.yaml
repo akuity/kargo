@@ -10,6 +10,7 @@ permissions:
 jobs:
   pull-request:
     runs-on: ubuntu-latest
+    environment: backport
     permissions:
       contents: write
       pull-requests: write
@@ -20,16 +21,22 @@ jobs:
       with:
         egress-policy: audit
 
+    - name: Mint backport token
+      id: app-token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.BACKPORT_APP_CLIENT_ID }}
+        private-key: ${{ secrets.BACKPORT_APP_PRIVATE_KEY }}
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         allow-unsafe-pr-checkout: true
     - name: Create backport PRs
-      uses: korthout/backport-action@ad272ff24e4a8593bf18a951a154ae6af93b26b8 # v5.0.0
+      uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f # v5.1.0
       # xref: https://github.com/korthout/backport-action#inputs
       with:
         # Use token to allow workflows to be triggered for the created PR
-        github_token: ${{ secrets.AKUITYBOT_PAT }}
+        github_token: ${{ steps.app-token.outputs.token }}
         # Match labels with pattern `backport/<target-branch>`
         label_pattern: '^backport\/([^ ]+)$'
         # A title which matches the linter constraints for semantic PR titles,

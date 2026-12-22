@@ -30,6 +30,7 @@ type AnalysisRunOption interface {
 
 // AnalysisRunOptions holds the options for building an AnalysisRun.
 type AnalysisRunOptions struct {
+	Name             string
 	NamePrefix       string
 	NameSuffix       string
 	ExtraLabels      map[string]string
@@ -78,6 +79,17 @@ func (o *AnalysisRunOptions) Apply(opts ...AnalysisRunOption) {
 	for _, opt := range opts {
 		opt.ApplyToAnalysisRun(o)
 	}
+}
+
+// WithName sets the complete name of the AnalysisRun. When set, the name is
+// used as it is: no unique ID is generated, and WithNamePrefix and
+// WithNameSuffix have no effect. It is for callers that need a name they can
+// work out again later, and leaves it to them to make that name unique and
+// valid.
+type WithName string
+
+func (o WithName) ApplyToAnalysisRun(opts *AnalysisRunOptions) {
+	opts.Name = string(o)
 }
 
 // WithNamePrefix sets the name prefix for the AnalysisRun. If it is longer

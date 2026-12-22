@@ -34,7 +34,6 @@ func TestConfigFromEnv(t *testing.T) {
 	t.Setenv("NATS_PASSWORD", "fake-password")
 	t.Setenv("NATS_USERNAME_FILE", "/etc/kargo/nats/username")
 	t.Setenv("NATS_PASSWORD_FILE", "/etc/kargo/nats/password")
-	t.Setenv("NATS_TLS_CA_FILE", "/etc/kargo/nats/ca.crt")
 	t.Setenv("NATS_TLS_CERT_FILE", "/etc/kargo/nats/tls.crt")
 	t.Setenv("NATS_TLS_KEY_FILE", "/etc/kargo/nats/tls.key")
 	t.Setenv("NATS_CLIENT_NAME", "fake-client")
@@ -50,7 +49,6 @@ func TestConfigFromEnv(t *testing.T) {
 			Password:       "fake-password",
 			UsernameFile:   "/etc/kargo/nats/username",
 			PasswordFile:   "/etc/kargo/nats/password",
-			TLSCAFile:      "/etc/kargo/nats/ca.crt",
 			TLSCertFile:    "/etc/kargo/nats/tls.crt",
 			TLSKeyFile:     "/etc/kargo/nats/tls.key",
 			ClientName:     "fake-client",
@@ -497,7 +495,6 @@ func TestConfigAuthOptions(t *testing.T) {
 			name: "TLS combined with other credentials",
 			cfg: Config{
 				CredsFile:   credsFile,
-				TLSCAFile:   certFile,
 				TLSCertFile: certFile,
 				TLSKeyFile:  keyFile,
 			},
@@ -505,7 +502,6 @@ func TestConfigAuthOptions(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, opts.UserJWT)
 				require.True(t, opts.Secure)
-				require.NotNil(t, opts.RootCAsCB)
 				require.NotNil(t, opts.TLSCertCB)
 			},
 		},

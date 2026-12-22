@@ -61,6 +61,18 @@ rules:
 - apiGroups:
   - kargo.akuity.io
   resources:
+  # API tokens are not a resource that Kubernetes serves. The API server asks
+  # for these permissions itself before it handles the Secret that holds a
+  # token, so that permissions on Secrets alone never suffice to manage one.
+  - apitokens
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+- apiGroups:
+  - kargo.akuity.io
+  resources:
   - stages
   verbs:
   - promote # promotion permission for all stages

@@ -9,10 +9,13 @@ import (
 	"net/http"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	libhttp "github.com/akuity/kargo/pkg/http"
@@ -98,6 +101,16 @@ var (
 
 	errEmptySecret = libhttp.ErrorStr(
 		"cannot have empty secret",
+		http.StatusBadRequest,
+	)
+
+	// errAPITokenSecret is returned when the Secret of an API token reaches
+	// the generic resource endpoints. API tokens are managed by permissions of
+	// their own, which only their own endpoints ask for.
+	errAPITokenSecret = libhttp.ErrorStr(
+		"Secrets of type "+string(corev1.SecretTypeServiceAccountToken)+
+			" cannot be managed as generic resources; "+
+			"use the API token endpoints instead",
 		http.StatusBadRequest,
 	)
 
@@ -210,6 +223,26 @@ func annotateResourceWithCreator(
 	}
 }
 
+// removeNamespaceCreatedAnnotation removes the AnnotationKeyNamespaceCreated
+// annotation from obj if obj is a Project.
+func removeNamespaceCreatedAnnotation(obj *unstructured.Unstructured) {
+	if obj == nil || obj.GroupVersionKind() != projectGVK {
+		return
+	}
+	unstructured.RemoveNestedField(
+		obj.Object,
+		"metadata", "annotations", kargoapi.AnnotationKeyNamespaceCreated,
+	)
+}
+
+// isNamespaceCreated returns true if obj, a Project as returned by the
+// Kubernetes API server, carries the annotation recording that its namespace
+// was created along with it.
+func isNamespaceCreated(obj *unstructured.Unstructured) bool {
+	return obj.GetAnnotations()[kargoapi.AnnotationKeyNamespaceCreated] ==
+		kargoapi.AnnotationValueTrue
+}
+
 // authorizeResourceCreate enforces authorization checks that Kargo's authorizing
 // client cannot perform implicitly. That client authorizes only standard
 // Kubernetes verbs, but creating a Promotion additionally requires the custom
@@ -254,4 +287,57 @@ func (s *server) verifyNoEscalation(
 		globalNamespaces,
 		obj,
 	)
+}
+
+// isServiceAccountTokenSecret returns whether obj is a Secret of the type that
+// makes Kubernetes issue a ServiceAccount token into it, which is what a
+// Kargo API token is.
+func isServiceAccountTokenSecret(obj *unstructured.Unstructured) bool {
+	if obj == nil || obj.GroupVersionKind() != secretGVK {
+		return false
+	}
+	secretType, _, _ := unstructured.NestedString(obj.Object, "type")
+	return secretType == string(corev1.SecretTypeServiceAccountToken)
+}
+
+// secretDeleteOptions returns the options with which the generic delete
+// endpoint may delete the Secret that obj names, or errAPITokenSecret if that
+// Secret holds a ServiceAccount token. The manifest in the request cannot
+// answer this, since it need not state a type at all, so the existing Secret
+// is consulted.
+//
+// SECURITY: the existing Secret is read with the API server's own client, so
+// that deleting a Secret does not come to require permission to read it. That
+// read happens only once the requester is known to be allowed to delete the
+// Secret, and nothing but its type is acted upon. The returned options tie
+// the delete to the Secret that was examined.
+func (s *server) secretDeleteOptions(
+	ctx context.Context,
+	obj *unstructured.Unstructured,
+) ([]client.DeleteOption, error) {
+	key := client.ObjectKeyFromObject(obj)
+	if err := s.client.Authorize(
+		ctx,
+		"delete",
+		corev1.SchemeGroupVersion.WithResource("secrets"),
+		"", // No subresource
+		key,
+	); err != nil {
+		return nil, err
+	}
+	existing := &corev1.Secret{}
+	if err := s.client.InternalClient().Get(ctx, key, existing); err != nil {
+		if apierrors.IsNotFound(err) {
+			// Reported here, as the delete itself would report it, and not
+			// left to a delete that nothing ties to the Secret examined.
+			return nil, fmt.Errorf("delete resource: %w", err)
+		}
+		return nil, fmt.Errorf("get resource: %w", err)
+	}
+	if existing.Type == corev1.SecretTypeServiceAccountToken {
+		return nil, errAPITokenSecret
+	}
+	return []client.DeleteOption{
+		client.Preconditions{UID: &existing.UID},
+	}, nil
 }

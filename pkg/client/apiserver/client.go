@@ -21,15 +21,12 @@ package apiserver
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -54,9 +51,6 @@ type ClientConfig struct {
 	// instance https://kargo-api-internal.kargo.svc. Empty means the controller
 	// has no API server, and so no access to Targets.
 	Address string `envconfig:"API_SERVER_ADDRESS"`
-	// CACertPath is a PEM file holding the CA that signed the API server's
-	// certificate, for one the controller would not otherwise trust.
-	CACertPath string `envconfig:"API_SERVER_CA_CERT_PATH"`
 	// Timeout bounds each request to the API server, from connecting to
 	// reading the whole response, so that an API server that accepts a
 	// connection and then hangs cannot hold a reconcile open indefinitely.
@@ -140,19 +134,6 @@ func NewAPIClient(
 		)
 	}
 	base := cleanhttp.DefaultPooledTransport()
-	if cfg.CACertPath != "" {
-		pem, readErr := os.ReadFile(cfg.CACertPath)
-		if readErr != nil {
-			return nil, fmt.Errorf("error reading API server CA certificate: %w", readErr)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf(
-				"no certificates found in API server CA certificate file %q", cfg.CACertPath,
-			)
-		}
-		base.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-	}
 	kube, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
 		return nil, fmt.Errorf("error configuring access to the control plane: %w", err)

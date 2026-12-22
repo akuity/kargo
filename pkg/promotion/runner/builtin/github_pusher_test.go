@@ -94,6 +94,14 @@ func Test_githubPusher_convert(t *testing.T) {
 			},
 		},
 		{
+			name: "targetBranch begins with a dash",
+			config: promotion.Config{
+				"path":         "/fake/path",
+				"targetBranch": "--add",
+			},
+			expectedProblems: []string{"targetBranch: Does not match pattern"},
+		},
+		{
 			name: "force is true",
 			config: promotion.Config{
 				"path":  "/fake/path",
@@ -215,6 +223,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return nil, errors.New("something went wrong")
 					},
@@ -236,6 +245,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return nil, nil
 					},
@@ -258,6 +268,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return &credentials.Credentials{}, nil
 					},
@@ -280,6 +291,7 @@ func Test_githubPusher_run(t *testing.T) {
 						string,
 						credentials.Type,
 						string,
+						*credentials.GetOptions,
 					) (*credentials.Credentials, error) {
 						return &credentials.Credentials{Password: "fake-token"}, nil
 					},
@@ -1698,6 +1710,7 @@ func Test_githubPusher_run_subdirectoryPath(t *testing.T) {
 							string,
 							credentials.Type,
 							string,
+							*credentials.GetOptions,
 						) (*credentials.Credentials, error) {
 							return &credentials.Credentials{Password: "fake-token"}, nil
 						},

@@ -132,6 +132,61 @@ func Test_gitCloner_convert(t *testing.T) {
 			},
 		},
 		{
+			name: "branch begins with a dash",
+			config: promotion.Config{
+				"checkout": []promotion.Config{{"branch": "--output=/tmp/x"}},
+			},
+			expectedProblems: []string{"checkout.0.branch: Does not match pattern"},
+		},
+		{
+			name: "branch contains a refspec separator",
+			config: promotion.Config{
+				"checkout": []promotion.Config{{"branch": "main:refs/heads/other"}},
+			},
+			expectedProblems: []string{"checkout.0.branch: Does not match pattern"},
+		},
+		{
+			name: "tag begins with a dash",
+			config: promotion.Config{
+				"checkout": []promotion.Config{{"tag": "-bnew"}},
+			},
+			expectedProblems: []string{"checkout.0.tag: Does not match pattern"},
+		},
+		{
+			name: "commit begins with a dash",
+			config: promotion.Config{
+				"checkout": []promotion.Config{{"commit": "--detach"}},
+			},
+			expectedProblems: []string{"checkout.0.commit: Does not match pattern"},
+		},
+		{
+			name: "commit contains whitespace",
+			config: promotion.Config{
+				"checkout": []promotion.Config{{"commit": "HEAD -b"}},
+			},
+			expectedProblems: []string{"checkout.0.commit: Does not match pattern"},
+		},
+		{
+			name: "commit is a revision expression",
+			config: promotion.Config{
+				"repoURL": "https://github.com/example/repo.git",
+				"checkout": []promotion.Config{{
+					"commit": "HEAD~1",
+					"path":   "/fake/path",
+				}},
+			},
+		},
+		{
+			name: "sparse path begins with a dash",
+			config: promotion.Config{
+				"checkout": []promotion.Config{{
+					"path":   "/fake/path",
+					"sparse": []string{"--no-cone"},
+				}},
+			},
+			expectedProblems: []string{"checkout.0.sparse.0: Does not match pattern"},
+		},
+		{
 			name: "checkout path '.' is the working directory",
 			config: promotion.Config{
 				"repoURL":  "https://github.com/example/repo.git",

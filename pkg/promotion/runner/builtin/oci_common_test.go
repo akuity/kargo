@@ -98,7 +98,13 @@ func Test_buildOCIRemoteOptions(t *testing.T) {
 		{
 			name: "options with authentication",
 			credsDB: &credentials.FakeDB{
-				GetFn: func(context.Context, string, credentials.Type, string) (*credentials.Credentials, error) {
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return &credentials.Credentials{
 						Username: "user",
 						Password: "pass",
@@ -119,7 +125,13 @@ func Test_buildOCIRemoteOptions(t *testing.T) {
 					_ string,
 					credType credentials.Type,
 					repoURL string,
+					opts *credentials.GetOptions,
 				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					assert.Equal(t, credentials.TypeHelm, credType)
 					assert.Equal(t, "oci://registry.example.com/chart", repoURL)
 					return &credentials.Credentials{
@@ -137,7 +149,13 @@ func Test_buildOCIRemoteOptions(t *testing.T) {
 		{
 			name: "credentials error",
 			credsDB: &credentials.FakeDB{
-				GetFn: func(context.Context, string, credentials.Type, string) (*credentials.Credentials, error) {
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("credentials database error")
 				},
 			},
@@ -243,7 +261,13 @@ func Test_ociAuthOption(t *testing.T) {
 					_ string,
 					credType credentials.Type,
 					repoURL string,
+					opts *credentials.GetOptions,
 				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					assert.Equal(t, credentials.TypeImage, credType)
 					assert.Equal(t, "registry.example.com/image", repoURL)
 					return &credentials.Credentials{
@@ -266,7 +290,13 @@ func Test_ociAuthOption(t *testing.T) {
 					_ string,
 					credType credentials.Type,
 					repoURL string,
+					opts *credentials.GetOptions,
 				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					assert.Equal(t, credentials.TypeHelm, credType)
 					assert.Equal(t, "oci://registry.example.com/chart", repoURL)
 					return &credentials.Credentials{
@@ -284,7 +314,13 @@ func Test_ociAuthOption(t *testing.T) {
 		{
 			name: "empty username and password",
 			credsDB: &credentials.FakeDB{
-				GetFn: func(context.Context, string, credentials.Type, string) (*credentials.Credentials, error) {
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return &credentials.Credentials{
 						Username: "",
 						Password: "",
@@ -300,7 +336,13 @@ func Test_ociAuthOption(t *testing.T) {
 		{
 			name: "credentials database error",
 			credsDB: &credentials.FakeDB{
-				GetFn: func(context.Context, string, credentials.Type, string) (*credentials.Credentials, error) {
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("credentials database error")
 				},
 			},

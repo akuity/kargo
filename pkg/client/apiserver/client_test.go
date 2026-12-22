@@ -3,15 +3,12 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
@@ -342,16 +339,6 @@ func TestNewClient(t *testing.T) {
 	short.TokenLifetime = time.Minute
 	_, err = NewClient(t.Context(), short, cp.config())
 	require.ErrorContains(t, err, "invalid API server token lifetime")
-	missingCA := validConfig("https://kargo-api")
-	missingCA.CACertPath = "/nonexistent/ca.crt"
-	_, err = NewClient(t.Context(), missingCA, cp.config())
-	require.ErrorContains(t, err, "error reading API server CA certificate")
-	notPEM := filepath.Join(t.TempDir(), "ca.crt")
-	require.NoError(t, os.WriteFile(notPEM, []byte("not a certificate"), 0o600))
-	badCA := validConfig("https://kargo-api")
-	badCA.CACertPath = notPEM
-	_, err = NewClient(t.Context(), badCA, cp.config())
-	require.ErrorContains(t, err, "no certificates found")
 	impatient := validConfig("http://kargo-api")
 	impatient.Timeout = -time.Second
 	_, err = NewClient(t.Context(), impatient, cp.config())
@@ -677,26 +664,6 @@ func TestClient(t *testing.T) {
 		require.ErrorContains(t, err, `error requesting a token for ServiceAccount "shard-eu"`)
 		require.ErrorContains(t, err, "no tokens for you")
 		require.False(t, IsRetryable(err))
-	})
-
-	t.Run("trusts the CA the config names", func(t *testing.T) {
-		tlsServer := httptest.NewTLSServer(server.Config.Handler)
-		t.Cleanup(tlsServer.Close)
-		caFile := filepath.Join(t.TempDir(), "ca.crt")
-		require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{
-			Type:  "CERTIFICATE",
-			Bytes: tlsServer.Certificate().Raw,
-		}), 0o600))
-		untrusting, err := NewClient(t.Context(), validConfig(tlsServer.URL), cp.config())
-		require.NoError(t, err)
-		_, err = untrusting.ListTargets(t.Context(), "demo")
-		require.Error(t, err)
-		trustingCfg := validConfig(tlsServer.URL)
-		trustingCfg.CACertPath = caFile
-		trusting, err := NewClient(t.Context(), trustingCfg, cp.config())
-		require.NoError(t, err)
-		_, err = trusting.ListTargets(t.Context(), "demo")
-		require.NoError(t, err)
 	})
 
 	c, err := NewClient(t.Context(), validConfig(server.URL), cp.config())

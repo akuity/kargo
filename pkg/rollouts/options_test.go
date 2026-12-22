@@ -16,6 +16,13 @@ func TestAnalysisRunOptions(t *testing.T) {
 		assertions func(*testing.T, *AnalysisRunOptions)
 	}{
 		{
+			name:    "name",
+			options: []AnalysisRunOption{WithName("test-name")},
+			assertions: func(t *testing.T, opts *AnalysisRunOptions) {
+				assert.Equal(t, "test-name", opts.Name)
+			},
+		},
+		{
 			name: "name prefix with normal length",
 			options: []AnalysisRunOption{
 				WithNamePrefix("test-prefix"),

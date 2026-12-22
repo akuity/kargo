@@ -1145,6 +1145,14 @@ func getSecret(
 			return nil, fmt.Errorf("failed to get secret %q: %w", name, err)
 		}
 
+		// A ServiceAccount token is a credential for Kargo's own API, and for
+		// the Kubernetes API of the cluster Kargo runs in. No promotion step
+		// has a use for one, and anyone able to define a step could otherwise
+		// obtain the token of any role in the Project. Treat it as absent.
+		if secret.Type == corev1.SecretTypeServiceAccountToken {
+			return map[string]string{}, nil
+		}
+
 		// limit shared secret access to generic credentials only
 		if hasDirectAccess || isGenericSecretType(secret) {
 			data := make(map[string]string)
@@ -1242,7 +1250,20 @@ func getRepoCredentials(
 			}
 		}
 
-		creds, err := credsDB.Get(ctx, project, credType, repoURL)
+		// IMPORTANT: Fallback is NOT permitted here, which is what passing nil
+		// options to Get() guarantees. Whatever this function returns
+		// is exposed to the expression's author, who can write it anywhere the
+		// Project's users can read it. Credentials stored in the shared resources
+		// namespace, as well as credentials obtained using the controller's own
+		// cloud identity, are shared by all Projects and must never be revealed
+		// to the users of any one of them.
+		creds, err := credsDB.Get(
+			ctx,
+			project,
+			credType,
+			repoURL,
+			nil,
+		)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"error getting %s credentials for %q: %w", credType, repoURL, err,

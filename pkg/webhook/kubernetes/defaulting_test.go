@@ -185,6 +185,7 @@ func TestMutatePath(t *testing.T) {
 		want string
 	}{
 		{kind: "Freight", want: "/mutate-kargo-akuity-io-v1alpha1-freight"},
+		{kind: "Project", want: "/mutate-kargo-akuity-io-v1alpha1-project"},
 		{kind: "Promotion", want: "/mutate-kargo-akuity-io-v1alpha1-promotion"},
 		{kind: "Stage", want: "/mutate-kargo-akuity-io-v1alpha1-stage"},
 		{kind: "Warehouse", want: "/mutate-kargo-akuity-io-v1alpha1-warehouse"},

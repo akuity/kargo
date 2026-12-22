@@ -32,7 +32,7 @@ system to access the git repos.
 | `repoURL` | `string` | Y | The URL of a remote Git repository to clone. Only HTTP(S) URLs are supported. |
 | `insecureSkipTLSVerify` | `boolean` | N | Whether to bypass TLS certificate verification when cloning (and for all subsequent operations involving this clone). Setting this to `true` is highly discouraged in production. |
 | `blobless` | `boolean` | N | Whether to perform a [blobless clone][] (`--filter=blob:none`). Defaults to `false`. Useful for large repositories, especially when combined with sparse checkouts. Requires that the Git server support partial clones; the clone will fail if it does not. |
-| `recurseSubmodules` | `boolean` | N | Whether to recursively initialize and update [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules) for every checkout. Defaults to `false`. When `true`, the equivalent of `git submodule update --init --recursive` is run for each working tree. Any credentials provided for `repoURL` must also be valid for all submodule repositories, or the step will fail. |
+| `recurseSubmodules` | `boolean` | N | Whether to recursively initialize and update [Git submodules](https://git-scm.com/book/en/v2/Git-Tools-Submodules) for every checkout. Defaults to `false`. When `true`, the equivalent of `git submodule update --init --recursive` is run for each working tree. Credentials for `repoURL` are used only for submodules at the same scheme, host, and port as `repoURL`. |
 | `author` | `[]object` | N | Default authorship information for any commits made to the cloned repository. If provided, this overrides any system-level defaults. |
 | `author.name` | `string` | Y | The committer's name. |
 | `author.email` | `string` | Y | The committer's email address. |
@@ -44,7 +44,7 @@ system to access the git repos.
 | `checkout[].commit` | `string` | N | A specific commit to check out. Mutually exclusive with `branch` and `tag`. If none of these is specified, the default branch will be checked out. |
 | `checkout[].path` | `string` | Y | The path for a working tree that will be created from the checked out revision. This path is relative to the temporary workspace that Kargo provisions for use by the promotion process, and must be a subdirectory of it, not the workspace itself. |
 | `checkout[].tag` | `string` | N | A tag to check out. Mutually exclusive with `branch` and `commit`. If none of these is specified, the default branch will be checked out. |
-| `checkout[].sparse` | `[]string` | N | Directory paths for sparse checkout. Only the specified directories (and their contents) will be checked out. Paths must be relative to the repository root (e.g., `src/app`, `configs/prod`). Glob patterns are not supported. |
+| `checkout[].sparse` | `[]string` | N | Directory paths for sparse checkout. Only the specified directories (and their contents) will be checked out. Paths must be relative to the repository root (e.g., `src/app`, `configs/prod`) and must not begin with `-`. Glob patterns are not supported. |
 
 ## Output
 
@@ -197,11 +197,11 @@ steps:
 
 :::note
 
-The [credentials](#credentials) provided for `repoURL` must also be valid for
-every submodule repository. If a submodule resides in a repository that requires
-different credentials, the submodule update will fail. Submodules that use
-relative URLs and live on the same host as `repoURL` typically work without
-additional configuration.
+The [credentials](#credentials) provided for `repoURL` are used only for
+submodules at the same scheme, host, and port as `repoURL`, and must be valid
+for them. Kargo provides no credentials for a submodule anywhere else, so such
+a submodule must allow anonymous read access. Relative submodule URLs, such as
+`../other-repo.git`, always resolve to the same host as `repoURL`.
 
 :::
 

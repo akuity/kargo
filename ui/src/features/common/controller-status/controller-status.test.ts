@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
 import { Heartbeat, HeartbeatStatus } from '../../../gen/api/v2/models';
+import { getControllerHeartbeatsResponse } from '../../../gen/api/v2/system/system';
 
-import { ControllerStatus, deadControllerReason, getControllerStatus } from './controller-status';
+import {
+  ControllerStatus,
+  deadControllerReason,
+  getControllerStatus,
+  selectControllerLiveness
+} from './controller-status';
 
 describe('getControllerStatus()', () => {
   const heartbeats: Record<string, Heartbeat> = {
@@ -79,5 +85,46 @@ describe('deadControllerReason()', () => {
 
   test('falls back to the default controller', () => {
     expect(deadControllerReason('')).toBe('The default controller is dead or nonexistent');
+  });
+});
+
+describe('selectControllerLiveness()', () => {
+  const response = (timestamp: string) =>
+    ({
+      status: 200,
+      headers: new Headers(),
+      data: {
+        defaultController: 'default',
+        heartbeats: {
+          default: { controller: 'default', status: HeartbeatStatus.StatusAlive, timestamp },
+          'eu-west': { controller: 'eu-west', status: HeartbeatStatus.StatusDead, timestamp }
+        }
+      }
+    }) as getControllerHeartbeatsResponse;
+
+  test('keeps only what liveness depends on', () => {
+    expect(selectControllerLiveness(response('2026-12-17T10:00:00Z'))).toEqual({
+      defaultController: 'default',
+      heartbeats: {
+        default: { controller: 'default', status: HeartbeatStatus.StatusAlive },
+        'eu-west': { controller: 'eu-west', status: HeartbeatStatus.StatusDead }
+      }
+    });
+  });
+
+  test('a renewal alone selects the same liveness', () => {
+    expect(selectControllerLiveness(response('2026-12-17T10:00:40Z'))).toEqual(
+      selectControllerLiveness(response('2026-12-17T10:00:00Z'))
+    );
+  });
+
+  test('no heartbeats', () => {
+    expect(
+      selectControllerLiveness({
+        status: 200,
+        headers: new Headers(),
+        data: {}
+      } as getControllerHeartbeatsResponse)
+    ).toEqual({ defaultController: undefined, heartbeats: {} });
   });
 });

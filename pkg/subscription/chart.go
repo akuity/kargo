@@ -15,6 +15,7 @@ import (
 )
 
 func init() {
+	registryCfg := helm.RegistryConfigFromEnv()
 	DefaultSubscriberRegistry.MustRegister(SubscriberRegistration{
 		Predicate: func(
 			_ context.Context,
@@ -22,7 +23,12 @@ func init() {
 		) (bool, error) {
 			return sub.Chart != nil, nil
 		},
-		Value:    newChartSubscriber,
+		Value: func(
+			ctx context.Context,
+			credentialsDB credentials.Database,
+		) (Subscriber, error) {
+			return newChartSubscriber(ctx, credentialsDB, registryCfg)
+		},
 		Metadata: SubscriberMetadata{Schema: mustLoadSchema("chart")},
 	})
 }
@@ -31,6 +37,7 @@ func init() {
 // discovers Helm chart versions from a Helm chart repository.
 type chartSubscriber struct {
 	credentialsDB credentials.Database
+	registryCfg   helm.RegistryConfig
 
 	// newSelectorFn constructs the chart Selector for a subscription. It is a
 	// field so tests can substitute a fake Selector for the real one.
@@ -38,6 +45,7 @@ type chartSubscriber struct {
 		ctx context.Context,
 		sub kargoapi.ChartSubscription,
 		creds *helm.Credentials,
+		registryCfg helm.RegistryConfig,
 	) (chart.Selector, error)
 }
 
@@ -46,9 +54,11 @@ type chartSubscriber struct {
 func newChartSubscriber(
 	_ context.Context,
 	credentialsDB credentials.Database,
+	registryCfg helm.RegistryConfig,
 ) (Subscriber, error) {
 	return &chartSubscriber{
 		credentialsDB: credentialsDB,
+		registryCfg:   registryCfg,
 		newSelectorFn: chart.NewSelector,
 	}, nil
 }
@@ -107,6 +117,7 @@ func (c *chartSubscriber) DiscoverArtifacts(
 		project,
 		credentials.TypeHelm,
 		chartSub.RepoURL,
+		&credentials.GetOptions{AllowFallback: true},
 	)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -125,7 +136,12 @@ func (c *chartSubscriber) DiscoverArtifacts(
 		logger.Debug("found no credentials for chart repo")
 	}
 
-	selector, err := c.newSelectorFn(ctx, *chartSub, helmCreds)
+	selector, err := c.newSelectorFn(
+		ctx,
+		*chartSub,
+		helmCreds,
+		c.registryCfg,
+	)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"error obtaining selector for chart versions from helm chart repo %q: %w",

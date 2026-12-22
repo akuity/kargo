@@ -155,6 +155,7 @@ func TestManagedIdentityProvider_GetCredentials(t *testing.T) {
 					string,
 					string,
 					string,
+					bool,
 				) (string, time.Time, error) {
 					return fakeToken, time.Now().Add(12 * time.Hour), nil
 				},
@@ -178,6 +179,7 @@ func TestManagedIdentityProvider_GetCredentials(t *testing.T) {
 					string,
 					string,
 					string,
+					bool,
 				) (string, time.Time, error) {
 					return fakeToken, time.Now().Add(-time.Hour), nil
 				},
@@ -200,6 +202,7 @@ func TestManagedIdentityProvider_GetCredentials(t *testing.T) {
 					string,
 					string,
 					string,
+					bool,
 				) (string, time.Time, error) {
 					return "", time.Time{}, errors.New("auth token error")
 				},
@@ -221,6 +224,7 @@ func TestManagedIdentityProvider_GetCredentials(t *testing.T) {
 					string,
 					string,
 					string,
+					bool,
 				) (string, time.Time, error) {
 					return "", time.Time{}, nil
 				},
@@ -270,9 +274,10 @@ func TestManagedIdentityProvider_GetCredentials_perProject(t *testing.T) {
 	// Coalescing, cancellation, and the load deadline all belong to the cache this
 	// provider delegates to, and are covered by that package's tests. What remains
 	// this provider's own responsibility is that the key it caches under and the
-	// input it loads from describe the same region, AWS account, and Kargo
-	// Project, so that no Project is ever served another's token, and no registry
-	// another account's.
+	// input it loads from describe the same region, AWS account, Kargo Project,
+	// and fallback mode, so that no Project is ever served another's token, no
+	// registry another account's, and no lookup that does not permit fallback a
+	// token that may have been obtained as the controller's own role.
 
 	const (
 		fakeAccountID      = "123456789012"
@@ -286,10 +291,17 @@ func TestManagedIdentityProvider_GetCredentials_perProject(t *testing.T) {
 			region string,
 			accountID string,
 			project string,
+			allowFallback bool,
 		) (string, time.Time, error) {
 			// The token identifies everything it was obtained for.
 			return base64.StdEncoding.EncodeToString(
-				[]byte("AWS:" + region + "/" + accountID + "/" + project),
+				[]byte(fmt.Sprintf(
+					"AWS:%s/%s/%s/%t",
+					region,
+					accountID,
+					project,
+					allowFallback,
+				)),
 			), time.Now().Add(12 * time.Hour), nil
 		},
 	}
@@ -306,15 +318,17 @@ func TestManagedIdentityProvider_GetCredentials_perProject(t *testing.T) {
 	// Each dimension of the key varies in turn, and the first request repeats at
 	// the end to confirm it is still served its own token.
 	for _, request := range []struct {
-		region    string
-		accountID string
-		project   string
+		region        string
+		accountID     string
+		project       string
+		allowFallback bool
 	}{
-		{"us-west-2", fakeAccountID, "project-a"},
-		{"us-west-2", fakeAccountID, "project-b"},
-		{"eu-west-1", fakeAccountID, "project-a"},
-		{"us-west-2", fakeOtherAccountID, "project-a"},
-		{"us-west-2", fakeAccountID, "project-a"},
+		{"us-west-2", fakeAccountID, "project-a", true},
+		{"us-west-2", fakeAccountID, "project-b", true},
+		{"eu-west-1", fakeAccountID, "project-a", true},
+		{"us-west-2", fakeOtherAccountID, "project-a", true},
+		{"us-west-2", fakeAccountID, "project-a", false},
+		{"us-west-2", fakeAccountID, "project-a", true},
 	} {
 		creds, err := provider.GetCredentials(
 			t.Context(),
@@ -323,6 +337,7 @@ func TestManagedIdentityProvider_GetCredentials_perProject(t *testing.T) {
 				Project: request.project,
 				RepoURL: request.accountID + ".dkr.ecr." + request.region +
 					".amazonaws.com/repo",
+				AllowFallback: request.allowFallback,
 			},
 		)
 		require.NoError(t, err)
@@ -330,7 +345,13 @@ func TestManagedIdentityProvider_GetCredentials_perProject(t *testing.T) {
 		require.Equal(t, "AWS", creds.Username)
 		require.Equal(
 			t,
-			request.region+"/"+request.accountID+"/"+request.project,
+			fmt.Sprintf(
+				"%s/%s/%s/%t",
+				request.region,
+				request.accountID,
+				request.project,
+				request.allowFallback,
+			),
 			creds.Password,
 		)
 	}
@@ -385,13 +406,15 @@ func TestManagedIdentityProvider_authIdentities(t *testing.T) {
 	)
 
 	testCases := []struct {
-		name      string
-		accountID string
-		expected  []authIdentity
+		name          string
+		accountID     string
+		allowFallback bool
+		expected      []authIdentity
 	}{
 		{
-			name:      "registry in the controller's own account",
-			accountID: fakeControllerAccountID,
+			name:          "registry in the controller's own account",
+			accountID:     fakeControllerAccountID,
+			allowFallback: true,
 			expected: []authIdentity{
 				{
 					description: "Project-specific role in the registry's AWS account",
@@ -406,8 +429,9 @@ func TestManagedIdentityProvider_authIdentities(t *testing.T) {
 			},
 		},
 		{
-			name:      "registry in a different account",
-			accountID: fakeRegistryAccountID,
+			name:          "registry in a different account",
+			accountID:     fakeRegistryAccountID,
+			allowFallback: true,
 			expected: []authIdentity{
 				{
 					description: "Project-specific role in the registry's AWS account",
@@ -424,6 +448,33 @@ func TestManagedIdentityProvider_authIdentities(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:      "no fallback: registry in the controller's own account",
+			accountID: fakeControllerAccountID,
+			// The controller's own role is never included.
+			expected: []authIdentity{{
+				description: "Project-specific role in the registry's AWS account",
+				roleARN:     "arn:aws:iam::123456789012:role/kargo-project-fake-project",
+				externalID:  fakeExternalID,
+			}},
+		},
+		{
+			name:      "no fallback: registry in a different account",
+			accountID: fakeRegistryAccountID,
+			// The controller's own role is never included.
+			expected: []authIdentity{
+				{
+					description: "Project-specific role in the registry's AWS account",
+					roleARN:     "arn:aws:iam::210987654321:role/kargo-project-fake-project",
+					externalID:  fakeExternalID,
+				},
+				{
+					description: "Project-specific role in the controller's AWS account",
+					roleARN:     "arn:aws:iam::123456789012:role/kargo-project-fake-project",
+					externalID:  fakeExternalID,
+				},
+			},
+		},
 	}
 
 	for _, testCase := range testCases {
@@ -433,7 +484,11 @@ func TestManagedIdentityProvider_authIdentities(t *testing.T) {
 			assert.Equal(
 				t,
 				testCase.expected,
-				p.authIdentities(testCase.accountID, fakeProject),
+				p.authIdentities(
+					testCase.accountID,
+					fakeProject,
+					testCase.allowFallback,
+				),
 			)
 		})
 	}
@@ -453,6 +508,9 @@ func TestManagedIdentityProvider_getAuthToken(t *testing.T) {
 		name string
 		// accountID of the registry. Defaults to the controller's own.
 		accountID string
+		// noFallback indicates that fallback to the controller's own role is
+		// not permitted.
+		noFallback bool
 		// outcomes are returned by successive calls to getAuthTokenAsFn.
 		outcomes   []error
 		assertions func(
@@ -520,6 +578,28 @@ func TestManagedIdentityProvider_getAuthToken(t *testing.T) {
 			},
 		},
 		{
+			name:       "no fallback: controller's own role is never tried",
+			accountID:  fakeRegistryAccountID,
+			noFallback: true,
+			outcomes:   []error{forbiddenErr(), forbiddenErr()},
+			assertions: func(
+				t *testing.T,
+				usedIdentities []authIdentity,
+				token string,
+				_ time.Time,
+				err error,
+			) {
+				// Treated as no credentials found rather than an error.
+				require.NoError(t, err)
+				assert.Empty(t, token)
+				// Only the two Project-specific roles were tried.
+				require.Len(t, usedIdentities, 2)
+				for _, identity := range usedIdentities {
+					assert.NotEmpty(t, identity.roleARN)
+				}
+			},
+		},
+		{
 			name:      "error that is not a denial halts the chain",
 			accountID: fakeRegistryAccountID,
 			outcomes:  []error{errors.New("something went wrong"), nil},
@@ -571,6 +651,7 @@ func TestManagedIdentityProvider_getAuthToken(t *testing.T) {
 				fakeRegion,
 				accountID,
 				fakeProject,
+				!testCase.noFallback,
 			)
 			testCase.assertions(t, usedIdentities, token, expiry, err)
 		})

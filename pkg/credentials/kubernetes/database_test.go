@@ -217,6 +217,7 @@ func TestGet(t *testing.T) {
 		cfg          DatabaseConfig
 		credType     credentials.Type
 		repoURL      string
+		opts         *credentials.GetOptions
 		assertions   func(t *testing.T, creds *credentials.Credentials, err error)
 	}{
 		{
@@ -245,7 +246,8 @@ func TestGet(t *testing.T) {
 		},
 		{
 			name:      "git URL exact match in shared namespace",
-			namespace: testSharedNamespace,
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
 			secrets:   []client.Object{sharedGitCredentialWithRepoURL},
 			cfg: DatabaseConfig{
 				SharedResourcesNamespace: testSharedNamespace,
@@ -259,8 +261,10 @@ func TestGet(t *testing.T) {
 			},
 		},
 		{
-			name:    "git URL pattern match in shared namespace",
-			secrets: []client.Object{sharedGitCredentialWithRepoURLPattern},
+			name:      "git URL pattern match in shared namespace",
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
+			secrets:   []client.Object{sharedGitCredentialWithRepoURLPattern},
 			cfg: DatabaseConfig{
 				SharedResourcesNamespace: testSharedNamespace,
 			},
@@ -299,8 +303,10 @@ func TestGet(t *testing.T) {
 			},
 		},
 		{
-			name:    "image URL exact match in shared namespace",
-			secrets: []client.Object{sharedImageCredentialWithRepoURL},
+			name:      "image URL exact match in shared namespace",
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
+			secrets:   []client.Object{sharedImageCredentialWithRepoURL},
 			cfg: DatabaseConfig{
 				SharedResourcesNamespace: testSharedNamespace,
 			},
@@ -313,8 +319,10 @@ func TestGet(t *testing.T) {
 			},
 		},
 		{
-			name:    "image URL pattern match in shared namespace",
-			secrets: []client.Object{sharedImageCredentialWithRepoURLPattern},
+			name:      "image URL pattern match in shared namespace",
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
+			secrets:   []client.Object{sharedImageCredentialWithRepoURLPattern},
 			cfg: DatabaseConfig{
 				SharedResourcesNamespace: testSharedNamespace,
 			},
@@ -343,7 +351,9 @@ func TestGet(t *testing.T) {
 			},
 		},
 		{
-			name: "precedence: exact match in shared namespace over pattern match",
+			name:      "precedence: exact match in shared namespace over pattern match",
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
 			secrets: []client.Object{
 				sharedGitCredentialWithRepoURL,
 				sharedGitCredentialWithRepoURLPattern,
@@ -360,10 +370,15 @@ func TestGet(t *testing.T) {
 			},
 		},
 		{
-			name: "precedence: match in project namespace over match in shared namespace",
+			name:      "precedence: match in project namespace over match in shared namespace",
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
 			secrets: []client.Object{
 				projectGitCredentialWithRepoURL,
 				sharedGitCredentialWithRepoURL,
+			},
+			cfg: DatabaseConfig{
+				SharedResourcesNamespace: testSharedNamespace,
 			},
 			credType: credentials.TypeGit,
 			repoURL:  testGitRepoURL,
@@ -371,6 +386,99 @@ func TestGet(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, creds)
 				requireSecretMatchesCreds(t, projectGitCredentialWithRepoURL, creds)
+			},
+		},
+		// The next several test cases confirm that, unless fallback is permitted,
+		// credentials in the shared resources namespace are never considered.
+		{
+			name:      "no fallback: exact match in shared namespace is not returned",
+			namespace: testProjectNamespace,
+			secrets:   []client.Object{sharedGitCredentialWithRepoURL},
+			cfg: DatabaseConfig{
+				SharedResourcesNamespace: testSharedNamespace,
+			},
+			credType: credentials.TypeGit,
+			repoURL:  testGitRepoURL,
+			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
+				require.NoError(t, err)
+				require.Nil(t, creds)
+			},
+		},
+		{
+			name:      "no fallback (zero-value options): pattern match in shared namespace is not returned",
+			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{},
+			secrets: []client.Object{
+				sharedGitCredentialWithRepoURLPattern,
+				sharedImageCredentialWithRepoURL,
+			},
+			cfg: DatabaseConfig{
+				SharedResourcesNamespace: testSharedNamespace,
+			},
+			credType: credentials.TypeGit,
+			repoURL:  testGitRepoURL,
+			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
+				require.NoError(t, err)
+				require.Nil(t, creds)
+			},
+		},
+		{
+			name:      "no fallback: image match in shared namespace is not returned",
+			namespace: testProjectNamespace,
+			secrets:   []client.Object{sharedImageCredentialWithRepoURL},
+			cfg: DatabaseConfig{
+				SharedResourcesNamespace: testSharedNamespace,
+			},
+			credType: credentials.TypeImage,
+			repoURL:  testImageURL,
+			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
+				require.NoError(t, err)
+				require.Nil(t, creds)
+			},
+		},
+		{
+			name:      "no fallback: match in project namespace is returned",
+			namespace: testProjectNamespace,
+			secrets: []client.Object{
+				projectGitCredentialWithRepoURL,
+				sharedGitCredentialWithRepoURL,
+			},
+			cfg: DatabaseConfig{
+				SharedResourcesNamespace: testSharedNamespace,
+			},
+			credType: credentials.TypeGit,
+			repoURL:  testGitRepoURL,
+			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
+				require.NoError(t, err)
+				requireSecretMatchesCreds(t, projectGitCredentialWithRepoURL, creds)
+			},
+		},
+		{
+			name:      "no fallback: shared namespace is never listed",
+			namespace: testProjectNamespace,
+			cfg: DatabaseConfig{
+				SharedResourcesNamespace: testSharedNamespace,
+			},
+			interceptors: &interceptor.Funcs{
+				List: func(
+					_ context.Context,
+					_ client.WithWatch,
+					_ client.ObjectList,
+					opts ...client.ListOption,
+				) error {
+					var list client.ListOptions
+					opts[0].ApplyToList(&list)
+					if list.Namespace == testSharedNamespace {
+						return errors.New("shared namespace must not be listed")
+					}
+					return nil
+				},
+			},
+			credType: credentials.TypeGit,
+			repoURL:  testGitRepoURL,
+			assertions: func(t *testing.T, creds *credentials.Credentials, err error) {
+				require.NoError(t, err)
+				require.Nil(t, creds)
 			},
 		},
 		{
@@ -451,6 +559,7 @@ func TestGet(t *testing.T) {
 		{
 			name:      "error getting shared namespace secret",
 			namespace: testProjectNamespace,
+			opts:      &credentials.GetOptions{AllowFallback: true},
 			cfg: DatabaseConfig{
 				SharedResourcesNamespace: testSharedNamespace,
 			},
@@ -502,9 +611,59 @@ func TestGet(t *testing.T) {
 				testCase.namespace,
 				testCase.credType,
 				testCase.repoURL,
+				testCase.opts,
 			)
 			testCase.assertions(t, creds, err)
 		})
+	}
+}
+
+// recordingProvider is a credentials.Provider that supports every request and
+// records the last one it was asked to provide credentials for.
+type recordingProvider struct {
+	lastReq *credentials.Request
+}
+
+func (p *recordingProvider) Supports(
+	context.Context,
+	credentials.Request,
+) (bool, error) {
+	return true, nil
+}
+
+func (p *recordingProvider) GetCredentials(
+	_ context.Context,
+	req credentials.Request,
+) (*credentials.Credentials, error) {
+	p.lastReq = &req
+	return nil, nil
+}
+
+// TestGetPassesAllowFallbackToProviders validates that whether fallback is
+// permitted reaches the providers, as some of them (e.g. those backed by the
+// controller's own cloud identity) must honor it too.
+func TestGetPassesAllowFallbackToProviders(t *testing.T) {
+	for _, allowFallback := range []bool{true, false} {
+		provider := &recordingProvider{}
+		_, err := NewDatabase(
+			fake.NewClientBuilder().Build(),
+			nil,
+			credentials.MustNewProviderRegistry(credentials.ProviderRegistration{
+				Predicate: provider.Supports,
+				Value:     provider,
+			}),
+			DatabaseConfig{SharedResourcesNamespace: "shared-namespace"},
+		).Get(
+			t.Context(),
+			"fake-namespace",
+			credentials.TypeImage,
+			"fake-registry.io/image",
+			&credentials.GetOptions{AllowFallback: allowFallback},
+		)
+		require.NoError(t, err)
+		require.NotNil(t, provider.lastReq)
+		require.Equal(t, "fake-namespace", provider.lastReq.Project)
+		require.Equal(t, allowFallback, provider.lastReq.AllowFallback)
 	}
 }
 

@@ -64,7 +64,12 @@ func (k *database) Get(
 	namespace string,
 	credType credentials.Type,
 	repoURL string,
+	opts *credentials.GetOptions,
 ) (*credentials.Credentials, error) {
+	if opts == nil {
+		opts = &credentials.GetOptions{}
+	}
+
 	// If we are dealing with an insecure HTTP endpoint (of any type),
 	// refuse to return any credentials
 	if !k.cfg.AllowCredentialsOverHTTP && strings.HasPrefix(repoURL, "http://") {
@@ -104,6 +109,12 @@ clientLoop:
 			break clientLoop
 		}
 
+		// Credentials in the shared resources namespace are not the Project's
+		// own, so they are considered only if fallback is permitted.
+		if !opts.AllowFallback {
+			continue
+		}
+
 		// check shared resources namespace for credentials
 		if secret, err = k.getCredentialsSecret(
 			ctx,
@@ -138,6 +149,9 @@ clientLoop:
 		RepoURL:  normalizeRepoURL(credType, repoURL),
 		Data:     data,
 		Metadata: metadata,
+		// Providers that can obtain credentials using the controller's own
+		// identity must do so only if fallback is permitted.
+		AllowFallback: opts.AllowFallback,
 	}
 
 	providerReg, err := k.credentialProvidersRegistry.Get(ctx, req)

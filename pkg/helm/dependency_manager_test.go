@@ -3,6 +3,7 @@ package helm
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,14 +12,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/repo"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	repo "helm.sh/helm/v4/pkg/repo/v1"
 	"sigs.k8s.io/yaml"
 
 	"github.com/akuity/kargo/pkg/credentials"
@@ -28,9 +30,11 @@ import (
 func TestNewEphemeralDependencyManager(t *testing.T) {
 	workDir := t.TempDir()
 	credsDB := &credentials.FakeDB{}
+	registryCfg := RegistryConfig{PlainHTTPHosts: []string{"registry:5000"}}
 
 	em, err := NewEphemeralDependencyManager(
 		credsDB,
+		registryCfg,
 		"fake-project",
 		workDir,
 	)
@@ -41,6 +45,7 @@ func TestNewEphemeralDependencyManager(t *testing.T) {
 	})
 
 	assert.Equal(t, em.credsDB, credsDB)
+	assert.Equal(t, registryCfg, em.authorizer.cfg)
 	assert.Equal(t, em.workDir, workDir)
 	assert.NotEmpty(t, em.helmHome)
 	assert.DirExists(t, em.helmHome)
@@ -51,6 +56,7 @@ func TestEphemeralDependencyManager_Teardown(t *testing.T) {
 		workDir := t.TempDir()
 		em, err := NewEphemeralDependencyManager(
 			&credentials.FakeDB{},
+			RegistryConfig{},
 			"fake-project",
 			workDir,
 		)
@@ -110,7 +116,7 @@ func TestEphemeralDependencyManager_update(t *testing.T) {
 				b, err := os.ReadFile("testdata/charts/demo-0.1.0.tgz")
 				require.NoError(t, err)
 
-				client, err := NewRegistryClient(NewEphemeralAuthorizer(false).Client, true)
+				client, err := NewRegistryClient(NewEphemeralAuthorizer(false, RegistryConfig{}).Client, true)
 				require.NoError(t, err)
 				_, err = client.Push(b, hostForRepositoryURL(server.URL)+"/demo:0.1.0")
 				require.NoError(t, err)
@@ -236,7 +242,7 @@ generated: "2023-01-01T00:00:00Z"
 		t.Run(tt.name, func(t *testing.T) {
 			em := &EphemeralDependencyManager{
 				credsDB:    &credentials.FakeDB{},
-				authorizer: NewEphemeralAuthorizer(false),
+				authorizer: NewEphemeralAuthorizer(false, RegistryConfig{}),
 				workDir:    absoluteTempDir(t),
 				helmHome:   absoluteTempDir(t),
 			}
@@ -298,6 +304,160 @@ generated: "2023-01-01T00:00:00Z"
 
 			updates, err := em.update(t.Context(), chartDir, dependencies)
 			tt.assertions(t, chartDir, updates, err)
+		})
+	}
+}
+
+func TestEphemeralDependencyManager_Build_chartLockHosts(t *testing.T) {
+	testCases := []struct {
+		name            string
+		lockHostAllowed bool
+		assertions      func(t *testing.T, plainHTTPRequests int32)
+	}{
+		{
+			// Proves that the fixture gets as far as contacting the host named
+			// only in Chart.lock, so that the next case cannot pass vacuously.
+			name:            "host named only in Chart.lock may serve plain HTTP",
+			lockHostAllowed: true,
+			assertions: func(t *testing.T, plainHTTPRequests int32) {
+				require.NotZero(t, plainHTTPRequests)
+			},
+		},
+		{
+			name: "host named only in Chart.lock may not serve plain HTTP",
+			assertions: func(t *testing.T, plainHTTPRequests int32) {
+				require.Zero(t, plainHTTPRequests)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			// A plain HTTP server only invokes its handler for a plain HTTP
+			// request, so this counts exactly those.
+			var plainHTTPRequests atomic.Int32
+			lockServer := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					plainHTTPRequests.Add(1)
+					w.WriteHeader(http.StatusNotFound)
+				},
+			))
+			t.Cleanup(lockServer.Close)
+			yamlServer := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(yamlServer.Close)
+
+			// Chart.yaml names a loopback IP, which may always serve plain
+			// HTTP. Chart.lock names "localhost", which may not unless listed.
+			lockHost := localhostOf(t, lockServer.URL)
+			yamlDeps := []*chart.Dependency{{
+				Name:       "demo",
+				Version:    "0.1.0",
+				Repository: "oci://" + hostOf(t, yamlServer.URL) + "/charts",
+			}}
+			lockDeps := []*chart.Dependency{{
+				Name:       "demo",
+				Version:    "0.1.0",
+				Repository: "oci://" + lockHost + "/charts",
+			}}
+			// Helm accepts a Chart.lock whose digest matches the dependencies
+			// in Chart.yaml and Chart.lock, hashed like this.
+			hashInput, err := json.Marshal([2][]*chart.Dependency{yamlDeps, lockDeps})
+			require.NoError(t, err)
+
+			workDir := t.TempDir()
+			chartYAML, err := yaml.Marshal(map[string]any{
+				"apiVersion":   "v2",
+				"name":         "test",
+				"version":      "0.1.0",
+				"dependencies": yamlDeps,
+			})
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(
+				filepath.Join(workDir, "Chart.yaml"),
+				chartYAML,
+				0o600,
+			))
+			chartLock, err := yaml.Marshal(map[string]any{
+				"dependencies": lockDeps,
+				"digest":       fmt.Sprintf("sha256:%x", sha256.Sum256(hashInput)),
+				"generated":    "2026-01-01T00:00:00Z",
+			})
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(
+				filepath.Join(workDir, "Chart.lock"),
+				chartLock,
+				0o600,
+			))
+
+			var registryCfg RegistryConfig
+			if testCase.lockHostAllowed {
+				registryCfg.PlainHTTPHosts = []string{lockHost}
+			}
+			em, err := NewEphemeralDependencyManager(
+				&credentials.FakeDB{},
+				registryCfg,
+				"fake-project",
+				workDir,
+			)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, em.Teardown())
+			})
+
+			// Neither server holds the chart, so the build fails either way.
+			require.Error(t, em.Build(t.Context(), "."))
+			testCase.assertions(t, plainHTTPRequests.Load())
+		})
+	}
+}
+
+func TestEphemeralDependencyManager_usePlainHTTP(t *testing.T) {
+	plainServer := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(plainServer.Close)
+	loopbackHost := hostOf(t, plainServer.URL)
+	listedHost := localhostOf(t, plainServer.URL)
+
+	testCases := []struct {
+		name         string
+		dependencies []ChartDependency
+		expected     bool
+	}{
+		{
+			name: "no OCI dependencies",
+			dependencies: []ChartDependency{
+				{Name: "demo", Repository: "https://charts.example.com"},
+			},
+			expected: false,
+		},
+		{
+			name: "every OCI host may serve plain HTTP and does",
+			dependencies: []ChartDependency{
+				{Name: "a", Repository: "oci://" + loopbackHost + "/charts"},
+				{Name: "b", Repository: "oci://" + listedHost + "/charts"},
+			},
+			expected: true,
+		},
+		{
+			name: "one OCI host may not serve plain HTTP",
+			dependencies: []ChartDependency{
+				{Name: "a", Repository: "oci://" + listedHost + "/charts"},
+				{Name: "b", Repository: "oci://registry.example.com/charts"},
+			},
+			expected: false,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			em := &EphemeralDependencyManager{
+				authorizer: NewEphemeralAuthorizer(
+					false,
+					RegistryConfig{PlainHTTPHosts: []string{listedHost}},
+				),
+			}
+			require.Equal(
+				t,
+				testCase.expected,
+				em.usePlainHTTP(t.Context(), testCase.dependencies),
+			)
 		})
 	}
 }
@@ -679,7 +839,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "empty-repo", Repository: ""},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, repo string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					repo string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					switch {
 					case strings.Contains(repo, "charts.bitnami.com"):
 						return &credentials.Credentials{
@@ -740,7 +911,13 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "nginx", Repository: "https://charts.bitnami.com/bitnami"},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					_ *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("something went wrong")
 				},
 			},
@@ -755,7 +932,13 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "postgres", Repository: fmt.Sprintf("oci://%s/charts", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					_ *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
 					return nil, errors.New("something went wrong")
 				},
 			},
@@ -770,7 +953,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "postgres", Repository: fmt.Sprintf("oci://%s/charts", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					return &credentials.Credentials{
 						Username: "invalid",
 						Password: "invalid",
@@ -794,7 +988,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "mysql", Repository: fmt.Sprintf("oci://%s/databases", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, repo string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					repo string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					if strings.Contains(repo, "postgres") {
 						return &credentials.Credentials{
 							Username: testOCIUsername,
@@ -835,7 +1040,18 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				{Name: "postgres", Repository: fmt.Sprintf("oci://%s", testOCIHostReplace)},
 			},
 			credsDB: &credentials.FakeDB{
-				GetFn: func(_ context.Context, _ string, _ credentials.Type, _ string) (*credentials.Credentials, error) {
+				GetFn: func(
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					_ string,
+					opts *credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					// Built-in callers must permit fallback (e.g. to shared
+					// credentials).
+					if opts == nil || !opts.AllowFallback {
+						return nil, nil
+					}
 					return &credentials.Credentials{
 						Username: testOCIUsername,
 						Password: testOCIPassword,
@@ -859,6 +1075,39 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 				assert.NotNil(t, entry)
 			},
 		},
+		{
+			name: "OCI credentials are not sent over plain HTTP to a non-loopback host",
+			dependencies: []ChartDependency{
+				{Name: "postgres", Repository: fmt.Sprintf("oci://%s", testOCIHostReplace)},
+			},
+			credsDB: &credentials.FakeDB{
+				GetFn: func(
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
+				) (*credentials.Credentials, error) {
+					return &credentials.Credentials{
+						Username: testOCIUsername,
+						Password: testOCIPassword,
+					}, nil
+				},
+			},
+			setupOCIRegistry: func(t *testing.T) string {
+				server := newAuthRegistryServer(testOCIUsername, testOCIPassword)
+				server.Start()
+				t.Cleanup(server.Close)
+				return "http://" + localhostOf(t, server.URL)
+			},
+			assertions: func(t *testing.T, ociServer string, em *EphemeralDependencyManager, err error) {
+				require.ErrorContains(t, err, "HTTP response to HTTPS client")
+
+				entry, err := em.authorizer.Get(t.Context(), hostForRepositoryURL(ociServer))
+				require.NoError(t, err)
+				require.Empty(t, entry.Username)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -867,7 +1116,7 @@ func TestEphemeralDependencyManager_setupRepositories(t *testing.T) {
 
 			em := &EphemeralDependencyManager{
 				helmHome:   tempDir,
-				authorizer: NewEphemeralAuthorizer(false),
+				authorizer: NewEphemeralAuthorizer(false, RegistryConfig{}),
 				credsDB:    tt.credsDB,
 			}
 

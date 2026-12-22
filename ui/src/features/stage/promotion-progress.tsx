@@ -1,6 +1,7 @@
 import { faHourglassHalf } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Card, Flex, Progress, Tag, theme, Typography } from 'antd';
+import classNames from 'classnames';
 import { ReactNode } from 'react';
 
 import { getPromotionDirectiveStepStatus } from '@ui/features/common/promotion-directive-step-status/utils';
@@ -43,7 +44,15 @@ export const PromotionProgress = ({
   const pending = phase === PromotionStatusPhase.PENDING;
 
   return (
-    <Card size='small' className='mb-5'>
+    <Card
+      size='small'
+      // On light, the steps' fill; ! beats antd's card background.
+      className={classNames(
+        'mb-5',
+        '!bg-[color:var(--kargo-color-fill-alter)]',
+        'dark:!bg-[color:var(--kargo-color-bg-container)]'
+      )}
+    >
       <Flex vertical gap={8}>
         {extra && (
           <Flex align='center' gap={8}>

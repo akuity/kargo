@@ -439,7 +439,11 @@ func Test_ociPusher_run_credentialError(t *testing.T) {
 			},
 			credsDB: &credentials.FakeDB{
 				GetFn: func(
-					_ context.Context, _ string, _ credentials.Type, repoURL string,
+					_ context.Context,
+					_ string,
+					_ credentials.Type,
+					repoURL string,
+					_ *credentials.GetOptions,
 				) (*credentials.Credentials, error) {
 					if repoURL == "registry.example.com/image" {
 						return nil, fmt.Errorf("source cred error")
@@ -460,7 +464,11 @@ func Test_ociPusher_run_credentialError(t *testing.T) {
 			},
 			credsDB: &credentials.FakeDB{
 				GetFn: func(
-					context.Context, string, credentials.Type, string,
+					context.Context,
+					string,
+					credentials.Type,
+					string,
+					*credentials.GetOptions,
 				) (*credentials.Credentials, error) {
 					return nil, fmt.Errorf("cred error")
 				},

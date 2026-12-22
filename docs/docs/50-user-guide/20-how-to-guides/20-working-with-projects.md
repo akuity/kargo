@@ -737,9 +737,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: example
-labels:
-  kargo.akuity.io/project: "true"
-  example.com/org: platform-eng
+  labels:
+    kargo.akuity.io/project: "true"
+    example.com/org: platform-eng
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Project
@@ -748,6 +748,11 @@ metadata:
 spec:
   # ...
 ```
+
+A user who creates a `Project` through the Kargo CLI or UI is normally made an
+admin of that `Project`. This does not happen when the `Project` adopts an
+existing `Namespace`. Whoever prepared the `Namespace` is responsible for
+granting users access to the `Project`.
 
 ## Preventing Namespace Deletion
 
@@ -759,6 +764,16 @@ created by Kargo or adopted from an existing setup.
 To achieve this, you can apply the following annotation to the `Namespace` or
 the corresponding `Project` resource with
 `kargo.akuity.io/keep-namespace: "true"`.
+
+:::warning
+
+An annotation on a `Project` goes away when the `Project` is deleted. If a
+`Project` with the same name is created later, it adopts the retained
+`Namespace`, and deleting that `Project` deletes the `Namespace` unless the
+annotation is applied again. To keep a `Namespace` no matter what happens to
+the `Project`s that use it, annotate the `Namespace` itself.
+
+:::
 
 ## Interacting with Projects
 

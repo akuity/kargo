@@ -97,36 +97,60 @@ tests:
             containerPort: 8081
             protocol: TCP
 
-  - it: mounts the CA from the chart's Dex cert Secret by default
+  - it: trusts the chart's CA when it issued Dex's cert
     template: templates/api/deployment.yaml
     set:
       api.oidc.enabled: true
       api.oidc.dex.enabled: true
     asserts:
-      - contains:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - secret:
+              name: kargo-dex-server-cert
+              items:
+              - key: ca.crt
+                path: kargo-dex-ca.crt
+      - notContains:
           path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
           content:
             secret:
               name: kargo-dex-server-cert
-              items:
-              - key: ca.crt
-                path: idp-ca.crt
+          any: true
 
-  - it: mounts the CA from an existing Dex cert Secret when one is named
+  - it: builds no trust store when Dex uses an existing Secret
     template: templates/api/deployment.yaml
     set:
       api.oidc.enabled: true
       api.oidc.dex.enabled: true
       api.oidc.dex.tls.existingSecret: my-dex-cert
     asserts:
-      - contains:
-          path: spec.template.spec.volumes[?(@.name == "config")].projected.sources
-          content:
-            secret:
-              name: my-dex-cert
-              items:
-              - key: ca.crt
-                path: idp-ca.crt
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds no trust store when Dex's cert comes from another issuer
+    template: templates/api/deployment.yaml
+    set:
+      api.oidc.enabled: true
+      api.oidc.dex.enabled: true
+      api.oidc.dex.tls.certManager.issuerRef.name: my-issuer
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds no trust store when Dex is managed elsewhere
+    template: templates/api/deployment.yaml
+    set:
+      api.oidc.enabled: true
+      api.oidc.issuerURL: https://dex.example.com
+      api.oidc.clientID: kargo
+      api.oidc.dex.byo.enabled: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
 
   - it: renders the API Deployment by default
     template: templates/api/deployment.yaml
@@ -163,6 +187,52 @@ tests:
               - ALL
             seccompProfile:
               type: RuntimeDefault
+
+  - it: builds the trust store from api.cabundle without root
+    template: templates/api/deployment.yaml
+    set:
+      api.cabundle.configMapName: my-cas
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: parse-cabundle
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: update-ca-certificates
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /etc/ssl/certs
+            name: certs
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "cabundle")].projected.sources
+          value:
+          - configMap:
+              name: my-cas
+
+  - it: builds the trust store with the API server's own security context
+    template: templates/api/deployment.yaml
+    set:
+      api.cabundle.secretName: my-cas
+      api.securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
 
   - it: points at the bundled PostgreSQL by default
     template: templates/api/deployment.yaml
@@ -435,6 +505,30 @@ tests:
       - equal:
           path: data.OIDC_ISSUER_URL
           value: https://idp.example.com
+
+  - it: names no Dex CA file when the chart runs Dex
+    set:
+      api.oidc.enabled: true
+      api.oidc.dex.enabled: true
+    asserts:
+      - equal:
+          path: data.DEX_ENABLED
+          value: "true"
+      - notExists:
+          path: data.DEX_CA_CERT_PATH
+
+  - it: names no Dex CA file when Dex is managed elsewhere
+    set:
+      api.oidc.enabled: true
+      api.oidc.issuerURL: https://dex.example.com
+      api.oidc.clientID: kargo
+      api.oidc.dex.byo.enabled: true
+    asserts:
+      - equal:
+          path: data.DEX_ENABLED
+          value: "true"
+      - notExists:
+          path: data.DEX_CA_CERT_PATH
 
 ---
 suite: api/secret.yaml

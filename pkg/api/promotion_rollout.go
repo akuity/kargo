@@ -62,13 +62,21 @@ func GeneratePromotionRolloutName(stageName, freight string) string {
 // child created by an earlier version would not match, and its Target could
 // be promoted to twice.
 func GenerateRolloutChildPromotionName(stageName, targetName, rolloutID string) string {
-	if stageName == "" || targetName == "" || rolloutID == "" {
+	return generateTargetChildName(stageName, targetName, rolloutID)
+}
+
+// generateTargetChildName names the one resource a parent creates for a
+// Target of a Stage, as described for GenerateRolloutChildPromotionName:
+//
+//	<stage-name>.<target-name>.<parent-id>
+func generateTargetChildName(stageName, targetName, parentID string) string {
+	if stageName == "" || targetName == "" || parentID == "" {
 		return ""
 	}
 	prefix := stageName + promotionNameSeparator + targetName
-	// A rollout id is a UUID, so the limit is always well above the length
+	// A parent's id is a UUID, so the limit is always well above the length
 	// of a short hash.
-	limit := maxResourceNameLength - len(promotionNameSeparator) - len(rolloutID)
+	limit := maxResourceNameLength - len(promotionNameSeparator) - len(parentID)
 	if len(prefix) > limit {
 		sum := sha256.Sum256([]byte(prefix))
 		hash := hex.EncodeToString(sum[:])[:rolloutChildHashLength]
@@ -81,7 +89,7 @@ func GenerateRolloutChildPromotionName(stageName, targetName, rolloutID string) 
 		)
 		prefix = kept + rolloutChildHashSeparator + hash
 	}
-	return strings.ToLower(prefix + promotionNameSeparator + rolloutID)
+	return strings.ToLower(prefix + promotionNameSeparator + parentID)
 }
 
 const (

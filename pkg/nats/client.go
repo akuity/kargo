@@ -51,10 +51,6 @@ type Config struct {
 	// PasswordFile is the path to a file containing the password used to
 	// authenticate with the NATS server. UsernameFile must also be specified.
 	PasswordFile string `envconfig:"NATS_PASSWORD_FILE"`
-	// TLSCAFile is the path to a file containing PEM-encoded CA certificates
-	// used to verify the NATS server's certificate. When unspecified, the
-	// system's root CAs are used.
-	TLSCAFile string `envconfig:"NATS_TLS_CA_FILE"`
 	// TLSCertFile is the path to a file containing a PEM-encoded client
 	// certificate presented to the NATS server. This is required by servers
 	// that verify client certificates, including those that authenticate
@@ -257,10 +253,7 @@ func (c Config) authOptions(logger *logging.Logger) ([]nats.Option, error) {
 			),
 		)
 	}
-	// Either of these also requires TLS for the connection.
-	if c.TLSCAFile != "" {
-		opts = append(opts, nats.RootCAs(c.TLSCAFile))
-	}
+	// A client certificate also requires TLS for the connection.
 	if c.TLSCertFile != "" {
 		opts = append(opts, nats.ClientCert(c.TLSCertFile, c.TLSKeyFile))
 	}

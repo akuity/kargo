@@ -7,17 +7,34 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/action"
-	"helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/chartutil"
-	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v4/pkg/action"
+	"helm.sh/helm/v4/pkg/chart/common"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/utils/ptr"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/credentials"
+	"github.com/akuity/kargo/pkg/helm"
 	"github.com/akuity/kargo/pkg/promotion"
 	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
+
+func Test_newHelmTemplateRunner(t *testing.T) {
+	testCredsDB := &credentials.FakeDB{}
+	testRegistryCfg := helm.RegistryConfig{
+		PlainHTTPHosts: []string{"registry:5000"},
+	}
+	r := newHelmTemplateRunner(
+		promotion.StepRunnerCapabilities{CredsDB: testCredsDB},
+		testRegistryCfg,
+	)
+	runner, ok := r.(*helmTemplateRunner)
+	require.True(t, ok)
+	require.Same(t, testCredsDB, runner.credsDB)
+	require.Equal(t, testRegistryCfg, runner.registryCfg)
+	require.NotNil(t, runner.schemaLoader)
+}
 
 func Test_helmTemplateRunner_convert(t *testing.T) {
 	tests := []validationTestCase{
@@ -291,7 +308,10 @@ func Test_helmTemplateRunner_convert(t *testing.T) {
 		},
 	}
 
-	r := newHelmTemplateRunner(promotion.StepRunnerCapabilities{})
+	r := newHelmTemplateRunner(
+		promotion.StepRunnerCapabilities{},
+		helm.RegistryConfig{},
+	)
 	runner, ok := r.(*helmTemplateRunner)
 	require.True(t, ok)
 
@@ -587,6 +607,7 @@ metadata:
   namespace: test-namespace
 data:
   value: value
+
 `, string(content))
 			},
 		},
@@ -633,6 +654,7 @@ metadata:
   namespace: test-namespace
 data:
   value: value
+
 `, string(content))
 			},
 		},
@@ -731,9 +753,10 @@ metadata:
 		},
 	}
 
-	r := newHelmTemplateRunner(promotion.StepRunnerCapabilities{
-		CredsDB: &credentials.FakeDB{},
-	})
+	r := newHelmTemplateRunner(
+		promotion.StepRunnerCapabilities{CredsDB: &credentials.FakeDB{}},
+		helm.RegistryConfig{},
+	)
 	runner, ok := r.(*helmTemplateRunner)
 
 	require.True(t, ok)
@@ -940,10 +963,8 @@ func Test_helmTemplateRunner_newInstallAction(t *testing.T) {
 			cfg:  stepconfig.HelmTemplateConfig{},
 			assertions: func(t *testing.T, client *action.Install, err error) {
 				require.NoError(t, err)
-				assert.True(t, client.DryRun)
-				assert.Equal(t, "client", client.DryRunOption)
+				assert.Equal(t, action.DryRunClient, client.DryRunStrategy)
 				assert.True(t, client.Replace)
-				assert.True(t, client.ClientOnly)
 				assert.Equal(t, "release-name", client.ReleaseName)
 				assert.Equal(t, "", client.Namespace)
 				assert.False(t, client.IncludeCRDs)
@@ -970,7 +991,7 @@ func Test_helmTemplateRunner_newInstallAction(t *testing.T) {
 				assert.True(t, client.UseReleaseName)
 				assert.Equal(t, "custom-namespace", client.Namespace)
 				assert.True(t, client.IncludeCRDs)
-				assert.Equal(t, chartutil.VersionSet{"v1", "v2"}, client.APIVersions)
+				assert.Equal(t, common.VersionSet{"v1", "v2"}, client.APIVersions)
 				assert.NotNil(t, client.KubeVersion)
 				assert.Equal(t, "v1.20.0", client.KubeVersion.String())
 				assert.True(t, client.DisableHooks)
