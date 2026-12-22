@@ -37,12 +37,12 @@ func TestRecordError_redactsURLs(t *testing.T) {
 	span.End()
 	spans := recorder.Ended()
 	require.Len(t, spans, 1)
-	require.Equal(t, `Get "https://host/x": EOF`, spans[0].Status().Description)
+	require.Equal(t, `Get "https://host/{redacted}": EOF`, spans[0].Status().Description)
 	require.Len(t, spans[0].Events(), 1)
 	require.Contains(
 		t,
 		spans[0].Events()[0].Attributes,
-		semconv.ExceptionMessage(`Get "https://host/x": EOF`),
+		semconv.ExceptionMessage(`Get "https://host/{redacted}": EOF`),
 	)
 }
 
@@ -152,6 +152,23 @@ func TestRecordError_redactsSecretNames(t *testing.T) {
 			)
 		})
 	}
+}
+
+func TestRecordError_redactsCredentials(t *testing.T) {
+	t.Parallel()
+	tracer, recorder := recordingTracer()
+	_, span := tracer.Start(context.Background(), "test")
+	RecordError(span, fmt.Errorf("error sending HTTP request: %w", &url.Error{
+		Op:  "Post",
+		URL: "https://user:pass@hooks.example.com/services/T0/B0/path-token?sig=abc",
+		Err: errors.New("rejected Bearer header-token"),
+	}))
+	span.End()
+	const want = `error sending HTTP request: Post "https://hooks.example.com/{redacted}": ` +
+		`rejected Bearer {redacted}`
+	got := recorder.Ended()[0]
+	require.Equal(t, want, got.Status().Description)
+	require.Contains(t, got.Events()[0].Attributes, semconv.ExceptionMessage(want))
 }
 
 func TestRecordError_truncates(t *testing.T) {

@@ -110,6 +110,40 @@ func TestSanitizeURL_secretLike(t *testing.T) {
 	}
 }
 
+func TestRedactRequestPaths(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`error: Post "https://host/services/T0/B0/tok": EOF`: `error: Post "https://host/{redacted}": EOF`,
+		// Without a scheme.
+		`Post "host/tok": unsupported protocol scheme ""`: `Post "host/{redacted}": unsupported protocol scheme ""`,
+		// An empty first segment, a port, and an escaped quote.
+		`Get "https://host:8443//tok": EOF`:           `Get "https://host:8443/{redacted}": EOF`,
+		`parse "https://host/a\"b/tok": invalid port`: `parse "https://host/{redacted}": invalid port`,
+		// More than one.
+		`Get "https://a/x": EOF; Put "https://b/y"`: `Get "https://a/{redacted}": EOF; Put "https://b/{redacted}"`,
+		// No path.
+		`Get "https://host": EOF`:  `Get "https://host": EOF`,
+		`Get "https://host/": EOF`: `Get "https://host/": EOF`,
+		// Not a failed request.
+		`error cloning "https://github.com/org/repo.git": EOF`: `error cloning "https://github.com/org/repo.git": EOF`,
+		`failed to parse "charts/app/values.yaml": EOF`:        `failed to parse "charts/app/values.yaml": EOF`,
+	} {
+		require.Equal(t, want, redactRequestPaths(in), in)
+	}
+}
+
+func TestRedactBearerTokens(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`"Authorization: Bearer abc.DEF-123_~+/=="`: `"Authorization: Bearer {redacted}"`,
+		"authorization: bearer abcdefgh rejected":   "authorization: bearer {redacted} rejected",
+		"invalid bearer token":                      "invalid bearer token",
+		`Bearer realm="https://ghcr.io/token"`:      `Bearer realm="https://ghcr.io/token"`,
+	} {
+		require.Equal(t, want, redactBearerTokens(in), in)
+	}
+}
+
 func TestRedactURLs(t *testing.T) {
 	t.Parallel()
 	require.Equal(

@@ -109,6 +109,38 @@ func RedactURLs(s string) string {
 	})
 }
 
+// requestURLPattern matches the operation and quoted URL a *url.Error's message
+// starts with. "parse" needs a scheme, as it can precede a quoted file path.
+var requestURLPattern = regexp.MustCompile(
+	`\b(?:(?:Get|Head|Post|Put|Patch|Delete|Connect|Options|Trace) "|parse "` +
+		schemePattern.String() + `)(?:[^"\\]|\\.)*"`,
+)
+
+// redactRequestPaths returns s with the path of every failed request's URL
+// redacted.
+func redactRequestPaths(s string) string {
+	return requestURLPattern.ReplaceAllStringFunc(s, func(m string) string {
+		start := strings.Index(m, `"`) + 1
+		if i := strings.Index(m, "://"); i >= 0 {
+			start = i + len("://")
+		}
+		i := strings.IndexAny(m[start:], "/?#")
+		if i < 0 || start+i+1 == len(m)-1 {
+			return m
+		}
+		return m[:start+i+1] + redactedPathSegment + `"`
+	})
+}
+
+// bearerTokenPattern matches a Bearer token. Its minimum length spares prose
+// such as "invalid bearer token".
+var bearerTokenPattern = regexp.MustCompile(`(?i)\b(bearer\s+)[\w.~+/=-]{8,}`)
+
+// redactBearerTokens returns s with every Bearer token in it redacted.
+func redactBearerTokens(s string) string {
+	return bearerTokenPattern.ReplaceAllString(s, "${1}{redacted}")
+}
+
 // secretNamePattern matches a quoted name after a secretLike word, as in an
 // API error: secrets "x", Secret "x" or externalsecrets.external-secrets.io "x".
 var secretNamePattern = regexp.MustCompile(`\b([\w.-]*[Ss]ecret[\w.-]* )"[^"\s]+"`)
