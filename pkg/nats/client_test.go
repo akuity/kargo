@@ -352,8 +352,73 @@ func TestConfigConnectWithCredsFile(t *testing.T) {
 				5*time.Second,
 				10*time.Millisecond,
 			)
+
+			if alg.IsPostQuantum() {
+				requireRefusedWithoutOverride(
+					t,
+					srv.ClientURL(),
+					nats.UserCredentials(credsFile),
+				)
+			}
 		})
 	}
+}
+
+func TestConfigConnectWithSeedKeyFile(t *testing.T) {
+	t.Parallel()
+
+	for _, alg := range []nkeys.Alg{nkeys.AlgEd25519, nkeys.AlgMLDSA65} {
+		t.Run(alg.String(), func(t *testing.T) {
+			t.Parallel()
+
+			userKey, userPubKey := createKey(t, nkeys.PrefixByteUser, alg)
+			srv := natstest.RunServer(&server.Options{
+				Host:   "127.0.0.1",
+				Port:   -1,
+				NoSigs: true,
+				Nkeys:  []*server.NkeyUser{{Nkey: userPubKey}},
+			})
+			t.Cleanup(srv.Shutdown)
+
+			seed, err := userKey.Seed()
+			require.NoError(t, err)
+			seedFile := filepath.Join(t.TempDir(), "seed.nk")
+			require.NoError(t, os.WriteFile(seedFile, seed, 0o600))
+
+			conn, err := Config{
+				ServerURL:   srv.ClientURL(),
+				SeedKeyFile: seedFile,
+			}.Connect(context.Background())
+			require.NoError(t, err)
+			t.Cleanup(conn.Close)
+			require.True(t, conn.IsConnected())
+
+			if alg.IsPostQuantum() {
+				nkeyOpt, err := nats.NkeyOptionFromSeed(seedFile)
+				require.NoError(t, err)
+				requireRefusedWithoutOverride(t, srv.ClientURL(), nkeyOpt)
+			}
+		})
+	}
+}
+
+// requireRefusedWithoutOverride requires that the server refuses a login with
+// an ML-DSA key when only the given nats.go option is used. It exists to fail
+// when an update of nats.go makes signNonceWithKeyFrom unnecessary.
+func requireRefusedWithoutOverride(
+	t *testing.T,
+	serverURL string,
+	authOpt nats.Option,
+) {
+	t.Helper()
+	conn, err := nats.Connect(serverURL, authOpt)
+	if conn != nil {
+		t.Cleanup(conn.Close)
+	}
+	require.ErrorIs(
+		t, err, nats.ErrAuthorization,
+		"if nats.go now supports ML-DSA keys itself, remove signNonceWithKeyFrom",
+	)
 }
 
 // createKey returns a new nkey of the given kind and algorithm, along with its
