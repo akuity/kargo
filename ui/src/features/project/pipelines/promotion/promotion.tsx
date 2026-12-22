@@ -1,4 +1,10 @@
-import { faFileCode, faRefresh, faStopCircle, faUndo } from '@fortawesome/free-solid-svg-icons';
+import {
+  faFileCode,
+  faHourglassEnd,
+  faRefresh,
+  faStopCircle,
+  faUndo
+} from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   Alert,
@@ -32,7 +38,13 @@ import { getAlias, getShortFreightLabel } from '@ui/features/common/utils';
 import { useDictionaryContext } from '@ui/features/project/pipelines/context/dictionary-context';
 import { PromotionProgress } from '@ui/features/stage/promotion-progress';
 import { PromotionSteps } from '@ui/features/stage/promotion-steps';
-import { canAbortPromotion, hasAbortRequest } from '@ui/features/stage/utils/promotion';
+import {
+  canAbortPromotion,
+  getPromotionDurationMs,
+  getPromotionStartedAt,
+  hasAbortRequest
+} from '@ui/features/stage/utils/promotion';
+import { formatStepDuration } from '@ui/features/stage/utils/step-duration';
 import {
   useAbortPromotion,
   useGetPromotion,
@@ -187,6 +199,22 @@ const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
     });
   }
 
+  const promotionDurationMs = getPromotionDurationMs(promotion);
+
+  if (isPromotionTerminal && promotionDurationMs !== undefined) {
+    promotionDescriptions.push({
+      label: 'duration',
+      children: (
+        <span
+          className='tabular-nums'
+          title={`Started ${getPromotionStartedAt(promotion)}\nFinished ${promotion.status?.finishedAt}`}
+        >
+          {formatStepDuration(promotionDurationMs)}
+        </span>
+      )
+    });
+  }
+
   // The Freight is only at hand while the pipeline lists it; the reference the
   // Promotion recorded when it started carries the same origin and artifacts
   // without it.
@@ -301,9 +329,16 @@ const Content = (props: { promotion: TPromotion; freight?: Freight }) => {
               danger
               size='small'
               onClick={confirmAbortRequest}
-              icon={<FontAwesomeIcon icon={faStopCircle} className='text-xs' />}
+              loading={abortPromotionMutation.isPending}
+              disabled={isAbortRequestPending}
+              icon={
+                <FontAwesomeIcon
+                  icon={isAbortRequestPending ? faHourglassEnd : faStopCircle}
+                  className='text-xs'
+                />
+              }
             >
-              Abort
+              {isAbortRequestPending ? 'Abort requested' : 'Abort'}
             </Button>
           )
         }

@@ -1,8 +1,13 @@
-import { Button, Card, Flex, Progress, Tag, Typography } from 'antd';
+import { faHourglassHalf } from '@fortawesome/free-solid-svg-icons';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { Button, Card, Flex, Progress, Tag, theme, Typography } from 'antd';
 import { ReactNode } from 'react';
 
 import { getPromotionDirectiveStepStatus } from '@ui/features/common/promotion-directive-step-status/utils';
-import { isPromotionPhaseTerminal } from '@ui/features/common/promotion-status/utils';
+import {
+  isPromotionPhaseTerminal,
+  PromotionStatusPhase
+} from '@ui/features/common/promotion-status/utils';
 import { Promotion } from '@ui/gen/api/v2/models';
 
 import { ExecutionDuration } from './promotion-step-duration';
@@ -29,10 +34,13 @@ export const PromotionProgress = ({
   const { phase, tasks, currentStep, currentStepIndex, currentTask, stepCount, percent } =
     useGetPromotionProgress(promotion);
   const currentAlias = getUserStepAlias(currentStep?.as);
+  const { token } = theme.useToken();
 
   if (isPromotionPhaseTerminal(phase)) {
     return null;
   }
+
+  const pending = phase === PromotionStatusPhase.PENDING;
 
   return (
     <Card size='small' className='mb-5'>
@@ -43,9 +51,24 @@ export const PromotionProgress = ({
           </Flex>
         )}
 
-        <Progress percent={percent} showInfo={false} />
+        {pending ? (
+          <Progress
+            percent={100}
+            status='active'
+            strokeColor={token.colorFillSecondary}
+            showInfo={false}
+          />
+        ) : (
+          <Progress percent={percent} showInfo={false} />
+        )}
 
         <Flex align='center' gap={8} wrap>
+          {pending && (
+            <Typography.Text type='secondary'>
+              <FontAwesomeIcon icon={faHourglassHalf} className='mr-2' />
+              Queued, waiting for earlier Promotions to this Stage to finish
+            </Typography.Text>
+          )}
           {currentStep && (
             <>
               <StepStatusIcon
