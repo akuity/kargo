@@ -384,7 +384,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "not authorized to list freight",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project.DeepCopy()),
 				freightStorage: forbiddenStorage,
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = denyAllAuthorization
@@ -397,7 +397,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "watches all freight successfully",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project.DeepCopy()),
 				freightStorage: allStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -422,7 +422,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "streams created, updated and deleted Freight",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project.DeepCopy()),
 				freightStorage: changesStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -444,7 +444,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			{
 				name:           "filters watch events by origins",
 				url:            baseURL + "&origins=warehouse-1",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project.DeepCopy()),
 				freightStorage: originsStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -465,7 +465,7 @@ func Test_server_queryFreight_watch(t *testing.T) {
 			},
 			{
 				name:           "watches empty freight list",
-				clientBuilder:  fake.NewClientBuilder().WithObjects(project),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(project.DeepCopy()),
 				freightStorage: emptyStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)

@@ -73,7 +73,7 @@ type Store interface {
 	FreightWatcher
 
 	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
-	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
+	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string, approvedAt time.Time) error
 }
 
 var _ Store = (*store)(nil)
@@ -227,7 +227,7 @@ func formatArtifacts(freight *kargoapi.Freight) (string, error) {
 // DeleteFreight deletes existing freight.
 // If freight does not exist, it returns apierrors.NotFound error - caller should handle idempotency, if necessary
 func (storage *store) DeleteFreight(ctx context.Context, project string, nameOrAlias string) error {
-	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
+	freight, err := storage.getFreightRowByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
 		return err
 	}
@@ -235,7 +235,7 @@ func (storage *store) DeleteFreight(ctx context.Context, project string, nameOrA
 		return apierrors.NewNotFound(freightGR, nameOrAlias)
 	}
 
-	if err = storage.validateDelete(ctx, freight); err != nil {
+	if err = storage.validateDelete(ctx, *freight); err != nil {
 		return err
 	}
 
@@ -250,6 +250,33 @@ func (storage *store) DeleteFreight(ctx context.Context, project string, nameOrA
 		return apierrors.NewNotFound(freightGR, nameOrAlias)
 	}
 	return nil
+}
+
+func (storage *store) getFreightRowByNameOrAlias(
+	ctx context.Context,
+	project string,
+	nameOrAlias string,
+) (*database.FreightRow, error) {
+	// We could make it a single query, but prefer matching by name first.
+	// Alias handling needs to be reworked in the future.
+	row, err := storage.db.GetFreight(ctx, database.GetFreightParams{ProjectName: project, Name: nameOrAlias})
+	if err == nil {
+		return &row, nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		row, err = storage.db.GetFreightByAlias(ctx, database.GetFreightByAliasParams{
+			ProjectName: project,
+			Alias:       &nameOrAlias,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &row, nil
+	}
+	return nil, err
 }
 
 func (storage *store) GetFreight(ctx context.Context, project string, name string) (*kargoapi.Freight, error) {
@@ -284,14 +311,14 @@ func (storage *store) GetFreightByNameOrAlias(
 	ctx context.Context,
 	project, nameOrAlias string,
 ) (*kargoapi.Freight, error) {
-	freight, err := storage.GetFreight(ctx, project, nameOrAlias)
+	row, err := storage.getFreightRowByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
 		return nil, err
 	}
-	if freight == nil {
-		return storage.GetFreightByAlias(ctx, project, nameOrAlias)
+	if row == nil {
+		return nil, nil
 	}
-	return freight, nil
+	return storage.toAPIOne(ctx, *row)
 }
 
 func (storage *store) PatchFreightAlias(
@@ -299,7 +326,7 @@ func (storage *store) PatchFreightAlias(
 	project string,
 	nameOrAlias string, newAlias string,
 ) error {
-	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
+	freight, err := storage.getFreightRowByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
 		return err
 	}
@@ -353,8 +380,11 @@ func (storage *store) PatchFreightMetadata(
 	return nil
 }
 
-func (storage *store) ApproveFreight(ctx context.Context,
-	project, stageName, nameOrAlias string) error {
+func (storage *store) ApproveFreight(
+	ctx context.Context,
+	project, stageName, nameOrAlias string,
+	approvedAt time.Time,
+) error {
 	freight, err := storage.GetFreightByNameOrAlias(ctx, project, nameOrAlias)
 	if err != nil {
 		return err
@@ -392,7 +422,7 @@ func (storage *store) ApproveFreight(ctx context.Context,
 		ProjectName: project,
 		Name:        freight.Name,
 		StageName:   stageName,
-		ApprovedAt:  time.Now(),
+		ApprovedAt:  approvedAt,
 	})
 	if err != nil {
 		return fmt.Errorf("patch freight status: %w", err)
@@ -591,26 +621,15 @@ func (storage *store) MarkFreightsCurrentlyInStage(
 	ctx context.Context,
 	project string, stageName string,
 	freightNames []string,
+	syncTime time.Time,
 ) error {
-	logger := logging.LoggerFromContext(ctx)
-
 	// FIXME: rework that to:
 	// - UPDATE .. SET currently_in with time.Now() WHERE name IN freightNames,
 	// UNSET currently_in WHERE name NOT IN freightNames
 
-	freights := []*kargoapi.Freight{}
 	freightNamesSet := map[string]struct{}{}
 	for _, freightName := range freightNames {
 		freightNamesSet[freightName] = struct{}{}
-		freight, err := storage.GetFreight(ctx, project, freightName)
-		if err != nil {
-			return err
-		}
-		if freight == nil {
-			logger.Error(nil, "freight is current but not found", "freightName", freightName)
-			continue
-		}
-		freights = append(freights, freight)
 	}
 
 	// Unmark other Freight before marking the new one.
@@ -628,40 +647,33 @@ func (storage *store) MarkFreightsCurrentlyInStage(
 			err,
 		)
 	}
-	current, err := storage.toAPI(ctx, rows)
-	if err != nil {
-		return err
-	}
-	for i := range current {
-		other := &current[i]
+	for _, other := range rows {
 		if _, ok := freightNamesSet[other.Name]; ok {
 			// Freight will be set as current, skipping clean
 			continue
 		}
-		if err = storage.removeCurrentStage(ctx, other, stageName); err != nil {
-			return fmt.Errorf("patch status of freight %q: %w", other.Name, err)
+		if err = storage.removeCurrentStage(ctx, other, stageName, syncTime); err != nil {
+			return fmt.Errorf("removing freight current stage %q: %w", other.Name, err)
 		}
 	}
 
-	for _, freight := range freights {
-		// Evaluated before the write so the event is emitted only on the first
-		// transition, not on every re-mark.
-		newlyCurrentlyIn := !freight.IsCurrentlyIn(stageName)
-
-		numRows, err := storage.db.AddFreightCurrentStage(ctx, database.AddFreightCurrentStageParams{
-			ProjectName: project,
-			Name:        freight.Name,
-			StageName:   stageName,
-			Since:       time.Now(),
+	for _, freightName := range freightNames {
+		row, err := storage.db.AddFreightCurrentStage(ctx, database.AddFreightCurrentStageParams{
+			ProjectName:  project,
+			Name:         freightName,
+			StageName:    stageName,
+			CurrentSince: syncTime,
 		})
-		if err != nil {
-			return fmt.Errorf("patch status of freight %q: %w", freight.Name, err)
-		}
-
-		if newlyCurrentlyIn && numRows != 0 {
-			// Include verifiedIn information in the CurrentlyIn event
+		switch {
+		case err == nil:
+			// No error means update.
+			// If there were no changes, query returns ErrNoRows.
 			storage.emitFreightCurrentlyInStage(
-				ctx, freight, stageName, freight.IsVerifiedIn(stageName))
+				ctx, row.FreightRow, stageName, row.VerifiedAt != nil)
+		case errors.Is(err, pgx.ErrNoRows):
+			// No-op, changes are already in
+		case err != nil:
+			return fmt.Errorf("adding freight current stage %q: %w", freightName, err)
 		}
 	}
 
@@ -673,30 +685,15 @@ func (storage *store) MarkFreightsCurrentlyInStage(
 // raised to the time the Freight spent in it, if that is longer.
 func (storage *store) removeCurrentStage(
 	ctx context.Context,
-	freight *kargoapi.Freight,
+	freight database.FreightRow,
 	stageName string,
+	syncTime time.Time,
 ) error {
-	record, in := freight.Status.CurrentlyIn[stageName]
-	if !in {
-		return nil
-	}
-	if record.Since != nil && freight.IsVerifiedIn(stageName) {
-		// RemoveFreightCurrentStageUpdateLongestSoak combines removing the stage from current and upating soak time
-		_, err := storage.db.RemoveFreightCurrentStageUpdateLongestSoak(
-			ctx,
-			database.RemoveFreightCurrentStageUpdateLongestSoakParams{
-				ProjectName: freight.Namespace,
-				Name:        freight.Name,
-				StageName:   stageName,
-				LongestSoak: time.Since(record.Since.Time),
-			},
-		)
-		return err
-	}
 	_, err := storage.db.RemoveFreightCurrentStage(ctx, database.RemoveFreightCurrentStageParams{
-		ProjectName: freight.Namespace,
+		ProjectName: freight.ProjectName,
 		Name:        freight.Name,
 		StageName:   stageName,
+		SyncTime:    syncTime,
 	})
 	return err
 }
@@ -707,36 +704,24 @@ func (storage *store) MarkFreightsVerifiedInStage(
 	freightNames []string,
 	verifiedAtTime time.Time,
 ) error {
-	logger := logging.LoggerFromContext(ctx)
-
 	// FIXME: change that to mass update with return for the freights which were newly set
 
 	for _, freightName := range freightNames {
-
-		freight, err := storage.GetFreight(ctx, project, freightName)
-		if err != nil {
-			return err
-		}
-		if freight == nil {
-			logger.Error(nil, "freight is verified but not found", "freightName", freightName)
-			continue
-		}
-
-		// Evaluated before the write so the event is emitted only on the first
-		// transition, not on every re-mark.
-		newlyVerified := !freight.IsVerifiedIn(stageName)
-		numRows, err := storage.db.AddFreightVerifiedStage(ctx, database.AddFreightVerifiedStageParams{
+		row, err := storage.db.AddFreightVerifiedStage(ctx, database.AddFreightVerifiedStageParams{
 			ProjectName: project,
-			Name:        freight.Name,
+			Name:        freightName,
 			StageName:   stageName,
 			VerifiedAt:  verifiedAtTime,
 		})
-		if err != nil {
-			return fmt.Errorf("patch freight status: %w", err)
-		}
-
-		if newlyVerified && numRows != 0 {
-			storage.emitFreightVerifiedInStage(ctx, freight, stageName)
+		switch {
+		case err == nil:
+			// No error means update.
+			// If there were no changes, query returns ErrNoRows.
+			storage.emitFreightVerifiedInStage(ctx, row, stageName)
+		case errors.Is(err, pgx.ErrNoRows):
+			// No-op, changes are already in
+		case err != nil:
+			return fmt.Errorf("mark freight verified in stage: %w", err)
 		}
 	}
 
@@ -769,30 +754,17 @@ func (storage *store) toAPI(
 		ids[i] = row.ID
 	}
 
-	currentRows, err := storage.db.ListFreightCurrentStages(ctx, ids)
+	freightStageRows, err := storage.db.ListFreightStages(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("error listing Freight current stages: %w", err)
+		return nil, fmt.Errorf("error listing Freight stages: %w", err)
 	}
-	verifiedRows, err := storage.db.ListFreightVerifiedStages(ctx, ids)
-	if err != nil {
-		return nil, fmt.Errorf("error listing Freight verified stages: %w", err)
-	}
-	approvedRows, err := storage.db.ListFreightApprovedStages(ctx, ids)
-	if err != nil {
-		return nil, fmt.Errorf("error listing Freight approved stages: %w", err)
-	}
+
 	stored := make(map[uuid.UUID]*Freight, len(rows))
 	for _, row := range rows {
 		stored[row.ID] = &Freight{FreightRow: row}
 	}
-	for _, row := range currentRows {
-		stored[row.FreightID].CurrentStages = append(stored[row.FreightID].CurrentStages, row)
-	}
-	for _, row := range verifiedRows {
-		stored[row.FreightID].VerifiedStages = append(stored[row.FreightID].VerifiedStages, row)
-	}
-	for _, row := range approvedRows {
-		stored[row.FreightID].ApprovedStages = append(stored[row.FreightID].ApprovedStages, row)
+	for _, row := range freightStageRows {
+		stored[row.FreightID].FreightStages = append(stored[row.FreightID].FreightStages, row)
 	}
 	freight := make([]kargoapi.Freight, len(rows))
 	for i, row := range rows {
@@ -996,11 +968,19 @@ func eventMessageWithActor(ctx context.Context, msg string) (string, string) {
 // Freight. It is a no-op when no event sender is configured.
 func (storage *store) emitFreightCurrentlyInStage(
 	ctx context.Context,
-	freight *kargoapi.Freight,
+	freightRow database.FreightRow,
 	stageName string,
 	verifiedInStage bool,
 ) {
 	if storage.eventSender == nil {
+		return
+	}
+
+	logger := logging.LoggerFromContext(ctx)
+
+	freight, err := toAPI(Freight{FreightRow: freightRow})
+	if err != nil {
+		logger.Error(err, "error formatting freight for event")
 		return
 	}
 
@@ -1011,7 +991,7 @@ func (storage *store) emitFreightCurrentlyInStage(
 		err = storage.eventSender.Send(ctx, evt)
 	}
 	if err != nil {
-		logging.LoggerFromContext(ctx).Error(err,
+		logger.Error(err,
 			"error sending Freight currently in Stage event")
 	}
 }
@@ -1020,10 +1000,18 @@ func (storage *store) emitFreightCurrentlyInStage(
 // Freight. It is a no-op when no event sender is configured.
 func (storage *store) emitFreightVerifiedInStage(
 	ctx context.Context,
-	freight *kargoapi.Freight,
+	freightRow database.FreightRow,
 	stageName string,
 ) {
 	if storage.eventSender == nil {
+		return
+	}
+
+	logger := logging.LoggerFromContext(ctx)
+
+	freight, err := toAPI(Freight{FreightRow: freightRow})
+	if err != nil {
+		logger.Error(err, "error formatting freight for event")
 		return
 	}
 
@@ -1034,7 +1022,7 @@ func (storage *store) emitFreightVerifiedInStage(
 		err = storage.eventSender.Send(ctx, evt)
 	}
 	if err != nil {
-		logging.LoggerFromContext(ctx).Error(err,
+		logger.Error(err,
 			"error sending Freight verified in Stage event")
 	}
 }

@@ -13,5 +13,5 @@ export interface MarkFreightsVerifiedInStageRequest {
    * VerifiedAt is the time at which the Freight was verified in the Stage. It
    * defaults to the time the request is handled.
    */
-  verifiedAt?: string;
+  verifiedAt: string;
 }

@@ -47,6 +47,7 @@ type mockFreightStorage struct {
 		ctx context.Context,
 		project, stage string,
 		freights []string,
+		syncTime time.Time,
 	) error
 	MarkFreightsVerifiedInStageFun func(
 		ctx context.Context,
@@ -56,7 +57,11 @@ type mockFreightStorage struct {
 	) error
 	ClearStageFreightsFun func(ctx context.Context, project, stage string) error
 	DeleteFreightFun      func(ctx context.Context, project, nameOrAlias string) error
-	ApproveFreightFun     func(ctx context.Context, project, stageName, nameOrAlias string) error
+	ApproveFreightFun     func(
+		ctx context.Context,
+		project, stageName, nameOrAlias string,
+		approveTime time.Time,
+	) error
 
 	ListFreightForWatchSeedFun func(ctx context.Context, project string) ([]kargoapi.Freight, string, error)
 	ListFreightWatchFun        func(
@@ -154,9 +159,10 @@ func (m *mockFreightStorage) MarkFreightsCurrentlyInStage(
 	ctx context.Context,
 	project, stage string,
 	freights []string,
+	syncTime time.Time,
 ) error {
-	m.record("MarkFreightsCurrentlyInStage", project, stage, freights)
-	return m.MarkFreightsCurrentlyInStageFun(ctx, project, stage, freights)
+	m.record("MarkFreightsCurrentlyInStage", project, stage, freights, syncTime)
+	return m.MarkFreightsCurrentlyInStageFun(ctx, project, stage, freights, syncTime)
 }
 
 func (m *mockFreightStorage) MarkFreightsVerifiedInStage(
@@ -182,9 +188,10 @@ func (m *mockFreightStorage) DeleteFreight(ctx context.Context, project, nameOrA
 func (m *mockFreightStorage) ApproveFreight(
 	ctx context.Context,
 	project, stageName, nameOrAlias string,
+	approveTime time.Time,
 ) error {
-	m.record("ApproveFreight", project, stageName, nameOrAlias)
-	return m.ApproveFreightFun(ctx, project, stageName, nameOrAlias)
+	m.record("ApproveFreight", project, stageName, nameOrAlias, approveTime)
+	return m.ApproveFreightFun(ctx, project, stageName, nameOrAlias, approveTime)
 }
 
 func (m *mockFreightStorage) ListFreightForWatchSeed(

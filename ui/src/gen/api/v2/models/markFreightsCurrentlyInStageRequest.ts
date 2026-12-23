@@ -9,4 +9,6 @@
 export interface MarkFreightsCurrentlyInStageRequest {
   /** FreightNames is a list of names of freights to be marked as current in stage */
   freightNames?: string[];
+  /** SyncTimestamp is a time at which freight became current in stage */
+  syncTime: string;
 }

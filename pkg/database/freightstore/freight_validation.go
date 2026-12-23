@@ -17,6 +17,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/urls"
 )
@@ -249,12 +250,12 @@ func validateFreightArtifacts(
 	return errs
 }
 
-func (storage *store) validateDelete(ctx context.Context, freight *kargoapi.Freight) error {
+func (storage *store) validateDelete(ctx context.Context, freight database.FreightRow) error {
 	var list kargoapi.StageList
 	if err := storage.k8sClient.List(
 		ctx,
 		&list,
-		client.InNamespace(freight.GetNamespace()),
+		client.InNamespace(freight.ProjectName),
 		client.MatchingFields{
 			indexer.StagesByFreightField: freight.Name,
 		},

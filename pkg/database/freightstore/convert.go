@@ -17,9 +17,7 @@ import (
 // for.
 type Freight struct {
 	database.FreightRow
-	CurrentStages  []database.FreightCurrentStageRow
-	VerifiedStages []database.FreightVerifiedStageRow
-	ApprovedStages []database.FreightApprovedStageRow
+	FreightStages []database.FreightStageRow
 }
 
 // artifactsData is the JSON rendering of a piece of Freight's artifacts kept
@@ -58,6 +56,31 @@ func toAPI(freight Freight) (*kargoapi.Freight, error) {
 	if freight.DeletedAt != nil {
 		deleteTimestamp = &metav1.Time{Time: *freight.DeletedAt}
 	}
+
+	currentStages := map[string]kargoapi.CurrentStage{}
+	verifiedStages := map[string]kargoapi.VerifiedStage{}
+	approvedStages := map[string]kargoapi.ApprovedStage{}
+
+	for _, freightStage := range freight.FreightStages {
+		if freightStage.CurrentSince != nil {
+			currentStages[freightStage.StageName] = kargoapi.CurrentStage{
+				Since: &metav1.Time{Time: *freightStage.CurrentSince}}
+		}
+		if freightStage.VerifiedAt != nil {
+			verifiedStage := kargoapi.VerifiedStage{
+				VerifiedAt: &metav1.Time{Time: *freightStage.VerifiedAt}}
+			if freightStage.LongestSoak != 0 {
+				verifiedStage.LongestCompletedSoak = &metav1.Duration{Duration: freightStage.LongestSoak}
+			}
+
+			verifiedStages[freightStage.StageName] = verifiedStage
+		}
+		if freightStage.ApprovedAt != nil {
+			approvedStages[freightStage.StageName] = kargoapi.ApprovedStage{
+				ApprovedAt: &metav1.Time{Time: *freightStage.ApprovedAt}}
+		}
+	}
+
 	return &kargoapi.Freight{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace:         freight.ProjectName,
@@ -77,47 +100,17 @@ func toAPI(freight Freight) (*kargoapi.Freight, error) {
 		Charts:    artifacts.Charts,
 		Artifacts: artifacts.Artifacts,
 		Status: kargoapi.FreightStatus{
-			CurrentlyIn: currentlyIn(freight.CurrentStages),
-			VerifiedIn:  verifiedIn(freight.VerifiedStages),
-			ApprovedFor: approvedFor(freight.ApprovedStages),
+			CurrentlyIn: mapOrNil(currentStages),
+			VerifiedIn:  mapOrNil(verifiedStages),
+			ApprovedFor: mapOrNil(approvedStages),
 			Metadata:    metadata,
 		},
 	}, nil
 }
 
-func currentlyIn(rows []database.FreightCurrentStageRow) map[string]kargoapi.CurrentStage {
-	if len(rows) == 0 {
+func mapOrNil[T any](m map[string]T) map[string]T {
+	if len(m) == 0 {
 		return nil
 	}
-	stages := make(map[string]kargoapi.CurrentStage, len(rows))
-	for _, row := range rows {
-		stages[row.StageName] = kargoapi.CurrentStage{Since: &metav1.Time{Time: row.Since}}
-	}
-	return stages
-}
-
-func verifiedIn(rows []database.FreightVerifiedStageRow) map[string]kargoapi.VerifiedStage {
-	if len(rows) == 0 {
-		return nil
-	}
-	stages := make(map[string]kargoapi.VerifiedStage, len(rows))
-	for _, row := range rows {
-		stage := kargoapi.VerifiedStage{VerifiedAt: &metav1.Time{Time: row.VerifiedAt}}
-		if row.LongestSoak != nil {
-			stage.LongestCompletedSoak = &metav1.Duration{Duration: *row.LongestSoak}
-		}
-		stages[row.StageName] = stage
-	}
-	return stages
-}
-
-func approvedFor(rows []database.FreightApprovedStageRow) map[string]kargoapi.ApprovedStage {
-	if len(rows) == 0 {
-		return nil
-	}
-	stages := make(map[string]kargoapi.ApprovedStage, len(rows))
-	for _, row := range rows {
-		stages[row.StageName] = kargoapi.ApprovedStage{ApprovedAt: &metav1.Time{Time: row.ApprovedAt}}
-	}
-	return stages
+	return m
 }

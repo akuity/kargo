@@ -2,8 +2,7 @@
 
 -- The name is derived from the Freight's contents, so it is unique within
 -- the Project, and fixed, like the origin and the artifacts, for the row's
--- lifetime. The alias is a second, human-friendly name, unique across all
--- Projects, and may change.
+-- lifetime.
 CREATE TABLE freight (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_name TEXT NOT NULL,
@@ -43,62 +42,32 @@ CREATE INDEX freight_origin_idx
     ON freight (project_name, origin_kind, origin_name, discovered_at) WHERE deleted_at IS NULL;
 
 -- The Freight's records of Stages: the Stages it is currently in, has been
--- verified in, and has been approved for, one row per Stage in each.
+-- verified in, and has been approved for, one row per Stage.
 -- TODO: A Stage is named rather than referenced, currently stages cleanup references
 -- manually in the reconciler, we might change that in the future.
 -- Since freight is scoped by project, freight_id and stage
 -- are sufficient to pick a record (without necessary clarifying project_name).
 
--- The Stages a piece of Freight is currently in, and since when.
-CREATE TABLE freight_current_stages (
+CREATE TABLE freight_stages (
     freight_id UUID NOT NULL,
     project_name TEXT NOT NULL,
     stage_name TEXT NOT NULL CHECK (stage_name <> ''),
-    since TIMESTAMPTZ NOT NULL,
+    -- NULL if freight is not current in the stage
+    current_since TIMESTAMPTZ,
+    -- NULL if freight is not verified for the stage
+    verified_at TIMESTAMPTZ,
+    longest_soak INTERVAL NOT NULL DEFAULT interval '0' CHECK (longest_soak >= interval '0'),
+    -- NULL if freight is not explicitly approved for the stage
+    approved_at TIMESTAMPTZ,
     PRIMARY KEY (freight_id, stage_name),
-    CONSTRAINT freight_current_stages_freight_fkey
+    CONSTRAINT freight_stages_freight_fkey
         FOREIGN KEY (freight_id, project_name)
         REFERENCES freight (id, project_name) ON DELETE CASCADE
 );
 
-CREATE INDEX freight_current_stages_stage_idx
-    ON freight_current_stages (project_name, stage_name);
-
--- The Stages a piece of Freight has been verified in. longest_soak is the
--- longest time the Freight was continuously in the Stage, as of the last
--- time it left; NULL until it first has.
-CREATE TABLE freight_verified_stages (
-    freight_id UUID NOT NULL,
-    project_name TEXT NOT NULL,
-    stage_name TEXT NOT NULL CHECK (stage_name <> ''),
-    verified_at TIMESTAMPTZ NOT NULL,
-    longest_soak INTERVAL CHECK (longest_soak >= interval '0'),
-    PRIMARY KEY (freight_id, stage_name),
-    CONSTRAINT freight_verified_stages_freight_fkey
-        FOREIGN KEY (freight_id, project_name)
-        REFERENCES freight (id, project_name) ON DELETE CASCADE
-);
-
-CREATE INDEX freight_verified_stages_stage_idx
-    ON freight_verified_stages (project_name, stage_name);
-
--- The Stages a piece of Freight has been manually approved for.
-CREATE TABLE freight_approved_stages (
-    freight_id UUID NOT NULL,
-    project_name TEXT NOT NULL,
-    stage_name TEXT NOT NULL CHECK (stage_name <> ''),
-    approved_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (freight_id, stage_name),
-    CONSTRAINT freight_approved_stages_freight_fkey
-        FOREIGN KEY (freight_id, project_name)
-        REFERENCES freight (id, project_name) ON DELETE CASCADE
-);
-
-CREATE INDEX freight_approved_stages_stage_idx
-    ON freight_approved_stages (project_name, stage_name);
+CREATE INDEX freight_stages_stage_idx
+    ON freight_stages (project_name, stage_name);
 
 -- +goose Down
-DROP TABLE freight_approved_stages;
-DROP TABLE freight_verified_stages;
-DROP TABLE freight_current_stages;
+DROP TABLE freight_stages;
 DROP TABLE freight;

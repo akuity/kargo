@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/indexer"
 )
 
@@ -299,8 +300,9 @@ func TestValidateDelete(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, kargoapi.AddToScheme(scheme))
 
-	freight := &kargoapi.Freight{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: freightName},
+	freight := database.FreightRow{
+		ProjectName: testProject,
+		Name:        freightName,
 	}
 	// newStage returns a Stage whose current Freight is the named piece.
 	newStage := func(namespace, name, currentFreight string) *kargoapi.Stage {

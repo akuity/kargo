@@ -113,6 +113,7 @@ func TestRegularStageReconciler_Reconcile_statusPatchesPerPass(t *testing.T) {
 			context.Context,
 			string, string,
 			[]string,
+			time.Time,
 		) error {
 			return nil
 		},

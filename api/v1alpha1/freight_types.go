@@ -2,7 +2,6 @@ package v1alpha1
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -200,82 +199,6 @@ func (f *Freight) HasSoakedIn(stage string, dur *metav1.Duration) bool {
 		return true
 	}
 	return f.GetLongestSoak(stage) >= dur.Duration
-}
-
-// AddCurrentStage updates the Freight status to reflect that the Freight is
-// currently in the specified Stage.
-func (f *FreightStatus) AddCurrentStage(stage string, since time.Time) {
-	if _, alreadyIn := f.CurrentlyIn[stage]; !alreadyIn {
-		if f.CurrentlyIn == nil {
-			f.CurrentlyIn = make(map[string]CurrentStage)
-		}
-		f.CurrentlyIn[stage] = CurrentStage{
-			Since: &metav1.Time{Time: since},
-		}
-	}
-}
-
-// RemoveCurrentStage updates the Freight status to reflect that the Freight is
-// no longer in the specified Stage. If the Freight was verified in the
-// specified Stage, the longest completed soak time will be updated if
-// necessary.
-func (f *FreightStatus) RemoveCurrentStage(stage string) {
-	if record, in := f.CurrentlyIn[stage]; in {
-		if record.Since != nil {
-			soak := time.Since(record.Since.Time)
-			if vi, verified := f.VerifiedIn[stage]; verified {
-				if vi.LongestCompletedSoak == nil || soak > vi.LongestCompletedSoak.Duration {
-					vi.LongestCompletedSoak = &metav1.Duration{Duration: soak}
-					f.VerifiedIn[stage] = vi
-				}
-			}
-		}
-		delete(f.CurrentlyIn, stage)
-	}
-}
-
-// AddVerifiedStage updates the Freight status to reflect that the Freight has
-// been verified in the specified Stage.
-func (f *FreightStatus) AddVerifiedStage(stage string, verifiedAt time.Time) {
-	if _, verified := f.VerifiedIn[stage]; !verified {
-		record := VerifiedStage{VerifiedAt: &metav1.Time{Time: verifiedAt}}
-		if f.VerifiedIn == nil {
-			f.VerifiedIn = map[string]VerifiedStage{stage: record}
-		}
-		f.VerifiedIn[stage] = record
-	}
-}
-
-// AddApprovedStage updates the Freight status to reflect that the Freight has
-// been approved for the specified Stage.
-func (f *FreightStatus) AddApprovedStage(stage string, approvedAt time.Time) {
-	if _, approved := f.ApprovedFor[stage]; !approved {
-		record := ApprovedStage{ApprovedAt: &metav1.Time{Time: approvedAt}}
-		if f.ApprovedFor == nil {
-			f.ApprovedFor = map[string]ApprovedStage{stage: record}
-		}
-		f.ApprovedFor[stage] = record
-	}
-}
-
-// UpsertMetadata inserts or updates the given key in Freight status Metadata
-func (f *FreightStatus) UpsertMetadata(key string, data any) error {
-	if len(f.Metadata) == 0 {
-		f.Metadata = make(map[string]apiextensionsv1.JSON)
-	}
-
-	if key == "" {
-		return fmt.Errorf("key must not be empty")
-	}
-
-	dataBytes, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	f.Metadata[key] = apiextensionsv1.JSON{
-		Raw: dataBytes,
-	}
-	return nil
 }
 
 // GetMetadata retrieves the data associated with the given key from Freight status Metadata
