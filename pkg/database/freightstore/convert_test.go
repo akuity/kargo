@@ -88,20 +88,19 @@ func TestToAPI(t *testing.T) {
 				f.ArtifactsData = `{"images":[{"repoURL":"nginx","tag":"1.0"}],` +
 					`"commits":[{"repoURL":"https://git","id":"c0ffee"}]}`
 				f.Metadata = []byte(`{"k":{"a":1}}`)
-				f.CurrentStages = []database.FreightCurrentStageRow{{
-					FreightID: id,
-					StageName: "dev",
-					Since:     discovered,
-				}}
-				f.VerifiedStages = []database.FreightVerifiedStageRow{
-					{FreightID: id, StageName: "dev", VerifiedAt: discovered},
-					{FreightID: id, StageName: "qa", VerifiedAt: discovered, LongestSoak: &soak},
+				f.FreightStages = []database.FreightStageRow{{
+					FreightID:    id,
+					StageName:    "dev",
+					CurrentSince: &discovered,
+					VerifiedAt:   &discovered,
+				},
+					{FreightID: id, StageName: "qa", VerifiedAt: &discovered, LongestSoak: soak},
+					{
+						FreightID:  id,
+						StageName:  "prod",
+						ApprovedAt: &discovered,
+					},
 				}
-				f.ApprovedStages = []database.FreightApprovedStageRow{{
-					FreightID:  id,
-					StageName:  "prod",
-					ApprovedAt: discovered,
-				}}
 				return f
 			},
 			assert: func(t *testing.T, freight *kargoapi.Freight, err error) {

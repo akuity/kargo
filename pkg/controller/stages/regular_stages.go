@@ -1085,7 +1085,7 @@ func SyncFreight(
 	// will be cleaned up, matching previous behavior.
 	// This is mostly safe, because curFreight should only be empty
 	// if the stage has no history or all freights were deleted.
-	err := freightClient.MarkFreightsCurrentlyInStage(ctx, stage.Namespace, stage.Name, currentFreightNames)
+	err := freightClient.MarkFreightsCurrentlyInStage(ctx, stage.Namespace, stage.Name, currentFreightNames, time.Now())
 	if err != nil {
 		return fmt.Errorf(
 			"error marking Freights %v in Stage %q in namespace %q: %w",

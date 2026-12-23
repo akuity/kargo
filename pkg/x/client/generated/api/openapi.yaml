@@ -4719,6 +4719,7 @@ components:
         freightNames:
         - freightNames
         - freightNames
+        syncTime: syncTime
       properties:
         freightNames:
           description: FreightNames is a list of names of freights to be marked as
@@ -4726,6 +4727,12 @@ components:
           items:
             type: string
           type: array
+        syncTime:
+          description: SyncTimestamp is a time at which freight became current in
+            stage
+          type: string
+      required:
+      - syncTime
       type: object
     MarkFreightsVerifiedInStageRequest:
       example:
@@ -4745,6 +4752,8 @@ components:
             VerifiedAt is the time at which the Freight was verified in the Stage. It
             defaults to the time the request is handled.
           type: string
+      required:
+      - verifiedAt
       type: object
     OIDCConfig:
       example:

@@ -62,26 +62,11 @@ ORDER BY discovered_at DESC, id DESC;
 
 -- name: ListFreightCurrentlyInStage :many
 SELECT freight.* FROM freight
-JOIN freight_current_stages ON freight_current_stages.freight_id = freight.id
-WHERE freight_current_stages.project_name = sqlc.arg(project_name)
-    AND freight_current_stages.stage_name = sqlc.arg(stage_name)
+JOIN freight_stages ON freight_stages.freight_id = freight.id
+WHERE freight_stages.project_name = sqlc.arg(project_name)
+    AND freight_stages.stage_name = sqlc.arg(stage_name)
     AND freight.deleted_at IS NULL
-ORDER BY freight.name;
-
--- name: ListFreightVerifiedInStage :many
-SELECT freight.* FROM freight
-JOIN freight_verified_stages ON freight_verified_stages.freight_id = freight.id
-WHERE freight_verified_stages.project_name = sqlc.arg(project_name)
-    AND freight_verified_stages.stage_name = sqlc.arg(stage_name)
-    AND freight.deleted_at IS NULL
-ORDER BY freight.name;
-
--- name: ListFreightApprovedForStage :many
-SELECT freight.* FROM freight
-JOIN freight_approved_stages ON freight_approved_stages.freight_id = freight.id
-WHERE freight_approved_stages.project_name = sqlc.arg(project_name)
-    AND freight_approved_stages.stage_name = sqlc.arg(stage_name)
-    AND freight.deleted_at IS NULL
+    AND freight_stages.current_since IS NOT NULL
 ORDER BY freight.name;
 
 -- ===
@@ -117,20 +102,11 @@ WHERE project_name = sqlc.arg(project_name)
 -- Queries to render freight status including stages status
 -- ===
 
--- The Stage records of the given pieces of Freight, in Stage name order
--- within each piece.
--- name: ListFreightCurrentStages :many
-SELECT * FROM freight_current_stages
-WHERE freight_id = ANY(sqlc.arg(ids)::uuid[])
-ORDER BY freight_id, stage_name;
-
--- name: ListFreightVerifiedStages :many
-SELECT * FROM freight_verified_stages
-WHERE freight_id = ANY(sqlc.arg(ids)::uuid[])
-ORDER BY freight_id, stage_name;
-
--- name: ListFreightApprovedStages :many
-SELECT * FROM freight_approved_stages
+-- The Stage records of the given pieces of Freight.
+-- name: ListFreightStages :many
+SELECT
+    *
+    FROM freight_stages
 WHERE freight_id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY freight_id, stage_name;
 
@@ -141,100 +117,89 @@ ORDER BY freight_id, stage_name;
 -- Each of the writes below finds the Freight by its names. One that does not
 -- exist is not written to, and nothing is affected.
 --
--- Recording a Stage the Freight already has a record of keeps the record as
--- it was: the Freight entered the Stage, was verified in it, or was
--- approved for it when it first did.
 -- ===
 
--- name: AddFreightCurrentStage :execrows
+-- name: AddFreightCurrentStage :one
 WITH add_current AS (
-    INSERT INTO freight_current_stages (freight_id, project_name, stage_name, since)
-    SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(since)::timestamptz
+    INSERT INTO freight_stages (freight_id, project_name, stage_name, current_since)
+    SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(current_since)::timestamptz
     FROM freight
     WHERE freight.project_name = sqlc.arg(project_name)
         AND freight.name = sqlc.arg(name)
         AND freight.deleted_at IS NULL
-    ON CONFLICT (freight_id, stage_name) DO NOTHING
-    RETURNING freight_id
+    ON CONFLICT (freight_id, stage_name)
+    DO UPDATE SET
+        current_since = EXCLUDED.current_since
+    WHERE
+        freight_stages.current_since IS NULL
+    RETURNING freight_id, freight_stages.verified_at
 )
 UPDATE freight SET
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 FROM add_current
-WHERE id = add_current.freight_id;
+WHERE id = add_current.freight_id
+RETURNING sqlc.embed(freight), add_current.verified_at;
 
+-- Marks freight as no longer current for stage.
+-- If verified_at is not null, raises the longest soak to the time it spent in current.
 -- name: RemoveFreightCurrentStage :execrows
-WITH delete_current AS (
-    DELETE FROM freight_current_stages
-    WHERE freight_id = (
+WITH remove_current AS (
+    UPDATE freight_stages SET
+        current_since = NULL,
+        longest_soak = CASE
+            WHEN verified_at IS NOT NULL
+                THEN GREATEST(longest_soak, sqlc.arg(sync_time)::timestamptz - current_since)
+            ELSE longest_soak
+        END
+    WHERE freight_stages.freight_id = (
         SELECT id FROM freight
         WHERE freight.project_name = sqlc.arg(project_name)
             AND freight.name = sqlc.arg(name)
             AND freight.deleted_at IS NULL
     )
-    AND stage_name = sqlc.arg(stage_name)
+    AND freight_stages.stage_name = sqlc.arg(stage_name)
+    AND freight_stages.current_since IS NOT NULL
     RETURNING freight_id
 )
 UPDATE freight SET
-    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-FROM delete_current
-WHERE id = delete_current.freight_id;
+  updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+FROM remove_current
+WHERE id = remove_current.freight_id;
 
--- name: AddFreightVerifiedStage :execrows
+-- name: AddFreightVerifiedStage :one
 WITH add_verified AS (
-    INSERT INTO freight_verified_stages (freight_id, project_name, stage_name, verified_at)
+    INSERT INTO freight_stages (freight_id, project_name, stage_name, verified_at)
     SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(verified_at)::timestamptz
     FROM freight
     WHERE freight.project_name = sqlc.arg(project_name)
         AND freight.name = sqlc.arg(name)
         AND freight.deleted_at IS NULL
-    ON CONFLICT (freight_id, stage_name) DO NOTHING
+    ON CONFLICT (freight_id, stage_name)
+    DO UPDATE SET
+        verified_at = EXCLUDED.verified_at
+    WHERE
+        freight_stages.verified_at IS NULL
     RETURNING freight_id
 )
 UPDATE freight SET
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 FROM add_verified
-WHERE id = add_verified.freight_id;
-
--- Raises the longest soak recorded for a Stage the Freight has been verified in to the given one, if it is longer.
--- NOTE: this query is followed by RemoveFreightCurrentStage and cause double bump to updated_at, which is fine
--- we could skip that, but keeping it for consistency.
--- name: RemoveFreightCurrentStageUpdateLongestSoak :execrows
-WITH target_freight AS (
-  SELECT id FROM freight
-  WHERE freight.project_name = sqlc.arg(project_name)
-      AND freight.name = sqlc.arg(name)
-      AND freight.deleted_at IS NULL
-),
-update_soak AS (
-  UPDATE freight_verified_stages SET
-      longest_soak = GREATEST(longest_soak, sqlc.arg(longest_soak)::interval)
-  WHERE freight_verified_stages.freight_id = (SELECT id FROM target_freight)
-      AND freight_verified_stages.stage_name = sqlc.arg(stage_name)
-  RETURNING freight_id
-),
-delete_current AS (
-  DELETE FROM freight_current_stages
-  WHERE freight_current_stages.freight_id = (SELECT id FROM target_freight)
-      AND freight_current_stages.stage_name = sqlc.arg(stage_name)
-  RETURNING freight_id
-)
-UPDATE freight SET
-  updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-WHERE id IN (
-  SELECT freight_id FROM update_soak
-  UNION
-  SELECT freight_id FROM delete_current
-);
+WHERE id = add_verified.freight_id
+RETURNING freight.*;
 
 -- name: AddFreightApprovedStage :execrows
 WITH approve_stage AS (
-    INSERT INTO freight_approved_stages (freight_id, project_name, stage_name, approved_at)
+    INSERT INTO freight_stages (freight_id, project_name, stage_name, approved_at)
     SELECT freight.id, freight.project_name, sqlc.arg(stage_name)::text, sqlc.arg(approved_at)::timestamptz
     FROM freight
     WHERE freight.project_name = sqlc.arg(project_name)
         AND freight.name = sqlc.arg(name)
         AND freight.deleted_at IS NULL
-    ON CONFLICT (freight_id, stage_name) DO NOTHING
+    ON CONFLICT (freight_id, stage_name)
+    DO UPDATE SET
+        approved_at = EXCLUDED.approved_at
+    WHERE
+        freight_stages.approved_at IS NULL
     RETURNING freight_id
 )
 UPDATE freight SET
@@ -242,31 +207,16 @@ UPDATE freight SET
 FROM approve_stage
 WHERE id = approve_stage.freight_id;
 
--- Removes every record of a Stage from the Project's Freight: which of it is
--- in the Stage, verified in it, or approved for it. A data-modifying CTE
--- always runs, so all three are removed in the one statement.
 -- name: ClearStageFreight :exec
-WITH current_stages AS (
-    DELETE FROM freight_current_stages
-    WHERE freight_current_stages.project_name = sqlc.arg(project_name)
-        AND freight_current_stages.stage_name = sqlc.arg(stage_name)
-    RETURNING freight_id
-), verified_stages AS (
-    DELETE FROM freight_verified_stages
-    WHERE freight_verified_stages.project_name = sqlc.arg(project_name)
-        AND freight_verified_stages.stage_name = sqlc.arg(stage_name)
-    RETURNING freight_id
-), approved_stages AS (
-    DELETE FROM freight_approved_stages
-    WHERE freight_approved_stages.project_name = sqlc.arg(project_name)
-        AND freight_approved_stages.stage_name = sqlc.arg(stage_name)
+WITH remove_stages AS (
+    DELETE FROM freight_stages
+    WHERE freight_stages.project_name = sqlc.arg(project_name)
+        AND freight_stages.stage_name = sqlc.arg(stage_name)
     RETURNING freight_id
 )
 UPDATE freight SET
     updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE id IN (
-    SELECT freight_id FROM current_stages
-    UNION SELECT freight_id FROM verified_stages
-    UNION SELECT freight_id FROM approved_stages
+    SELECT freight_id FROM remove_stages
 ) AND freight.deleted_at IS NULL;
 

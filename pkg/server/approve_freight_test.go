@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
@@ -52,11 +54,14 @@ func Test_server_approveFreight(t *testing.T) {
 		}
 	}
 
-	approves := func(context.Context, string, string, string) error {
+	approveTime := time.Now().UTC()
+	approveTimestamp := strconv.FormatInt(approveTime.UnixMicro(), 10)
+
+	approves := func(context.Context, string, string, string, time.Time) error {
 		return nil
 	}
 	notFoundStorage := &mockFreightStorage{
-		ApproveFreightFun: func(context.Context, string, string, string) error {
+		ApproveFreightFun: func(context.Context, string, string, string, time.Time) error {
 			return apierrors.NewNotFound(
 				kargoapi.GroupVersion.WithResource("freights").GroupResource(),
 				testFreight.Name,
@@ -66,13 +71,14 @@ func Test_server_approveFreight(t *testing.T) {
 	forbiddenStorage := &mockFreightStorage{ApproveFreightFun: approves}
 	byNameStorage := &mockFreightStorage{ApproveFreightFun: approves}
 	byAliasStorage := &mockFreightStorage{ApproveFreightFun: approves}
+	withTimeStorage := &mockFreightStorage{ApproveFreightFun: approves}
 	badRequestStorage := &mockFreightStorage{
-		ApproveFreightFun: func(context.Context, string, string, string) error {
+		ApproveFreightFun: func(context.Context, string, string, string, time.Time) error {
 			return apierrors.NewBadRequest("does not request Freight from origin")
 		},
 	}
 	stageNotFoundStorage := &mockFreightStorage{
-		ApproveFreightFun: func(context.Context, string, string, string) error {
+		ApproveFreightFun: func(context.Context, string, string, string, time.Time) error {
 			return apierrors.NewNotFound(
 				kargoapi.GroupVersion.WithResource("stages").GroupResource(),
 				testStageName,
@@ -80,7 +86,7 @@ func Test_server_approveFreight(t *testing.T) {
 		},
 	}
 	failingStorage := &mockFreightStorage{
-		ApproveFreightFun: func(context.Context, string, string, string) error {
+		ApproveFreightFun: func(context.Context, string, string, string, time.Time) error {
 			return errors.New("something went wrong")
 		},
 	}
@@ -175,11 +181,12 @@ func Test_server_approveFreight(t *testing.T) {
 				serverSetup:    allowAll,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
-					require.Equal(
-						t,
-						[][]any{{testProject.Name, testStageName, testFreight.Name}},
-						byNameStorage.CallsTo("ApproveFreight"),
-					)
+					args := byNameStorage.CallsTo("ApproveFreight")
+					require.Len(t, args, 1)
+					require.Len(t, args[0], 4)
+					require.Equal(t, args[0][0], testProject.Name)
+					require.Equal(t, args[0][1], testStageName)
+					require.Equal(t, args[0][2], testFreight.Name)
 				},
 			},
 			{
@@ -190,11 +197,12 @@ func Test_server_approveFreight(t *testing.T) {
 				serverSetup:    allowAll,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
-					require.Equal(
-						t,
-						[][]any{{testProject.Name, testStageName, testFreight.Alias}},
-						byAliasStorage.CallsTo("ApproveFreight"),
-					)
+					args := byNameStorage.CallsTo("ApproveFreight")
+					require.Len(t, args, 1)
+					require.Len(t, args[0], 4)
+					require.Equal(t, args[0][0], testProject.Name)
+					require.Equal(t, args[0][1], testStageName)
+					require.Equal(t, args[0][2], testFreight.Alias)
 				},
 			},
 		},
@@ -294,7 +302,7 @@ func Test_server_approveFreight_noFreightsStatusPatchRequired(t *testing.T) {
 	}
 	url := "/v1beta1/projects/" + testProject.Name + "/freight/" + testFreight.Name + "/approve?stage="
 
-	approves := func(context.Context, string, string, string) error {
+	approves := func(context.Context, string, string, string, time.Time) error {
 		return nil
 	}
 	allowedStorage := &mockFreightStorage{ApproveFreightFun: approves}
@@ -321,11 +329,12 @@ func Test_server_approveFreight_noFreightsStatusPatchRequired(t *testing.T) {
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
-					require.Equal(
-						t,
-						[][]any{{testProject.Name, testStageName, testFreight.Name}},
-						allowedStorage.CallsTo("ApproveFreight"),
-					)
+					args := allowedStorage.CallsTo("ApproveFreight")
+					require.Len(t, args, 1)
+					require.Len(t, args[0], 4)
+					require.Equal(t, args[0][0], testProject.Name)
+					require.Equal(t, args[0][1], testStageName)
+					require.Equal(t, args[0][2], testFreight.Name)
 				},
 			},
 			{

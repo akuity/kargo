@@ -6133,6 +6133,9 @@
     },
     "MarkFreightsCurrentlyInStageRequest": {
       "type": "object",
+      "required": [
+        "syncTime"
+      ],
       "properties": {
         "freightNames": {
           "description": "FreightNames is a list of names of freights to be marked as current in stage",
@@ -6140,11 +6143,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "syncTime": {
+          "description": "SyncTimestamp is a time at which freight became current in stage",
+          "type": "string"
         }
       }
     },
     "MarkFreightsVerifiedInStageRequest": {
       "type": "object",
+      "required": [
+        "verifiedAt"
+      ],
       "properties": {
         "freightNames": {
           "description": "FreightNames is a list of names of freights to be marked as verified in stage",

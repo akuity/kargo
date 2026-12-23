@@ -44,7 +44,7 @@ func TestSyncFreight_metrics(t *testing.T) {
 		GetFreightFun: func(context.Context, string, string) (*kargoapi.Freight, error) {
 			return getFreight, nil
 		},
-		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 			return nil
 		},
 		MarkFreightsVerifiedInStageFun: func(

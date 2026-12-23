@@ -8,6 +8,7 @@ sql:
       package: database
       out: pkg/database
       sql_package: pgx/v5
+      omit_unused_structs: true
       # Row structs are named *Row so they are not mistaken for the API
       # types of the same name; a store layer converts between the two.
       rename:
@@ -20,9 +21,7 @@ sql:
         promotion_rollout_target: PromotionRolloutTargetRow
         promotion_rollout_freight: PromotionRolloutFreightRow
         freight: FreightRow
-        freight_current_stage: FreightCurrentStageRow
-        freight_verified_stage: FreightVerifiedStageRow
-        freight_approved_stage: FreightApprovedStageRow
+        freight_stage: FreightStageRow
       overrides:
       # Labels are a string map and params an object of opaque JSON values,
       # both enforced by the schema. pgx encodes and decodes JSONB through

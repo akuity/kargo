@@ -11,20 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type FreightApprovedStageRow struct {
-	FreightID   uuid.UUID
-	ProjectName string
-	StageName   string
-	ApprovedAt  time.Time
-}
-
-type FreightCurrentStageRow struct {
-	FreightID   uuid.UUID
-	ProjectName string
-	StageName   string
-	Since       time.Time
-}
-
 type FreightRow struct {
 	ID            uuid.UUID
 	ProjectName   string
@@ -40,12 +26,14 @@ type FreightRow struct {
 	Metadata      json.RawMessage
 }
 
-type FreightVerifiedStageRow struct {
-	FreightID   uuid.UUID
-	ProjectName string
-	StageName   string
-	VerifiedAt  time.Time
-	LongestSoak *time.Duration
+type FreightStageRow struct {
+	FreightID    uuid.UUID
+	ProjectName  string
+	StageName    string
+	CurrentSince *time.Time
+	VerifiedAt   *time.Time
+	LongestSoak  time.Duration
+	ApprovedAt   *time.Time
 }
 
 type ProjectRow struct {
@@ -53,13 +41,6 @@ type ProjectRow struct {
 	Name      string
 	CreatedAt time.Time
 	SyncedAt  time.Time
-}
-
-type PromotionFreightRow struct {
-	PromotionID string
-	OriginKind  string
-	OriginName  string
-	FreightName string
 }
 
 type PromotionRolloutFreightRow struct {
@@ -90,11 +71,6 @@ type PromotionRolloutRow struct {
 	StageID          string
 	AbortRequestedAt *time.Time
 	AbortRequestedBy string
-}
-
-type PromotionRolloutTargetRow struct {
-	PromotionRolloutID uuid.UUID
-	TargetID           uuid.UUID
 }
 
 type PromotionRow struct {

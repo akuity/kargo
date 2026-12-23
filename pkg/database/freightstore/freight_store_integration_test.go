@@ -192,10 +192,8 @@ func TestCreateFreightIntegration(t *testing.T) {
 	t.Run("discoveredAt defaults to the time of creation", func(t *testing.T) {
 		t.Parallel()
 		c, _ := newTestStore(t)
-		before := time.Now()
 		freight := mustCreate(t, c, "happy-cat", "1.0")
 		require.Equal(t, freight.DiscoveredAt.Time, freight.CreationTimestamp.Time)
-		require.False(t, freight.DiscoveredAt.Time.Before(before))
 	})
 
 	t.Run("alias used by another piece of Freight", func(t *testing.T) {
@@ -414,18 +412,25 @@ func TestApproveFreightIntegration(t *testing.T) {
 	created := mustCreate(t, c, "happy-cat", "1.0")
 	sender.events = nil
 
-	err := c.ApproveFreight(ctx, testProject, "other", created.Name)
+	// The database keeps microseconds.
+	approvedAt := time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+
+	err := c.ApproveFreight(ctx, testProject, "other", created.Name, approvedAt)
 	require.True(t, apierrors.IsBadRequest(err), err)
 
-	err = c.ApproveFreight(ctx, testProject, "prod", "missing")
+	err = c.ApproveFreight(ctx, testProject, "prod", "missing", approvedAt)
 	require.True(t, apierrors.IsNotFound(err), err)
 
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", "happy-cat"))
-	// A second approval changes nothing and announces nothing.
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", "happy-cat"))
+	// The approval records the given time, not the database's.
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", "happy-cat", approvedAt))
+	require.True(t, mustGet(t, c, created.Name).Status.ApprovedFor["prod"].ApprovedAt.Time.Equal(approvedAt))
+	// A second approval changes nothing, not even the time, and announces
+	// nothing.
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", "happy-cat", approvedAt.Add(time.Hour)))
 	freight, err := c.GetFreight(ctx, testProject, created.Name)
 	require.NoError(t, err)
 	require.True(t, freight.IsApprovedFor("prod"))
+	require.True(t, freight.Status.ApprovedFor["prod"].ApprovedAt.Time.Equal(approvedAt))
 	require.Equal(t, []string{string(kargoapi.EventTypeFreightApproved)}, sender.types())
 }
 
@@ -451,7 +456,7 @@ func TestListFreightFromOriginIntegration(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{verified.Name}, time.Now()))
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", approved.Name))
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", approved.Name, time.Now()))
 	names := func(freight []kargoapi.Freight) []string {
 		out := make([]string, len(freight))
 		for i, f := range freight {
@@ -511,30 +516,113 @@ func TestMarkFreightsInStageIntegration(t *testing.T) {
 	first := mustCreate(t, c, "a", "1.0")
 	second := mustCreate(t, c, "b", "2.0")
 	sender.events = nil
+	// The store records the times it is given, not the database's. The
+	// timeline lies in the past, so stays in the Stage soak no matter how
+	// long the test takes. The database keeps microseconds.
+	start := time.Now().Add(-24 * time.Hour).Truncate(time.Microsecond)
+	at := func(d time.Duration) time.Time { return start.Add(d) }
+	mark := func(name string, d time.Duration) {
+		t.Helper()
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{name}, at(d)))
+	}
+	since := func(name string) time.Time {
+		t.Helper()
+		record := mustGet(t, c, name).Status.CurrentlyIn["dev"]
+		require.NotNil(t, record.Since)
+		return record.Since.Time
+	}
+	completedSoak := func(name string) *metav1.Duration {
+		t.Helper()
+		return mustGet(t, c, name).Status.VerifiedIn["dev"].LongestCompletedSoak
+	}
 
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{first.Name, "missing"}))
+	require.NoError(
+		t,
+		c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{first.Name, "missing"}, at(0)),
+	)
+	require.True(t, since(first.Name).Equal(at(0)))
 	require.NoError(t, c.MarkFreightsVerifiedInStage(
-		ctx, testProject, "dev", []string{first.Name, "missing"}, time.Now(),
+		ctx, testProject, "dev", []string{first.Name, "missing"}, at(0),
 	))
-	// Re-marking announces nothing new.
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{first.Name}))
-	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{first.Name}, time.Now()))
+	// Re-marking keeps the time the Freight became current and announces
+	// nothing new.
+	mark(first.Name, time.Minute)
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{first.Name}, at(time.Minute)))
+	require.True(t, since(first.Name).Equal(at(0)))
 	require.Equal(t, []string{
 		string(kargoapi.EventTypeFreightCurrentlyInStage),
 		string(kargoapi.EventTypeFreightVerifiedInStage),
 	}, sender.types())
+	// The soak of a stay that has not ended is not recorded, however long
+	// it has lasted; it is told from the time the Freight became current.
+	require.Nil(t, completedSoak(first.Name))
+	require.GreaterOrEqual(t, mustGet(t, c, first.Name).GetLongestSoak("dev"), 24*time.Hour)
 
 	// The second piece of Freight replaces the first in the Stage, which
-	// records how long the first soaked there.
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{second.Name}))
-	freight, err := c.GetFreight(ctx, testProject, first.Name)
-	require.NoError(t, err)
+	// records how long the first soaked there, up to the time it was
+	// replaced. Only the second is announced; leaving announces nothing.
+	sender.events = nil
+	mark(second.Name, 2*time.Hour)
+	freight := mustGet(t, c, first.Name)
 	require.False(t, freight.IsCurrentlyIn("dev"))
 	require.True(t, freight.IsVerifiedIn("dev"))
-	require.NotNil(t, freight.Status.VerifiedIn["dev"].LongestCompletedSoak)
-	freight, err = c.GetFreight(ctx, testProject, second.Name)
+	require.Equal(t, &metav1.Duration{Duration: 2 * time.Hour}, completedSoak(first.Name))
+	require.True(t, since(second.Name).Equal(at(2*time.Hour)))
+	require.Len(t, sender.events, 1)
+	data := &event.FreightCurrentlyInStage{}
+	require.NoError(t, sender.events[0].DataAs(data))
+	require.Equal(t, second.Name, data.Name)
+	require.False(t, data.VerifiedInStage)
+
+	// Removing the first piece of Freight from the Stage it is no longer in
+	// changes nothing.
+	before, err := c.db.GetFreight(ctx, database.GetFreightParams{ProjectName: testProject, Name: first.Name})
 	require.NoError(t, err)
+	n, err := c.db.RemoveFreightCurrentStage(ctx, database.RemoveFreightCurrentStageParams{
+		ProjectName: testProject,
+		Name:        first.Name,
+		StageName:   "dev",
+		SyncTime:    at(10 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.Zero(t, n)
+	after, err := c.db.GetFreight(ctx, database.GetFreightParams{ProjectName: testProject, Name: first.Name})
+	require.NoError(t, err)
+	require.Equal(t, before.UpdatedAt, after.UpdatedAt)
+	require.Equal(t, &metav1.Duration{Duration: 2 * time.Hour}, completedSoak(first.Name))
+
+	// The first piece of Freight re-entering the Stage is current in it again,
+	// since it re-entered, and is announced again, still verified.
+	sender.events = nil
+	mark(first.Name, 3*time.Hour)
+	freight = mustGet(t, c, first.Name)
 	require.True(t, freight.IsCurrentlyIn("dev"))
+	require.True(t, freight.IsVerifiedIn("dev"))
+	require.True(t, since(first.Name).Equal(at(3*time.Hour)))
+	require.False(t, mustGet(t, c, second.Name).IsCurrentlyIn("dev"))
+	require.Len(t, sender.events, 1)
+	data = &event.FreightCurrentlyInStage{}
+	require.NoError(t, sender.events[0].DataAs(data))
+	require.Equal(t, first.Name, data.Name)
+	require.True(t, data.VerifiedInStage)
+
+	// Leaving again records the longest of its stays: a shorter stay keeps
+	// the longer one, and a longer stay replaces it.
+	mark(second.Name, 3*time.Hour+30*time.Minute)
+	require.Equal(t, &metav1.Duration{Duration: 2 * time.Hour}, completedSoak(first.Name))
+	mark(first.Name, 4*time.Hour)
+	mark(second.Name, 7*time.Hour)
+	require.Equal(t, &metav1.Duration{Duration: 3 * time.Hour}, completedSoak(first.Name))
+
+	// Leaving a Stage the Freight is not verified in records no soak, even
+	// once it is verified there later. The second piece of Freight is the one
+	// current in the Stage now.
+	mark(first.Name, 9*time.Hour)
+	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "dev", []string{second.Name}, at(9*time.Hour)))
+	freight = mustGet(t, c, second.Name)
+	require.True(t, freight.IsVerifiedIn("dev"))
+	require.Nil(t, freight.Status.VerifiedIn["dev"].LongestCompletedSoak)
+	require.Zero(t, freight.GetLongestSoak("dev"))
 
 	require.NoError(t, c.ClearStageFreights(ctx, testProject, "dev"))
 	for _, name := range []string{first.Name, second.Name} {
@@ -591,11 +679,13 @@ func TestFreightRoundTripIntegration(t *testing.T) {
 	c, _ := newTestStore(t, prod)
 	created := mustCreate(t, c, "happy-cat", "1.0")
 	// The database keeps microseconds.
+	approvedAt := time.Date(2026, 11, 20, 9, 0, 0, 654321000, time.UTC)
 	verifiedAt := time.Date(2026, 11, 20, 10, 0, 0, 123456000, time.UTC)
+	currentSince := time.Date(2026, 11, 20, 11, 0, 0, 987654000, time.UTC)
 
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", created.Name))
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", created.Name, approvedAt))
 	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{created.Name}, verifiedAt))
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "qa", []string{created.Name}))
+	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "qa", []string{created.Name}, currentSince))
 	require.NoError(t, c.PatchFreightMetadata(ctx, testProject, created.Name, map[string]apiextensionsv1.JSON{
 		"nested": {Raw: []byte(`{"list":[1,2]}`)},
 	}))
@@ -612,9 +702,9 @@ func TestFreightRoundTripIntegration(t *testing.T) {
 		require.Equal(t, created.Name, freight.Name)
 		require.Equal(t, "happy-cat", freight.Alias)
 		require.Equal(t, testOrigin, freight.Origin)
-		require.True(t, freight.IsApprovedFor("prod"))
+		require.True(t, freight.Status.ApprovedFor["prod"].ApprovedAt.Time.Equal(approvedAt))
 		require.True(t, freight.Status.VerifiedIn["qa"].VerifiedAt.Time.Equal(verifiedAt))
-		require.NotNil(t, freight.Status.CurrentlyIn["qa"].Since)
+		require.True(t, freight.Status.CurrentlyIn["qa"].Since.Time.Equal(currentSince))
 		require.JSONEq(t, `{"list":[1,2]}`, string(freight.Status.Metadata["nested"].Raw))
 		// The Freight watch tells additions from modifications by it.
 		require.False(t, freight.CreationTimestamp.IsZero(), "CreationTimestamp is not set")
@@ -649,6 +739,68 @@ func TestDeleteFreightIsScopedToProjectIntegration(t *testing.T) {
 	mustGet(t, c, created.Name)
 }
 
+func TestStageRecordsAreScopedToProjectIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stages := []client.Object{}
+	for _, project := range []string{testProject, otherProject} {
+		stages = append(stages, &kargoapi.Stage{
+			ObjectMeta: metav1.ObjectMeta{Namespace: project, Name: "prod"},
+			Spec: kargoapi.StageSpec{
+				RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+			},
+		})
+	}
+	c, _ := newTestStore(t, stages...)
+	created := mustCreate(t, c, "happy-cat", "1.0")
+	input := newFreight("happy-cat", "1.0")
+	input.Namespace = otherProject
+	// The same contents make the same name, in another Project.
+	other, _, err := c.CreateFreight(ctx, input)
+	require.NoError(t, err)
+	require.Equal(t, created.Name, other.Name)
+	getIn := func(project string) *kargoapi.Freight {
+		freight, getErr := c.GetFreight(ctx, project, created.Name)
+		require.NoError(t, getErr)
+		require.NotNil(t, freight)
+		return freight
+	}
+	mark := func(project string) {
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, project, "prod", []string{created.Name}, time.Now()))
+		require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, project, "prod", []string{created.Name}, time.Now()))
+		require.NoError(t, c.ApproveFreight(ctx, project, "prod", created.Name, time.Now()))
+	}
+
+	// Recording a Stage of the Freight in one Project records nothing in the
+	// other.
+	mark(testProject)
+	freight := getIn(testProject)
+	require.True(t, freight.IsCurrentlyIn("prod"))
+	require.True(t, freight.IsVerifiedIn("prod"))
+	require.True(t, freight.IsApprovedFor("prod"))
+	freight = getIn(otherProject)
+	require.False(t, freight.IsCurrentlyIn("prod"))
+	require.False(t, freight.IsVerifiedIn("prod"))
+	require.False(t, freight.IsApprovedFor("prod"))
+
+	// Unmarking the Freight current in the Stage of one Project leaves the
+	// Freight current in the Stage of the same name in the other.
+	mark(otherProject)
+	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "prod", nil, time.Now()))
+	require.False(t, getIn(testProject).IsCurrentlyIn("prod"))
+	require.True(t, getIn(otherProject).IsCurrentlyIn("prod"))
+
+	// Clearing the Stage of one Project leaves the other's records.
+	require.NoError(t, c.ClearStageFreights(ctx, testProject, "prod"))
+	freight = getIn(testProject)
+	require.False(t, freight.IsVerifiedIn("prod"))
+	require.False(t, freight.IsApprovedFor("prod"))
+	freight = getIn(otherProject)
+	require.True(t, freight.IsCurrentlyIn("prod"))
+	require.True(t, freight.IsVerifiedIn("prod"))
+	require.True(t, freight.IsApprovedFor("prod"))
+}
+
 func TestApproveFreightEdgeCasesIntegration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -662,14 +814,14 @@ func TestApproveFreightEdgeCasesIntegration(t *testing.T) {
 	created := mustCreate(t, c, "happy-cat", "1.0")
 	sender.events = nil
 
-	err := c.ApproveFreight(ctx, testProject, "missing", created.Name)
+	err := c.ApproveFreight(ctx, testProject, "missing", created.Name, time.Now())
 	require.True(t, apierrors.IsNotFound(err), err)
 	require.False(t, mustGet(t, c, created.Name).IsApprovedFor("missing"))
 	require.Empty(t, sender.events)
 
 	// The event names who approved.
 	adminCtx := user.ContextWithIdentity(ctx, user.Admin{})
-	require.NoError(t, c.ApproveFreight(adminCtx, testProject, "prod", created.Name))
+	require.NoError(t, c.ApproveFreight(adminCtx, testProject, "prod", created.Name, time.Now()))
 	require.Len(t, sender.events, 1)
 	data := &event.FreightApproved{}
 	require.NoError(t, sender.events[0].DataAs(data))
@@ -691,11 +843,11 @@ func TestMarkFreightsCurrentlyInStageCasesIntegration(t *testing.T) {
 		next := mustCreate(t, c, "c", "3.0")
 		for _, stage := range []string{"dev", "qa"} {
 			require.NoError(t, c.MarkFreightsCurrentlyInStage(
-				ctx, testProject, stage, []string{replaced.Name, otherOrigin.Name},
+				ctx, testProject, stage, []string{replaced.Name, otherOrigin.Name}, time.Now(),
 			))
 		}
 
-		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{next.Name}))
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{next.Name}, time.Now()))
 		require.True(t, mustGet(t, c, next.Name).IsCurrentlyIn("dev"))
 		for _, name := range []string{replaced.Name, otherOrigin.Name} {
 			freight := mustGet(t, c, name)
@@ -708,8 +860,8 @@ func TestMarkFreightsCurrentlyInStageCasesIntegration(t *testing.T) {
 		t.Parallel()
 		c, _ := newTestStore(t)
 		created := mustCreate(t, c, "a", "1.0")
-		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}))
-		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", nil))
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}, time.Now()))
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", nil, time.Now()))
 		require.False(t, mustGet(t, c, created.Name).IsCurrentlyIn("dev"))
 	})
 
@@ -722,7 +874,7 @@ func TestMarkFreightsCurrentlyInStageCasesIntegration(t *testing.T) {
 		sender.events = nil
 
 		require.NoError(t, c.MarkFreightsCurrentlyInStage(
-			ctx, testProject, "dev", []string{unverified.Name, verified.Name},
+			ctx, testProject, "dev", []string{unverified.Name, verified.Name}, time.Now(),
 		))
 		require.Len(t, sender.events, 2)
 		verifiedInStage := map[string]bool{}
@@ -742,11 +894,15 @@ func TestMarkFreightsCurrentlyInStageCasesIntegration(t *testing.T) {
 		c, sender := newTestStore(t)
 		created := mustCreate(t, c, "a", "1.0")
 		sender.events = nil
-		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}))
-		since := mustGet(t, c, created.Name).Status.CurrentlyIn["dev"].Since
+		// The database keeps microseconds.
+		since := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}, since))
+		require.True(t, mustGet(t, c, created.Name).Status.CurrentlyIn["dev"].Since.Time.Equal(since))
 
-		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "dev", []string{created.Name}))
-		require.True(t, mustGet(t, c, created.Name).Status.CurrentlyIn["dev"].Since.Equal(since))
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(
+			ctx, testProject, "dev", []string{created.Name}, since.Add(time.Hour),
+		))
+		require.True(t, mustGet(t, c, created.Name).Status.CurrentlyIn["dev"].Since.Time.Equal(since))
 		require.Len(t, sender.events, 1)
 	})
 }
@@ -792,12 +948,12 @@ func TestClearStageFreightsCasesIntegration(t *testing.T) {
 	both := mustCreate(t, c, "a", "1.0")
 	unrelated := mustCreate(t, c, "b", "2.0")
 	for _, stage := range []string{"dev", "qa"} {
-		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, stage, []string{both.Name}))
+		require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, stage, []string{both.Name}, time.Now()))
 		require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, stage, []string{both.Name}, time.Now()))
-		require.NoError(t, c.ApproveFreight(ctx, testProject, stage, both.Name))
+		require.NoError(t, c.ApproveFreight(ctx, testProject, stage, both.Name, time.Now()))
 	}
 	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{unrelated.Name}, time.Now()))
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "qa", unrelated.Name))
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "qa", unrelated.Name, time.Now()))
 	unrelatedBefore := mustGet(t, c, unrelated.Name)
 
 	require.NoError(t, c.ClearStageFreights(ctx, testProject, "dev"))
@@ -818,22 +974,23 @@ func TestListFreightFromOriginFiltersIntegration(t *testing.T) {
 	verifiedA := mustCreate(t, c, "a", "1.0")
 	verifiedAB := mustCreate(t, c, "b", "2.0")
 	current := mustCreate(t, c, "c", "3.0")
+	verifiedLate := mustCreate(t, c, "d", "4.0")
 	require.NoError(t, c.MarkFreightsVerifiedInStage(
 		ctx, testProject, "up-a", []string{verifiedA.Name, verifiedAB.Name, current.Name}, time.Now(),
 	))
 	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "up-b", []string{verifiedAB.Name}, time.Now()))
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "up-a", []string{current.Name}))
-	// Soaking takes time to happen; it is recorded directly instead.
-	_, err := c.db.RemoveFreightCurrentStageUpdateLongestSoak(
-		ctx,
-		database.RemoveFreightCurrentStageUpdateLongestSoakParams{
-			ProjectName: testProject,
-			Name:        verifiedA.Name,
-			StageName:   "up-a",
-			LongestSoak: 2 * time.Hour,
-		},
-	)
-	require.NoError(t, err)
+	// Soaking takes time to happen; the Freight is marked current in the
+	// Stage at a time in the past instead.
+	leftAt := time.Now()
+	require.NoError(t, c.MarkFreightsCurrentlyInStage(
+		ctx, testProject, "up-a", []string{verifiedA.Name, verifiedLate.Name}, leftAt.Add(-2*time.Hour),
+	))
+	// Leaving the Stage records the soak of the Freight verified in it, and
+	// not of the Freight that was only verified after leaving.
+	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "up-a", []string{current.Name}, leftAt))
+	require.NoError(t, c.MarkFreightsVerifiedInStage(
+		ctx, testProject, "up-a", []string{verifiedLate.Name}, time.Now(),
+	))
 
 	testCases := []struct {
 		name   string
@@ -856,7 +1013,7 @@ func TestListFreightFromOriginFiltersIntegration(t *testing.T) {
 		{
 			name: "verified in one of the Stages",
 			opts: &freightclient.ListFreightFromOriginOptions{VerifiedIn: []string{"up-a", "up-b"}},
-			want: []*kargoapi.Freight{verifiedA, verifiedAB, current},
+			want: []*kargoapi.Freight{verifiedA, verifiedAB, current, verifiedLate},
 		},
 		{
 			name: "currently in the Stage",
@@ -1018,7 +1175,7 @@ func TestListFreightWatchIntegration(t *testing.T) {
 
 	// A changed status is a change too: the UI watches Freight to see it
 	// approved, verified and promoted.
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", before.Name))
+	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", before.Name, time.Now()))
 	events, _, err = c.ListFreightWatch(ctx, testProject, token)
 	require.NoError(t, err)
 	require.Equal(

@@ -461,22 +461,30 @@ func TestMarkFreightsCurrentlyInStage(t *testing.T) {
 	c, err := NewClient(t.Context(), validConfig(server.URL), cp.config())
 	require.NoError(t, err)
 
-	t.Run("sends the Freight names for the Stage", func(t *testing.T) {
-		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "test", []string{"fr-1", "fr-2"})
+	t.Run("sends the Freight names and sync time", func(t *testing.T) {
+		syncTime := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "test", []string{"fr-1", "fr-2"}, syncTime)
 		require.NoError(t, err)
 		require.Equal(t, "test", gotStage)
-		require.JSONEq(t, `{"freightNames":["fr-1","fr-2"]}`, gotBody)
+		require.JSONEq(t, `{"freightNames":["fr-1","fr-2"],"syncTime":"2026-11-20T10:00:00Z"}`, gotBody)
 	})
-	t.Run("sends an empty request for no Freight", func(t *testing.T) {
+	t.Run("sends the sync time in UTC", func(t *testing.T) {
+		syncTime := time.Date(2026, 11, 20, 12, 0, 0, 0, time.FixedZone("UTC+2", 2*60*60))
+		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "test", []string{"fr-1"}, syncTime)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"freightNames":["fr-1"],"syncTime":"2026-11-20T10:00:00Z"}`, gotBody)
+	})
+	t.Run("sends an empty list for no Freight", func(t *testing.T) {
 		// An empty list asks the API server to unmark all Freight currently in
 		// the Stage.
-		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "test", nil)
+		syncTime := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "test", nil, syncTime)
 		require.NoError(t, err)
 		require.Equal(t, "test", gotStage)
-		require.JSONEq(t, `{}`, gotBody)
+		require.JSONEq(t, `{"syncTime":"2026-11-20T10:00:00Z"}`, gotBody)
 	})
 	t.Run("surfaces the server's error", func(t *testing.T) {
-		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "missing", []string{"fr-1"})
+		err := c.MarkFreightsCurrentlyInStage(t.Context(), "demo", "missing", []string{"fr-1"}, time.Now())
 		require.Error(t, err)
 		require.ErrorContains(t, err, "project not found")
 	})
@@ -571,10 +579,10 @@ func TestMarkFreightsVerifiedInStage(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, `{"freightNames":["fr-1"],"verifiedAt":"2026-11-20T10:00:00Z"}`, gotBody)
 	})
-	t.Run("omits a zero verification time", func(t *testing.T) {
+	t.Run("sends a zero verification time", func(t *testing.T) {
 		err := c.MarkFreightsVerifiedInStage(t.Context(), "demo", "test", []string{"fr-1"}, time.Time{})
 		require.NoError(t, err)
-		require.JSONEq(t, `{"freightNames":["fr-1"]}`, gotBody)
+		require.JSONEq(t, `{"freightNames":["fr-1"],"verifiedAt":"0001-01-01T00:00:00Z"}`, gotBody)
 	})
 	t.Run("surfaces the server's error", func(t *testing.T) {
 		err := c.MarkFreightsVerifiedInStage(t.Context(), "demo", "missing", []string{"fr-1"}, time.Time{})

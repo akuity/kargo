@@ -347,7 +347,7 @@ func TestControlFlowStageReconciler_Reconcile(t *testing.T) {
 				) ([]kargoapi.Freight, error) {
 					return nil, tt.listErr
 				},
-				MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+				MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 					return nil
 				},
 				MarkFreightsVerifiedInStageFun: func(
@@ -736,6 +736,7 @@ func TestControlFlowStageReconciler_reconcile(t *testing.T) {
 					_ context.Context,
 					project, stage string,
 					freight []string,
+					_ time.Time,
 				) error {
 					markCalls = append(markCalls, markCall{project, stage, slices.Sorted(slices.Values(freight))})
 					return tt.markErr

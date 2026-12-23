@@ -36,6 +36,7 @@ type MockFreightClient struct {
 		ctx context.Context,
 		project, stage string,
 		freights []string,
+		syncTime time.Time,
 	) error
 	MarkFreightsVerifiedInStageFun func(
 		ctx context.Context,
@@ -91,8 +92,9 @@ func (mock *MockFreightClient) MarkFreightsCurrentlyInStage(
 	ctx context.Context,
 	project, stage string,
 	freights []string,
+	syncTime time.Time,
 ) error {
-	return mock.MarkFreightsCurrentlyInStageFun(ctx, project, stage, freights)
+	return mock.MarkFreightsCurrentlyInStageFun(ctx, project, stage, freights, syncTime)
 }
 func (mock *MockFreightClient) MarkFreightsVerifiedInStage(
 	ctx context.Context,
