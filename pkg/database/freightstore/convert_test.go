@@ -1,6 +1,7 @@
 package freightstore
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -17,7 +18,10 @@ import (
 func TestToAPI(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
+	created := time.Date(2019, 1, 2, 3, 4, 5, 0, time.UTC)
 	discovered := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	updated := time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC)
+	deleted := time.Date(2022, 1, 2, 3, 4, 5, 0, time.UTC)
 	alias := "happy-cat"
 	soak := time.Hour
 	row := func() Freight {
@@ -71,6 +75,36 @@ func TestToAPI(t *testing.T) {
 						Namespace: "demo",
 						Name:      "abc",
 						UID:       types.UID(id.String()),
+					},
+					DiscoveredAt: &metav1.Time{Time: discovered},
+					Origin: kargoapi.FreightOrigin{
+						Kind: kargoapi.FreightOriginKindWarehouse,
+						Name: "wh",
+					},
+				}, freight)
+			},
+		},
+		{
+			name: "timestamps",
+			row: func() Freight {
+				f := row()
+				f.CreatedAt = created
+				f.UpdatedAt = updated
+				f.DeletedAt = &deleted
+				return f
+			},
+			assert: func(t *testing.T, freight *kargoapi.Freight, err error) {
+				require.NoError(t, err)
+
+				resourceVersion := strconv.FormatInt(updated.UTC().UnixMicro(), 10)
+				require.Equal(t, &kargoapi.Freight{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace:         "demo",
+						Name:              "abc",
+						UID:               types.UID(id.String()),
+						CreationTimestamp: metav1.Time{Time: created},
+						DeletionTimestamp: &metav1.Time{Time: deleted},
+						ResourceVersion:   resourceVersion,
 					},
 					DiscoveredAt: &metav1.Time{Time: discovered},
 					Origin: kargoapi.FreightOrigin{

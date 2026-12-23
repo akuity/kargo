@@ -102,7 +102,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 					require.Equal(t, http.StatusOK, w.Code)
 					require.Equal(
 						t,
-						[][]any{{testProject.Name, stageName, []string{"fake-freight"}, syncTime}},
+						[][]any{{testProject.Name, stageName, []string{"fake-freight"}, syncTime.UTC()}},
 						singleStorage.CallsTo("MarkFreightsCurrentlyInStage"),
 					)
 				},
@@ -120,7 +120,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 							testProject.Name,
 							stageName,
 							[]string{"second-freight", "first-freight"},
-							syncTime,
+							syncTime.UTC(),
 						}},
 						multiStorage.CallsTo("MarkFreightsCurrentlyInStage"),
 					)

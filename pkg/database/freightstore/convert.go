@@ -3,6 +3,7 @@ package freightstore
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,9 +32,7 @@ type artifactsData struct {
 }
 
 // ToAPI presents a stored piece of Freight as the Freight resource the API
-// serves. The row's id is the UID. Of the metadata, only the namespace, name
-// and UID are set: the database keeps no labels or annotations, and nothing
-// that tracks the row's versions.
+// serves.
 func toAPI(freight Freight) (*kargoapi.Freight, error) {
 	var artifacts artifactsData
 	if err := json.Unmarshal([]byte(freight.ArtifactsData), &artifacts); err != nil {
@@ -81,6 +80,15 @@ func toAPI(freight Freight) (*kargoapi.Freight, error) {
 		}
 	}
 
+	// Watch mechanisms rely on resourceVersion to order ADDED and MODIFIED events.
+	// TODO: this needs to be removed together with using ObjectMeta in Freight when
+	// transitioning to different API types
+	resourceVersion := strconv.FormatInt(freight.UpdatedAt.UTC().UnixMicro(), 10)
+	// This is for convenience in testing mostly.
+	if freight.UpdatedAt.IsZero() {
+		resourceVersion = ""
+	}
+
 	return &kargoapi.Freight{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace:         freight.ProjectName,
@@ -88,6 +96,7 @@ func toAPI(freight Freight) (*kargoapi.Freight, error) {
 			UID:               types.UID(freight.ID.String()),
 			CreationTimestamp: metav1.Time{Time: freight.CreatedAt},
 			DeletionTimestamp: deleteTimestamp,
+			ResourceVersion:   resourceVersion,
 		},
 		Alias:        alias,
 		DiscoveredAt: &metav1.Time{Time: freight.DiscoveredAt},

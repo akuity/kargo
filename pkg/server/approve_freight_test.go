@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 
@@ -54,9 +53,6 @@ func Test_server_approveFreight(t *testing.T) {
 		}
 	}
 
-	approveTime := time.Now().UTC()
-	approveTimestamp := strconv.FormatInt(approveTime.UnixMicro(), 10)
-
 	approves := func(context.Context, string, string, string, time.Time) error {
 		return nil
 	}
@@ -71,7 +67,6 @@ func Test_server_approveFreight(t *testing.T) {
 	forbiddenStorage := &mockFreightStorage{ApproveFreightFun: approves}
 	byNameStorage := &mockFreightStorage{ApproveFreightFun: approves}
 	byAliasStorage := &mockFreightStorage{ApproveFreightFun: approves}
-	withTimeStorage := &mockFreightStorage{ApproveFreightFun: approves}
 	badRequestStorage := &mockFreightStorage{
 		ApproveFreightFun: func(context.Context, string, string, string, time.Time) error {
 			return apierrors.NewBadRequest("does not request Freight from origin")
@@ -184,9 +179,9 @@ func Test_server_approveFreight(t *testing.T) {
 					args := byNameStorage.CallsTo("ApproveFreight")
 					require.Len(t, args, 1)
 					require.Len(t, args[0], 4)
-					require.Equal(t, args[0][0], testProject.Name)
-					require.Equal(t, args[0][1], testStageName)
-					require.Equal(t, args[0][2], testFreight.Name)
+					require.Equal(t, testProject.Name, args[0][0])
+					require.Equal(t, testStageName, args[0][1])
+					require.Equal(t, testFreight.Name, args[0][2])
 				},
 			},
 			{
@@ -197,12 +192,12 @@ func Test_server_approveFreight(t *testing.T) {
 				serverSetup:    allowAll,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
-					args := byNameStorage.CallsTo("ApproveFreight")
+					args := byAliasStorage.CallsTo("ApproveFreight")
 					require.Len(t, args, 1)
 					require.Len(t, args[0], 4)
-					require.Equal(t, args[0][0], testProject.Name)
-					require.Equal(t, args[0][1], testStageName)
-					require.Equal(t, args[0][2], testFreight.Alias)
+					require.Equal(t, testProject.Name, args[0][0])
+					require.Equal(t, testStageName, args[0][1])
+					require.Equal(t, testFreight.Alias, args[0][2])
 				},
 			},
 		},

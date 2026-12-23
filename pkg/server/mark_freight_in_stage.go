@@ -49,7 +49,7 @@ func (s *server) markFreightsCurrentlyInStage(c *gin.Context) {
 		return
 	}
 
-	syncTime := req.SyncTime.Time
+	syncTime := req.SyncTime.Time.UTC()
 
 	// The authorizing client runs a SubjectAccessReview for patch on
 	// freights/status, which is the authorization decision for this write.
@@ -94,7 +94,7 @@ func (s *server) markFreightsVerifiedInStage(c *gin.Context) {
 		return
 	}
 
-	verifiedAtTime := req.VerifiedAt.Time
+	verifiedAtTime := req.VerifiedAt.Time.UTC()
 
 	if err := s.authorize(ctx, can.Update().Freight(project, "")); err != nil {
 		_ = c.Error(err)
