@@ -664,11 +664,13 @@ func TestListPullRequests(t *testing.T) {
 		},
 		{
 			name: "returns converted pull requests",
-			opts: &gitprovider.ListPullRequestOptions{State: gitprovider.PullRequestStateOpen},
+			opts: &gitprovider.ListPullRequestOptions{HeadBranch: "feature", BaseBranch: "main"},
 			mockClient: &mockAzureGitClient{
 				getPullRequestsFn: func(
-					context.Context, adogit.GetPullRequestsArgs,
+					_ context.Context, args adogit.GetPullRequestsArgs,
 				) (*[]adogit.GitPullRequest, error) {
+					require.Equal(t, "refs/heads/feature", *args.SearchCriteria.SourceRefName)
+					require.Equal(t, "refs/heads/main", *args.SearchCriteria.TargetRefName)
 					return &[]adogit.GitPullRequest{
 						{
 							PullRequestId: ptr.To(42),
