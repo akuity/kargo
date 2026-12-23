@@ -33,6 +33,7 @@ export type FreightTab = {
   component: (props: FreightTabComponentProps) => React.ReactNode;
   label: string;
   icon?: React.ReactNode;
+  iconDefinition?: IconDefinition;
 };
 
 export type LayoutExtension = {
