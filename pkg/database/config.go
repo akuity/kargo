@@ -44,6 +44,27 @@ type Config struct {
 	// longer than the slowest migration, since that is exactly what a waiting
 	// runner is waiting on.
 	MigrationLockTimeout time.Duration `envconfig:"DATABASE_MIGRATION_LOCK_TIMEOUT" default:"1h"`
+	// MuxConns is the number of pipelined connections the API server shares
+	// among all queries. Zero uses the pool instead. It needs a direct
+	// connection to PostgreSQL, not one through a pooler such as PgBouncer.
+	MuxConns int `envconfig:"DATABASE_MUX_CONNS" default:"0"`
+	// MuxStatementTimeout is the statement_timeout of each mux connection. A
+	// query on a shared connection delays every query written after it, so
+	// the server ends one that runs longer than this. Zero leaves the
+	// server's setting.
+	MuxStatementTimeout time.Duration `envconfig:"DATABASE_MUX_STATEMENT_TIMEOUT" default:"5s"`
+	// MuxLockTimeout is the lock_timeout of each mux connection. A read that
+	// reaches it runs again on the pool if MuxWritesOnPool is set. Zero leaves
+	// the server's setting.
+	MuxLockTimeout time.Duration `envconfig:"DATABASE_MUX_LOCK_TIMEOUT" default:"2s"`
+	// MuxMaxLifetime is how long a mux connection serves before it is
+	// replaced, give or take 10%. Zero keeps connections until they break.
+	MuxMaxLifetime time.Duration `envconfig:"DATABASE_MUX_MAX_LIFETIME" default:"30m"`
+	// MuxWritesOnPool sends everything but plain SELECTs to the pool, so a
+	// write waiting on a lock never holds up reads. The pool must be
+	// sized for the writes in flight: with few connections, writes queue for
+	// one.
+	MuxWritesOnPool bool `envconfig:"DATABASE_MUX_WRITES_ON_POOL" default:"true"`
 }
 
 // ConfigFromEnv returns a Config populated from environment variables.

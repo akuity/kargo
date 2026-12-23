@@ -195,6 +195,24 @@ func (o *apiOptions) run(ctx context.Context) error {
 		}
 		defer pool.Close()
 		db = database.New(pool)
+		if o.Database.MuxConns > 0 {
+			connString, connErr := o.Database.ConnString()
+			if connErr != nil {
+				return connErr
+			}
+			mux, muxErr := database.NewMux(ctx, connString, "kargo-api", o.Database.MuxConns,
+				database.WithMuxTimeouts(o.Database.MuxStatementTimeout, o.Database.MuxLockTimeout),
+				database.WithMuxMaxLifetime(o.Database.MuxMaxLifetime),
+			)
+			if muxErr != nil {
+				return muxErr
+			}
+			defer mux.Close()
+			db = database.New(mux)
+			if o.Database.MuxWritesOnPool {
+				db = database.New(database.NewReadSplit(mux, pool))
+			}
+		}
 	} else {
 		o.Logger.Info("no database is configured; Targets are unavailable")
 	}
