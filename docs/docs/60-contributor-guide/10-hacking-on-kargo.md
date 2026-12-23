@@ -650,13 +650,15 @@ make db-migrate
 ```
 
 To run the database integration tests, which create and drop their own
-databases on the development server:
+schemas on the development server:
 
 ```shell
 make test-db
 ```
 
-Both target `DATABASE_URL`, which defaults to the development database.
+Both target `DATABASE_URL`, which defaults to the development database. To run
+the tests without Tilt, see
+[Database integration tests](#database-integration-tests).
 
 The subcommand only applies migrations. For inspecting, rolling back, or
 resetting, use the Goose tool directly after configuring your shell:
@@ -779,6 +781,31 @@ and target `DATABASE_URL`, which defaults to the development database:
 ```shell
 make test-db
 ```
+
+To run them without Tilt, start a disposable PostgreSQL in a container with
+`make prepare-db`. It prints a summary of what it started, including the
+container's name and host port, and a single `DATABASE_URL=...` line on
+standard output, which can be passed straight to `make test-db`:
+
+```shell
+make test-db $(make -s prepare-db)
+```
+
+Running `make prepare-db` again reuses the running container. Its data is kept
+in memory only, and `make clean-db` removes it.
+
+:::info
+
+The container is named `kargo-test-db` and listens on a free port that the
+container runtime picks, so it never clashes with the development database on
+port `15432`. Set `TEST_DB_CONTAINER` and `TEST_DB_PORT` to run another
+container, or to pin its port:
+
+```shell
+make prepare-db TEST_DB_CONTAINER=kargo-test-db-2 TEST_DB_PORT=25432
+```
+
+:::
 
 ## Contributing to Documentation
 
