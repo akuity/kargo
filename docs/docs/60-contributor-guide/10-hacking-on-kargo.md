@@ -570,14 +570,17 @@ open indefinitely.
 
 Every component that uses the database finds it through the same settings
 (`DATABASE_URL`, or `DATABASE_HOST` and its companions), which Tilt sets from
-the chart. A component without them runs with the database features off: the
-API server answers Target requests with `501 Not Implemented`. A component
-with them waits, for up to `DATABASE_CONNECT_TIMEOUT`, for the database to
-accept connections and for the schema to reach the version it expects, since
-the migrations usually run alongside it; it refuses to serve against an older
-schema. A controller without `API_SERVER_ADDRESS` (the
-chart leaves it unset when the API server is disabled) fails with
-"API_SERVER_ADDRESS is required".
+the chart. The database is required: the API server, garbage collector, and
+Kubernetes webhooks server refuse to start without these settings, failing
+with "no database is configured", and the chart refuses to render without a
+database. The management controller still starts without them, but mirrors
+nothing. A component with them waits, for up to `DATABASE_CONNECT_TIMEOUT`,
+for the database to accept connections and for the schema to reach the
+version it expects, since the migrations usually run alongside it; it refuses
+to serve against an older schema. A controller without `API_SERVER_ADDRESS`
+fails with "API_SERVER_ADDRESS is required"; the chart refuses to render a
+controller when the API server is disabled and `controller.apiServer.address`
+is not set.
 
 Targets are created, replaced and deleted through `POST`, `PUT` and
 `DELETE` on the same path, with a `Target` resource as the body; the generic

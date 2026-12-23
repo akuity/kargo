@@ -115,8 +115,17 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: is not rendered when there is no database
+  - it: fails when no database is configured
     set:
+      database.postgres.enabled: false
+    template: templates/migrations/job.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: a database is required
+
+  - it: is not rendered without a database when workloads are not installed
+    set:
+      workloads.install: false
       database.postgres.enabled: false
     template: templates/migrations/job.yaml
     asserts:
