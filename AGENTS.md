@@ -52,6 +52,8 @@ make lint                 # Lint everything (Go, charts, UI)
 make format-go            # Auto-format Go code
 make test-unit            # Run unit tests (with -race)
 make test-db              # Run PostgreSQL integration tests against DATABASE_URL (defaults to the dev database)
+make prepare-db           # Start a disposable PostgreSQL container; prints DATABASE_URL=... for test-db
+make clean-db             # Remove the container started by prepare-db
 make build-cli            # Build CLI binary
 make codegen              # Run all code generation
 make hack-build-dev-tools # Build dev container with all tools
@@ -97,7 +99,8 @@ installing prerequisites (cert-manager, Argo CD, Argo Rollouts) idempotently.
 - PostgreSQL: localhost:15432 (kargo/kargo). `make db-shell` opens `psql` in
   the pod; `make db-migrate` applies the embedded migrations via the control
   plane's `migrate` subcommand; `make test-db` runs the database integration
-  tests
+  tests. Without Tilt, `make test-db $(make -s prepare-db)` runs them against
+  a disposable container instead, on a port other than 15432
 - `make hack-tilt-down` to undeploy Kargo (preserves prerequisites)
 - `make hack-kind-down` / `make hack-k3d-down` to destroy the cluster entirely
 
