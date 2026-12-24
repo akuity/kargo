@@ -9,6 +9,7 @@ import (
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/server/watcher"
 )
 
 // @id GetProjectConfig
@@ -57,19 +58,20 @@ func (s *server) watchProjectConfig(c *gin.Context, project string) {
 		return
 	}
 
-	watcher, err := s.watchK8sResources[*kargoapi.ProjectConfig](
+	resourceWatcher, err := watcher.WatchK8sResources[*kargoapi.ProjectConfig](
 		ctx,
+		s.client,
 		&kargoapi.ProjectConfigList{},
 		client.InNamespace(project),
 		client.MatchingFields{"metadata.name": project},
 	)
 	if err != nil {
-		if SendSSEWatchStartError(c, err) {
+		if watcher.SendSSEWatchStartError(c, err) {
 			return
 		}
 		logger.Error(err, "failed to start watch")
 		_ = c.Error(fmt.Errorf("watch project config: %w", err))
 		return
 	}
-	s.watchResources(c, watcher, nil)
+	watcher.WatchResources(c, resourceWatcher, nil)
 }

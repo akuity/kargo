@@ -414,6 +414,7 @@ func (r *ControlFlowStageReconciler) markFreightAsCurrentForStage(
 		stage.Namespace,
 		stage.Name,
 		freightNames,
+		time.Now(),
 	)
 
 	if err != nil {

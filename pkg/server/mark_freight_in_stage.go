@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -16,6 +15,8 @@ import (
 type markFreightsCurrentlyInStageRequest struct {
 	// FreightNames is a list of names of freights to be marked as current in stage
 	FreightNames []string `json:"freightNames,omitempty"`
+	// SyncTimestamp is a time at which freight became current in stage
+	SyncTime metav1.Time `json:"syncTime" validate:"required"`
 } // @name MarkFreightsCurrentlyInStageRequest
 
 // @id MarkFreightsCurrentlyInStage
@@ -48,9 +49,11 @@ func (s *server) markFreightsCurrentlyInStage(c *gin.Context) {
 		return
 	}
 
+	syncTime := req.SyncTime.UTC()
+
 	// The authorizing client runs a SubjectAccessReview for patch on
 	// freights/status, which is the authorization decision for this write.
-	err := s.storageClient.MarkFreightsCurrentlyInStage(ctx, project, stageName, req.FreightNames)
+	err := s.storageClient.MarkFreightsCurrentlyInStage(ctx, project, stageName, req.FreightNames, syncTime)
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -66,7 +69,7 @@ type markFreightsVerifiedInStageRequest struct {
 	FreightNames []string `json:"freightNames,omitempty"`
 	// VerifiedAt is the time at which the Freight was verified in the Stage. It
 	// defaults to the time the request is handled.
-	VerifiedAt *metav1.Time `json:"verifiedAt,omitempty"`
+	VerifiedAt metav1.Time `json:"verifiedAt" validate:"required"`
 } // @name MarkFreightsVerifiedInStageRequest
 
 // @id MarkFreightsVerifiedInStage
@@ -91,10 +94,7 @@ func (s *server) markFreightsVerifiedInStage(c *gin.Context) {
 		return
 	}
 
-	verifiedAtTime := time.Now()
-	if req.VerifiedAt != nil {
-		verifiedAtTime = req.VerifiedAt.Time
-	}
+	verifiedAtTime := req.VerifiedAt.UTC()
 
 	if err := s.authorize(ctx, can.Update().Freight(project, "")); err != nil {
 		_ = c.Error(err)

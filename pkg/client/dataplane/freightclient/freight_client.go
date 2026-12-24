@@ -91,6 +91,7 @@ type FreightClient interface {
 		ctx context.Context,
 		project, stage string,
 		freights []string,
+		syncTime time.Time,
 	) error
 
 	// MarkFreightsVerifiedInStage records that the set of Freights are verified in Stage.

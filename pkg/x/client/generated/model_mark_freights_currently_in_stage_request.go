@@ -12,6 +12,8 @@ package generated
 
 import (
 	"encoding/json"
+	"bytes"
+	"fmt"
 )
 
 // checks if the MarkFreightsCurrentlyInStageRequest type satisfies the MappedNullable interface at compile time
@@ -21,14 +23,19 @@ var _ MappedNullable = &MarkFreightsCurrentlyInStageRequest{}
 type MarkFreightsCurrentlyInStageRequest struct {
 	// FreightNames is a list of names of freights to be marked as current in stage
 	FreightNames []string `json:"freightNames,omitempty"`
+	// SyncTimestamp is a time at which freight became current in stage
+	SyncTime string `json:"syncTime"`
 }
+
+type _MarkFreightsCurrentlyInStageRequest MarkFreightsCurrentlyInStageRequest
 
 // NewMarkFreightsCurrentlyInStageRequest instantiates a new MarkFreightsCurrentlyInStageRequest object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMarkFreightsCurrentlyInStageRequest() *MarkFreightsCurrentlyInStageRequest {
+func NewMarkFreightsCurrentlyInStageRequest(syncTime string) *MarkFreightsCurrentlyInStageRequest {
 	this := MarkFreightsCurrentlyInStageRequest{}
+	this.SyncTime = syncTime
 	return &this
 }
 
@@ -72,6 +79,30 @@ func (o *MarkFreightsCurrentlyInStageRequest) SetFreightNames(v []string) {
 	o.FreightNames = v
 }
 
+// GetSyncTime returns the SyncTime field value
+func (o *MarkFreightsCurrentlyInStageRequest) GetSyncTime() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.SyncTime
+}
+
+// GetSyncTimeOk returns a tuple with the SyncTime field value
+// and a boolean to check if the value has been set.
+func (o *MarkFreightsCurrentlyInStageRequest) GetSyncTimeOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.SyncTime, true
+}
+
+// SetSyncTime sets field value
+func (o *MarkFreightsCurrentlyInStageRequest) SetSyncTime(v string) {
+	o.SyncTime = v
+}
+
 func (o MarkFreightsCurrentlyInStageRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -85,7 +116,45 @@ func (o MarkFreightsCurrentlyInStageRequest) ToMap() (map[string]interface{}, er
 	if !IsNil(o.FreightNames) {
 		toSerialize["freightNames"] = o.FreightNames
 	}
+	toSerialize["syncTime"] = o.SyncTime
 	return toSerialize, nil
+}
+
+func (o *MarkFreightsCurrentlyInStageRequest) UnmarshalJSON(data []byte) (err error) {
+	// This validates that all required properties are included in the JSON object
+	// by unmarshalling the object into a generic map with string keys and checking
+	// that every required field exists as a key in the generic map.
+	requiredProperties := []string{
+		"syncTime",
+	}
+
+	allProperties := make(map[string]interface{})
+
+	err = json.Unmarshal(data, &allProperties)
+
+	if err != nil {
+		return err;
+	}
+
+	for _, requiredProperty := range(requiredProperties) {
+		if _, exists := allProperties[requiredProperty]; !exists {
+			return fmt.Errorf("no value given for required property %v", requiredProperty)
+		}
+	}
+
+	varMarkFreightsCurrentlyInStageRequest := _MarkFreightsCurrentlyInStageRequest{}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(&varMarkFreightsCurrentlyInStageRequest)
+
+	if err != nil {
+		return err
+	}
+
+	*o = MarkFreightsCurrentlyInStageRequest(varMarkFreightsCurrentlyInStageRequest)
+
+	return err
 }
 
 type NullableMarkFreightsCurrentlyInStageRequest struct {

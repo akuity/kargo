@@ -531,6 +531,11 @@ func (r *RegularStageReconciler) reconcile(
 						logger.Error(syncErr, "failed to sync Freight")
 					}
 				}
+				// The pass ends here, so sync Freight now: a verification that
+				// cannot run must not keep the Freight out of currentlyIn.
+				if syncErr := r.syncFreight(ctx, working); syncErr != nil {
+					logger.Error(syncErr, "failed to sync Freight")
+				}
 				// If we have a non-terminal verification for the current Freight,
 				// then we should rely on the watcher to requeue the Stage when the
 				// verification completes.
@@ -1089,7 +1094,7 @@ func SyncFreight(
 	// will be cleaned up, matching previous behavior.
 	// This is mostly safe, because curFreight should only be empty
 	// if the stage has no history or all freights were deleted.
-	err := freightClient.MarkFreightsCurrentlyInStage(ctx, stage.Namespace, stage.Name, currentFreightNames)
+	err := freightClient.MarkFreightsCurrentlyInStage(ctx, stage.Namespace, stage.Name, currentFreightNames, time.Now())
 	if err != nil {
 		return fmt.Errorf(
 			"error marking Freights %v in Stage %q in namespace %q: %w",

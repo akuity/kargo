@@ -213,9 +213,12 @@ func (c *Client) MarkFreightsCurrentlyInStage(
 	ctx context.Context,
 	project, stage string,
 	freights []string,
+	syncTime time.Time,
 ) error {
+	at := syncTime.UTC().Format(time.RFC3339)
 	body := kargogen.MarkFreightsCurrentlyInStageRequest{
 		FreightNames: freights,
+		SyncTime:     at,
 	}
 	resp, err := c.api.CoreAPI.
 		MarkFreightsCurrentlyInStage(
@@ -246,12 +249,10 @@ func (c *Client) MarkFreightsVerifiedInStage(
 	freights []string,
 	verifiedAt time.Time,
 ) error {
+	at := verifiedAt.UTC().Format(time.RFC3339)
 	body := kargogen.MarkFreightsVerifiedInStageRequest{
 		FreightNames: freights,
-	}
-	if !verifiedAt.IsZero() {
-		at := verifiedAt.UTC().Format(time.RFC3339)
-		body.VerifiedAt = &at
+		VerifiedAt:   at,
 	}
 	resp, err := c.api.CoreAPI.
 		MarkFreightsVerifiedInStage(ctx, project, stage).

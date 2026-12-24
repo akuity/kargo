@@ -1,18 +1,13 @@
 package api
 
 import (
-	"context"
 	"crypto/sha1" // nolint:gosec
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/urls"
 )
 
@@ -106,14 +101,4 @@ func artifactHashPart(ref kargoapi.ArtifactReference) string {
 		"%s:%s:%s",
 		ref.ArtifactType, ref.SubscriptionName, ref.Version,
 	)
-}
-
-// TODO: this function needs to be removed when switching controlplane comoponents to DB freightstore
-func GetFreight(
-	ctx context.Context,
-	cl client.Client,
-	namespacedName types.NamespacedName,
-) (*kargoapi.Freight, error) {
-	store := freightstore.NewFreightStore(cl, nil)
-	return store.GetFreight(ctx, namespacedName.Namespace, namespacedName.Name)
 }

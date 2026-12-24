@@ -42,18 +42,36 @@ type AnalysisRunBatchTargetRow struct {
 	FinishedAt         *time.Time
 }
 
+type FreightRow struct {
+	ID            uuid.UUID
+	ProjectName   string
+	Name          string
+	Alias         *string
+	OriginKind    string
+	OriginName    string
+	ArtifactsData string
+	DiscoveredAt  time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	DeletedAt     *time.Time
+	Metadata      json.RawMessage
+}
+
+type FreightStageRow struct {
+	FreightID    uuid.UUID
+	ProjectName  string
+	StageName    string
+	CurrentSince *time.Time
+	VerifiedAt   *time.Time
+	LongestSoak  time.Duration
+	ApprovedAt   *time.Time
+}
+
 type ProjectRow struct {
 	ID        string
 	Name      string
 	CreatedAt time.Time
 	SyncedAt  time.Time
-}
-
-type PromotionFreightRow struct {
-	PromotionID string
-	OriginKind  string
-	OriginName  string
-	FreightName string
 }
 
 type PromotionRolloutFreightRow struct {
@@ -84,11 +102,6 @@ type PromotionRolloutRow struct {
 	StageID          string
 	AbortRequestedAt *time.Time
 	AbortRequestedBy string
-}
-
-type PromotionRolloutTargetRow struct {
-	PromotionRolloutID uuid.UUID
-	TargetID           uuid.UUID
 }
 
 type PromotionRow struct {

@@ -531,7 +531,7 @@ func TestRegularStageReconciler_Reconcile(t *testing.T) {
 				GetFreightFun: func(_ context.Context, _, name string) (*kargoapi.Freight, error) {
 					return byName[name], nil
 				},
-				MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+				MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 					return nil
 				},
 				MarkFreightsVerifiedInStageFun: func(
@@ -731,7 +731,7 @@ func TestRegularStagesReconciler_reconcile(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
+				WithStatusSubresource(&kargoapi.Stage{}).
 				WithIndex(
 					&kargoapi.Promotion{},
 					indexer.PromotionsByStageField,
@@ -770,7 +770,7 @@ func TestRegularStagesReconciler_reconcile(t *testing.T) {
 				GetFreightFun: func(_ context.Context, _, name string) (*kargoapi.Freight, error) {
 					return byName[name], nil
 				},
-				MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+				MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 					return nil
 				},
 				MarkFreightsVerifiedInStageFun: func(
@@ -863,7 +863,7 @@ func TestRegularStageReconciler_Reconcile_concurrentStatusMetadata(t *testing.T)
 				},
 			},
 		}).
-		WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
+		WithStatusSubresource(&kargoapi.Stage{}).
 		WithIndex(
 			&kargoapi.Promotion{},
 			indexer.PromotionsByStageField,
@@ -908,7 +908,7 @@ func TestRegularStageReconciler_Reconcile_concurrentStatusMetadata(t *testing.T)
 	// Stage, and no Warehouse is resolved; a near-empty mock with no available
 	// Freight suffices.
 	mockClient := &testutil.MockFreightClient{
-		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 			return nil
 		},
 		ListFreightFromOriginFun: func(
@@ -2877,6 +2877,7 @@ func TestRegularStageReconciler_syncFreight(t *testing.T) {
 					_ context.Context,
 					project, stage string,
 					freight []string,
+					_ time.Time,
 				) error {
 					markCalls = append(markCalls, markCall{project, stage, slices.Sorted(slices.Values(freight))})
 					return testCase.markErr
@@ -3192,6 +3193,7 @@ func TestRegularStageReconciler_syncFreight_writesPerPromotion(t *testing.T) {
 				_ context.Context,
 				p, s string,
 				f []string,
+				_ time.Time,
 			) error {
 				*order = append(*order, "current")
 				*markCalls = append(*markCalls, markCall{p, s, f})
@@ -6463,7 +6465,7 @@ func TestRegularStageReconciler_autoPromoteFreight(t *testing.T) {
 			builder := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithObjects(objects...).
-				WithStatusSubresource(&kargoapi.Stage{}, &kargoapi.Freight{}).
+				WithStatusSubresource(&kargoapi.Stage{}).
 				WithInterceptorFuncs(tt.interceptor).
 				WithIndex(
 					&kargoapi.Promotion{},

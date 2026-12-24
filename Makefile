@@ -94,7 +94,7 @@ format-go:
 		for mod in $$(find . -maxdepth 5 -type f -name 'go.mod' | grep -v tools); do \
 			echo "Fixing $$(dirname $${mod}) ..."; \
 			cd $$(dirname $${mod}); \
-			$(GOLANGCI_LINT) run --fix --config $(CURDIR)/.golangci.yaml; \
+			$(GOLANGCI_LINT) run --build-tags=integration,db --fix --config $(CURDIR)/.golangci.yaml; \
 			cd - > /dev/null; \
 		done; \
 	}
@@ -159,11 +159,72 @@ test-unit: install-helm
 		done; \
 	}
 
-# The development database, which db-migrate and test-db target by default.
-DATABASE_URL ?= postgres://kargo:kargo@127.0.0.1:15432/kargo?sslmode=disable
+# The host port Tilt forwards the development database to.
+DEV_DATABASE_PORT := 15432
 
-# Runs the database integration tests against DATABASE_URL. Each test creates
-# and drops its own database on that server. Coverage spans every package under
+# The development database, which db-migrate and test-db target by default.
+DATABASE_URL ?= postgres://kargo:kargo@127.0.0.1:$(DEV_DATABASE_PORT)/kargo?sslmode=disable
+
+# The disposable database started by prepare-db. The image matches the chart's.
+POSTGRES_IMAGE ?= postgres:18.6
+TEST_DB_CONTAINER ?= kargo-test-db
+# The host port of the disposable database. Empty lets the container runtime
+# pick a free one.
+TEST_DB_PORT ?=
+
+# Starts a disposable PostgreSQL in a container for test-db, or reuses the one
+# already running, and waits for it to accept connections. Its data lives in
+# memory only. A summary goes to stderr; stdout gets a single DATABASE_URL=...
+# line, so the output can be passed to `test-db`.
+# Use `make test-with-db` to run this `test-db` with `prepare-db` in a single target.
+.PHONY: prepare-db
+prepare-db:
+	@if [ "$(TEST_DB_PORT)" = "$(DEV_DATABASE_PORT)" ]; then \
+		echo "port $(DEV_DATABASE_PORT) is the development database's; choose another TEST_DB_PORT" >&2; \
+		exit 1; \
+	fi
+	@if [ -z "$$($(CONTAINER_RUNTIME) ps -q --filter name=^$(TEST_DB_CONTAINER)$$)" ]; then \
+		$(CONTAINER_RUNTIME) run -d --rm \
+			--name $(TEST_DB_CONTAINER) \
+			-e POSTGRES_USER=kargo \
+			-e POSTGRES_PASSWORD=kargo \
+			-e POSTGRES_DB=kargo \
+			-p 127.0.0.1:$(TEST_DB_PORT):5432 \
+			--tmpfs /var/lib/postgresql \
+			$(POSTGRES_IMAGE) \
+			-c fsync=off \
+			-c synchronous_commit=off \
+			-c full_page_writes=off \
+			-c max_connections=500 \
+			> /dev/null || exit 1; \
+	fi
+	@# The check goes over TCP: while the image initializes, it runs a server
+	@# listening on a Unix socket only, which must not pass for the real one.
+	@for i in $$(seq 1 60); do \
+		$(CONTAINER_RUNTIME) exec $(TEST_DB_CONTAINER) pg_isready -q -h 127.0.0.1 -U kargo && break; \
+		if [ $$i -eq 60 ]; then \
+			echo "$(TEST_DB_CONTAINER) did not accept connections in time" >&2; \
+			exit 1; \
+		fi; \
+		sleep 1; \
+	done
+	@port=$$($(CONTAINER_RUNTIME) port $(TEST_DB_CONTAINER) 5432/tcp | sed -n 's/.*://p' | head -n 1); \
+	url="postgres://kargo:kargo@127.0.0.1:$$port/kargo?sslmode=disable"; \
+	echo "container: $(TEST_DB_CONTAINER)" >&2; \
+	echo "image:     $(POSTGRES_IMAGE)" >&2; \
+	echo "port:      $$port" >&2; \
+	echo "run tests: make test-db DATABASE_URL='$$url'" >&2; \
+	echo "remove:    make clean-db TEST_DB_CONTAINER=$(TEST_DB_CONTAINER)" >&2; \
+	echo "DATABASE_URL=$$url"
+
+# Removes the disposable database started by prepare-db, if it is running.
+.PHONY: clean-db
+clean-db:
+	@$(CONTAINER_RUNTIME) rm -f $(TEST_DB_CONTAINER) > /dev/null 2>&1 || true
+
+# Runs the database integration tests against DATABASE_URL: the development
+# database by default, or e.g. the one prepare-db started. Each test creates
+# and drops its own schema on that server. Coverage spans every package under
 # pkg/database, since much of it (sqlc queries, stores) is only reachable here.
 .PHONY: test-db
 test-db:
@@ -175,6 +236,13 @@ test-db:
 		-covermode=atomic \
 		-coverpkg=./pkg/database/... \
 		./pkg/database/...
+
+# Runs the database integration tests against the disposable database,
+# starting it first with prepare-db if it is not running. The database is
+# left running for later runs; clean-db removes it.
+.PHONY: test-with-db
+test-with-db:
+	@$(MAKE) --no-print-directory test-db $$($(MAKE) -s --no-print-directory prepare-db)
 
 ################################################################################
 # Builds                                                                       #

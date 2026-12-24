@@ -27,11 +27,16 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 	}
 	url := "/v1beta1/projects/" + testProject.Name +
 		"/internal/stage-freight/" + stageName + "/current"
+
+	syncTime := metav1.NewTime(time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC))
 	body := func(names ...string) io.Reader {
-		return mustJSONBody(markFreightsCurrentlyInStageRequest{FreightNames: names})
+		return mustJSONBody(markFreightsCurrentlyInStageRequest{
+			FreightNames: names,
+			SyncTime:     syncTime,
+		})
 	}
 
-	marks := func(context.Context, string, string, []string) error {
+	marks := func(context.Context, string, string, []string, time.Time) error {
 		return nil
 	}
 	invalidBodyStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
@@ -40,7 +45,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 	multiStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
 	emptyStorage := &mockFreightStorage{MarkFreightsCurrentlyInStageFun: marks}
 	notFoundStorage := &mockFreightStorage{
-		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 			return apierrors.NewNotFound(
 				kargoapi.GroupVersion.WithResource("freights").GroupResource(),
 				"fake-freight",
@@ -48,7 +53,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 		},
 	}
 	failingStorage := &mockFreightStorage{
-		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string) error {
+		MarkFreightsCurrentlyInStageFun: func(context.Context, string, string, []string, time.Time) error {
 			return errors.New("something went wrong")
 		},
 	}
@@ -97,7 +102,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 					require.Equal(t, http.StatusOK, w.Code)
 					require.Equal(
 						t,
-						[][]any{{testProject.Name, stageName, []string{"fake-freight"}}},
+						[][]any{{testProject.Name, stageName, []string{"fake-freight"}, syncTime.UTC()}},
 						singleStorage.CallsTo("MarkFreightsCurrentlyInStage"),
 					)
 				},
@@ -115,6 +120,7 @@ func Test_server_markFreightsCurrentlyInStage(t *testing.T) {
 							testProject.Name,
 							stageName,
 							[]string{"second-freight", "first-freight"},
+							syncTime.UTC(),
 						}},
 						multiStorage.CallsTo("MarkFreightsCurrentlyInStage"),
 					)
@@ -163,6 +169,11 @@ func Test_server_clearStageFreights(t *testing.T) {
 	}
 	url := "/v1beta1/projects/" + testProject.Name + "/internal/stage-freight/" + stageName
 
+	clearStorageNoProject := &mockFreightStorage{
+		ClearStageFreightsFun: func(context.Context, string, string) error {
+			return nil
+		},
+	}
 	clearStorage := &mockFreightStorage{
 		ClearStageFreightsFun: func(context.Context, string, string) error {
 			return nil
@@ -184,10 +195,11 @@ func Test_server_clearStageFreights(t *testing.T) {
 		http.MethodDelete, url,
 		[]restTestCase{
 			{
-				name:          "Project not found",
-				clientBuilder: fake.NewClientBuilder(),
+				name:           "Project not found is not an error",
+				clientBuilder:  fake.NewClientBuilder(),
+				freightStorage: clearStorageNoProject,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Equal(t, http.StatusOK, w.Code)
 				},
 			},
 			{
@@ -235,13 +247,13 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 	verifiedAt := metav1.NewTime(time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC))
 	url := "/v1beta1/projects/" + testProject.Name +
 		"/internal/stage-freight/" + stageName + "/verified"
-	body := func(at *metav1.Time, names ...string) io.Reader {
+
+	body := func(at metav1.Time, names ...string) io.Reader {
 		return mustJSONBody(markFreightsVerifiedInStageRequest{
 			FreightNames: names,
 			VerifiedAt:   at,
 		})
 	}
-	testStart := time.Now()
 
 	marks := func(context.Context, string, string, []string, time.Time) error {
 		return nil
@@ -250,7 +262,6 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 	forbiddenStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
 	verifiedStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
 	multiStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
-	defaultedStorage := &mockFreightStorage{MarkFreightsVerifiedInStageFun: marks}
 	failingStorage := &mockFreightStorage{
 		MarkFreightsVerifiedInStageFun: func(
 			context.Context,
@@ -269,7 +280,7 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 		[]restTestCase{
 			{
 				name:          "Project not found",
-				body:          body(nil, "fake-freight"),
+				body:          body(metav1.NewTime(time.Now()), "fake-freight"),
 				clientBuilder: fake.NewClientBuilder(),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusNotFound, w.Code)
@@ -287,7 +298,7 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 			},
 			{
 				name:           "not authorized to update Freight",
-				body:           body(&verifiedAt, "fake-freight"),
+				body:           body(verifiedAt, "fake-freight"),
 				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
 				freightStorage: forbiddenStorage,
 				serverSetup: func(_ *testing.T, s *server) {
@@ -300,7 +311,7 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 			},
 			{
 				name:           "marks Freight verified at the given time",
-				body:           body(&verifiedAt, "fake-freight"),
+				body:           body(verifiedAt, "fake-freight"),
 				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
 				freightStorage: verifiedStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
@@ -317,7 +328,7 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 			},
 			{
 				name:           "marks multiple Freight verified",
-				body:           body(&verifiedAt, "fake-freight", "second-freight"),
+				body:           body(verifiedAt, "fake-freight", "second-freight"),
 				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
 				freightStorage: multiStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
@@ -328,23 +339,8 @@ func Test_server_markFreightsVerifiedInStage(t *testing.T) {
 				},
 			},
 			{
-				name:           "defaults verifiedAt to the time the request is handled",
-				body:           body(nil, "fake-freight"),
-				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: defaultedStorage,
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusOK, w.Code)
-					calls := defaultedStorage.CallsTo("MarkFreightsVerifiedInStage")
-					require.Len(t, calls, 1)
-					got, ok := calls[0][3].(time.Time)
-					require.True(t, ok)
-					require.False(t, got.Before(testStart))
-					require.False(t, got.After(time.Now()))
-				},
-			},
-			{
 				name:           "storage fails",
-				body:           body(&verifiedAt, "fake-freight"),
+				body:           body(verifiedAt, "fake-freight"),
 				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
 				freightStorage: failingStorage,
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {

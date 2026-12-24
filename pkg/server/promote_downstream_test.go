@@ -33,9 +33,6 @@ func Test_server_promoteDownstream(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "fake-freight",
 			Namespace: testProject.Name,
-			Labels: map[string]string{
-				kargoapi.LabelKeyAlias: "fake-alias",
-			},
 		},
 		Alias: "fake-alias",
 		Origin: kargoapi.FreightOrigin{
