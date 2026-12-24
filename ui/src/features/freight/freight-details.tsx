@@ -163,7 +163,11 @@ export const FreightDetails = ({
                   ),
                   key: String(data.label + index),
                   label: data.label,
-                  icon: data.icon
+                  icon: data.iconDefinition ? (
+                    <FontAwesomeIcon icon={data.iconDefinition} />
+                  ) : (
+                    data.icon
+                  )
                 }))
               ]}
             />
