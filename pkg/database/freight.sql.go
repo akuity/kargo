@@ -348,6 +348,122 @@ func (q *Queries) GetFreightByAlias(ctx context.Context, arg GetFreightByAliasPa
 	return i, err
 }
 
+const importFreight = `-- name: ImportFreight :execrows
+INSERT INTO freight (
+    project_name,
+    name,
+    alias,
+    origin_kind,
+    origin_name,
+    artifacts_data,
+    discovered_at,
+    created_at,
+    metadata
+)
+SELECT
+    $1::text,
+    $2::text,
+    $3::text,
+    $4::text,
+    $5::text,
+    $6::text,
+    $7::timestamptz,
+    $8::timestamptz,
+    $9::jsonb
+WHERE EXISTS (
+    SELECT 1
+    FROM k8s_migrations
+    WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+)
+RETURNING id
+`
+
+type ImportFreightParams struct {
+	ProjectName   string
+	Name          string
+	Alias         *string
+	OriginKind    string
+	OriginName    string
+	ArtifactsData string
+	DiscoveredAt  time.Time
+	CreatedAt     time.Time
+	Metadata      []byte
+}
+
+func (q *Queries) ImportFreight(ctx context.Context, arg ImportFreightParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importFreight,
+		arg.ProjectName,
+		arg.Name,
+		arg.Alias,
+		arg.OriginKind,
+		arg.OriginName,
+		arg.ArtifactsData,
+		arg.DiscoveredAt,
+		arg.CreatedAt,
+		arg.Metadata,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const importFreightStage = `-- name: ImportFreightStage :execrows
+INSERT INTO freight_stages (
+    freight_id,
+    project_name,
+    stage_name,
+    current_since,
+    approved_at,
+    verified_at,
+    longest_soak
+)
+SELECT
+    freight.id,
+    freight.project_name,
+    $1::text,
+    $2::timestamptz,
+    $3::timestamptz,
+    $4::timestamptz,
+    $5::interval
+FROM freight
+WHERE freight.project_name = $6
+    AND freight.name = $7
+    AND freight.deleted_at IS NULL
+    AND EXISTS (
+        SELECT 1
+        FROM k8s_migrations
+        WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+    )
+RETURNING freight_id
+`
+
+type ImportFreightStageParams struct {
+	StageName    string
+	CurrentSince *time.Time
+	ApprovedAt   *time.Time
+	VerifiedAt   *time.Time
+	LongestSoak  time.Duration
+	ProjectName  string
+	Name         string
+}
+
+func (q *Queries) ImportFreightStage(ctx context.Context, arg ImportFreightStageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importFreightStage,
+		arg.StageName,
+		arg.CurrentSince,
+		arg.ApprovedAt,
+		arg.VerifiedAt,
+		arg.LongestSoak,
+		arg.ProjectName,
+		arg.Name,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listFreightCurrentlyInStage = `-- name: ListFreightCurrentlyInStage :many
 
 SELECT freight.id, freight.project_name, freight.name, freight.alias, freight.origin_kind, freight.origin_name, freight.artifacts_data, freight.discovered_at, freight.created_at, freight.updated_at, freight.deleted_at, freight.metadata FROM freight

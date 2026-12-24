@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -36,8 +37,8 @@ func Test_server_getFreightLinks(t *testing.T) {
 		return nil, nil
 	}
 
-	notFoundStorage := &mockFreightStorage{GetFreightByNameOrAliasFun: returnNoFreight}
-	forbiddenStorage := &mockFreightStorage{}
+	notFoundStorage := &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnNoFreight}
+	forbiddenStorage := &testutil.MockFreightStorage{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -78,7 +79,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			{
 				name:          "error getting freight",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					GetFreightByNameOrAliasFun: func(
 						context.Context,
 						string,
@@ -93,7 +94,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			},
 			{
 				name:           "no configs exist returns empty links",
-				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
+				freightStorage: &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 				),
@@ -107,7 +108,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			},
 			{
 				name:           "cluster config freight links are returned",
-				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
+				freightStorage: &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					&kargoapi.ClusterConfig{
@@ -131,7 +132,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			},
 			{
 				name:           "project config freight links are returned",
-				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
+				freightStorage: &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					&kargoapi.ProjectConfig{
@@ -157,7 +158,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			},
 			{
 				name:           "cluster and project links are merged",
-				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
+				freightStorage: &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					&kargoapi.ClusterConfig{
@@ -193,7 +194,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			},
 			{
 				name:           "links with false conditions are omitted",
-				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
+				freightStorage: &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					&kargoapi.ClusterConfig{
@@ -217,7 +218,7 @@ func Test_server_getFreightLinks(t *testing.T) {
 			},
 			{
 				name:           "expression evaluation errors are reported",
-				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
+				freightStorage: &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					&kargoapi.ClusterConfig{

@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -34,7 +35,7 @@ func Test_server_deleteFreight(t *testing.T) {
 	freightGR := kargoapi.GroupVersion.WithResource("freights").GroupResource()
 	deleteSucceeds := func(context.Context, string, string) error { return nil }
 
-	notFoundStorage := &mockFreightStorage{
+	notFoundStorage := &testutil.MockFreightStorage{
 		DeleteFreightFun: func(_ context.Context, _, nameOrAlias string) error {
 			return apierrors.NewNotFound(freightGR, nameOrAlias)
 		},
@@ -42,20 +43,20 @@ func Test_server_deleteFreight(t *testing.T) {
 			return nil, nil
 		},
 	}
-	byNameStorage := &mockFreightStorage{
+	byNameStorage := &testutil.MockFreightStorage{
 		DeleteFreightFun: deleteSucceeds,
 		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
 			return testFreight, nil
 		},
 	}
-	byAliasStorage := &mockFreightStorage{
+	byAliasStorage := &testutil.MockFreightStorage{
 		DeleteFreightFun: deleteSucceeds,
 		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
 			return testFreight, nil
 		},
 	}
-	forbiddenStorage := &mockFreightStorage{}
-	forbiddenDeleteStorage := &mockFreightStorage{
+	forbiddenStorage := &testutil.MockFreightStorage{}
+	forbiddenDeleteStorage := &testutil.MockFreightStorage{
 		DeleteFreightFun: deleteSucceeds,
 		GetFreightByNameOrAliasFun: func(_ context.Context, _, _ string) (*kargoapi.Freight, error) {
 			return testFreight, nil
@@ -124,7 +125,7 @@ func Test_server_deleteFreight(t *testing.T) {
 			{
 				name:          "error deleting Freight",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					DeleteFreightFun: func(context.Context, string, string) error {
 						return errors.New("something went wrong")
 					},

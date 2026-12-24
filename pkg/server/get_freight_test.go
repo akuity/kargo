@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -38,12 +39,12 @@ func Test_server_getFreight(t *testing.T) {
 		return nil, nil
 	}
 
-	notFoundStorage := &mockFreightStorage{GetFreightByNameOrAliasFun: returnNoFreight}
-	byNameOrAliasStorage := &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight}
-	nameOnlyStorage := &mockFreightStorage{GetFreightFun: returnTestFreight}
-	aliasOnlyStorage := &mockFreightStorage{GetFreightByAliasFun: returnTestFreight}
-	bothFlagsStorage := &mockFreightStorage{}
-	forbiddenStorage := &mockFreightStorage{}
+	notFoundStorage := &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnNoFreight}
+	byNameOrAliasStorage := &testutil.MockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight}
+	nameOnlyStorage := &testutil.MockFreightStorage{GetFreightFun: returnTestFreight}
+	aliasOnlyStorage := &testutil.MockFreightStorage{GetFreightByAliasFun: returnTestFreight}
+	bothFlagsStorage := &testutil.MockFreightStorage{}
+	forbiddenStorage := &testutil.MockFreightStorage{}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
@@ -83,7 +84,7 @@ func Test_server_getFreight(t *testing.T) {
 			{
 				name:          "error getting Freight",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					GetFreightByNameOrAliasFun: func(
 						context.Context,
 						string,
@@ -125,7 +126,7 @@ func Test_server_getFreight(t *testing.T) {
 					require.Equal(t, http.StatusOK, w.Code)
 					require.Equal(
 						t,
-						[]mockFreightStorageCall{{
+						[]testutil.MockFreightStorageCall{{
 							Method: "GetFreight",
 							Args:   []any{testProject.Name, testFreight.Name},
 						}},
@@ -146,7 +147,7 @@ func Test_server_getFreight(t *testing.T) {
 					require.Equal(t, http.StatusOK, w.Code)
 					require.Equal(
 						t,
-						[]mockFreightStorageCall{{
+						[]testutil.MockFreightStorageCall{{
 							Method: "GetFreightByAlias",
 							Args:   []any{testProject.Name, testFreight.Alias},
 						}},

@@ -18,24 +18,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/event"
 	fakeevent "github.com/akuity/kargo/pkg/event/fake"
 	libhttp "github.com/akuity/kargo/pkg/http"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
-// promotedFreightStorage returns a mockFreightStorage that serves the given
+// promotedFreightStorage returns a testutil.MockFreightStorage that serves the given
 // Freight (which may be nil, meaning not found) for every lookup a promotion
 // performs, whatever name or alias is asked for. Tests verify the lookup
 // arguments through the mock's recorded calls.
-func promotedFreightStorage(freight *kargoapi.Freight) *mockFreightStorage {
+func promotedFreightStorage(freight *kargoapi.Freight) *testutil.MockFreightStorage {
 	get := func(context.Context, string, string) (*kargoapi.Freight, error) {
 		if freight == nil {
 			return nil, nil
 		}
 		return freight.DeepCopy(), nil
 	}
-	return &mockFreightStorage{
+	return &testutil.MockFreightStorage{
 		GetFreightFun:        get,
 		GetFreightByAliasFun: get,
 	}
@@ -414,7 +415,7 @@ func Test_server_promoteToStage(t *testing.T) {
 			},
 			{
 				name: "error looking up Freight by alias is returned",
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					GetFreightByAliasFun: func(context.Context, string, string) (*kargoapi.Freight, error) {
 						return nil, apierrors.NewConflict(
 							kargoapi.GroupVersion.WithResource("freights").GroupResource(),

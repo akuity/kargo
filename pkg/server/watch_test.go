@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/akuity/kargo/pkg/database/freightstore"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 	"github.com/akuity/kargo/pkg/server/kubernetes"
 	"github.com/akuity/kargo/pkg/server/rbac"
@@ -41,7 +42,7 @@ type restWatchTestCase struct {
 	clientBuilder *fake.ClientBuilder
 	serverConfig  *config.ServerConfig
 	// freightStorage optionally replaces the server's Freight storage. When
-	// nil, an empty mockFreightStorage is used.
+	// nil, an empty testutil.MockFreightStorage is used.
 	freightStorage freightstore.Store
 	// serverSetup is an optional function that can be used to perform additional
 	// case-specific server initialization.
@@ -115,7 +116,7 @@ func testRESTWatchEndpoint(
 				s.client,
 				rbac.RolesDatabaseConfig{KargoNamespace: testKargoNamespace},
 			)
-			var storage freightstore.Store = &mockFreightStorage{}
+			var storage freightstore.Store = &testutil.MockFreightStorage{}
 			if testCase.freightStorage != nil {
 				storage = testCase.freightStorage
 			}

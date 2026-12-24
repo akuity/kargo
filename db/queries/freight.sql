@@ -220,3 +220,60 @@ WHERE id IN (
     SELECT freight_id FROM remove_stages
 ) AND freight.deleted_at IS NULL;
 
+-- name: ImportFreight :execrows
+INSERT INTO freight (
+    project_name,
+    name,
+    alias,
+    origin_kind,
+    origin_name,
+    artifacts_data,
+    discovered_at,
+    created_at,
+    metadata
+)
+SELECT
+    sqlc.arg(project_name)::text,
+    sqlc.arg(name)::text,
+    sqlc.narg(alias)::text,
+    sqlc.arg(origin_kind)::text,
+    sqlc.arg(origin_name)::text,
+    sqlc.arg(artifacts_data)::text,
+    sqlc.arg(discovered_at)::timestamptz,
+    sqlc.arg(created_at)::timestamptz,
+    sqlc.arg(metadata)::jsonb
+WHERE EXISTS (
+    SELECT 1
+    FROM k8s_migrations
+    WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+)
+RETURNING id;
+
+-- name: ImportFreightStage :execrows
+INSERT INTO freight_stages (
+    freight_id,
+    project_name,
+    stage_name,
+    current_since,
+    approved_at,
+    verified_at,
+    longest_soak
+)
+SELECT
+    freight.id,
+    freight.project_name,
+    sqlc.arg(stage_name)::text,
+    sqlc.narg(current_since)::timestamptz,
+    sqlc.narg(approved_at)::timestamptz,
+    sqlc.narg(verified_at)::timestamptz,
+    sqlc.arg(longest_soak)::interval
+FROM freight
+WHERE freight.project_name = sqlc.arg(project_name)
+    AND freight.name = sqlc.arg(name)
+    AND freight.deleted_at IS NULL
+    AND EXISTS (
+        SELECT 1
+        FROM k8s_migrations
+        WHERE k8s_migrations.resource = 'freight' AND k8s_migrations.status = 'in_progress'
+    )
+RETURNING freight_id;

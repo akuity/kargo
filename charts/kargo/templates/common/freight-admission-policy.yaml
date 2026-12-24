@@ -1,0 +1,40 @@
+{{- if .Values.dataPlane.install }}
+{{- /*
+Freight is stored in the database and is managed exclusively through the Kargo
+API server. This policy rejects attempts to create or update Freight resources
+(including their status) via the Kubernetes API. Deletion remains permitted so
+that existing Freight resources can be cleaned up.
+*/}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kargo-block-freight-writes
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" .) | nindent 2 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["kargo.akuity.io"]
+      apiVersions: ["v1alpha1"]
+      resources: ["freights", "freights/status"]
+      operations: ["CREATE", "UPDATE"]
+  validations:
+  - expression: "false"
+    message: >-
+      Freight cannot be created or updated via the Kubernetes API; use the
+      Kargo API server instead
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kargo-block-freight-writes
+  labels:
+    {{- include "kargo.labels" . | nindent 4 }}
+  {{- include "kargo.annotations" (dict "root" .) | nindent 2 }}
+spec:
+  policyName: kargo-block-freight-writes
+  validationActions: ["Deny"]
+{{- end }}

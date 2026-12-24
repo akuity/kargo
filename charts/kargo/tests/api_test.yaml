@@ -746,6 +746,22 @@ tests:
               - get
               - list
               - watch
+  - it: grants read access to the admission policy binding
+    documentSelector:
+      path: metadata.name
+      value: kargo-api
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - admissionregistration.k8s.io
+            resources:
+              - validatingadmissionpolicybindings
+            resourceNames:
+              - kargo-block-freight-writes
+            verbs:
+              - get
 
 ---
 suite: api/certs.yaml

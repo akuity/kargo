@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/database/freightstore/testutil"
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
@@ -208,7 +209,7 @@ func Test_server_promoteDownstream(t *testing.T) {
 			},
 			{
 				name: "error looking up Freight by alias is returned",
-				freightStorage: &mockFreightStorage{
+				freightStorage: &testutil.MockFreightStorage{
 					GetFreightByAliasFun: func(context.Context, string, string) (*kargoapi.Freight, error) {
 						return nil, apierrors.NewConflict(
 							kargoapi.GroupVersion.WithResource("freights").GroupResource(),
