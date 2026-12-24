@@ -725,49 +725,11 @@ func (r *reconciler) promote(
 
 	logger.Debug("promotion", "phase", workingPromo.Status.Phase)
 
-	if workingPromo.Status.Phase == kargoapi.PromotionPhaseSucceeded {
-		// A target-aware Stage's Promotions are a rollout's children; do not
-		// trigger reverification for each of them.
-		if !stage.IsTargetAware() {
-			// Trigger re-verification of the Stage if the promotion succeeded and
-			// this is a re-promotion of the same Freight.
-			r.maybeTriggerStageReverification(ctx, logger, stage, targetFreight)
-		}
-	}
-
 	if workingPromo.Status.Phase == kargoapi.PromotionPhaseRunning {
 		return &workingPromo.Status, res.RetryAfter, nil
 	}
 
 	return &workingPromo.Status, nil, nil
-}
-
-func (r *reconciler) maybeTriggerStageReverification(
-	ctx context.Context,
-	logger *logging.Logger,
-	stage *kargoapi.Stage,
-	targetFreight *kargoapi.Freight,
-) {
-	current := stage.Status.FreightHistory.Current()
-	if current != nil && current.VerificationHistory.Current() != nil {
-		for _, f := range current.Freight {
-			if f.Name == targetFreight.Name {
-				if err := api.ReverifyStageFreight(
-					ctx,
-					r.kargoClient,
-					types.NamespacedName{
-						Namespace: stage.Namespace,
-						Name:      stage.Name,
-					},
-				); err != nil {
-					// Log the error, but don't let failure to initiate re-verification
-					// prevent the promotion from succeeding.
-					logger.Error(err, "error triggering re-verification")
-				}
-				break
-			}
-		}
-	}
 }
 
 // terminatePromotion terminates the given Promotion with a message indicating
