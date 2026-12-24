@@ -24,7 +24,9 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/api"
 	rollouts "github.com/akuity/kargo/pkg/api/stubs/rollouts"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/database"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/database/promotionrolloutstore"
 	"github.com/akuity/kargo/pkg/database/targetstatusstore"
 	"github.com/akuity/kargo/pkg/database/targetstore"
@@ -42,6 +44,22 @@ import (
 //go:embed all:ui
 var ui embed.FS
 
+// freightStorage captures everything the server needs from the Freight
+// storage backend: the FreightClient shared with other components, plus the
+// operations only the API server performs.
+type freightStorage interface {
+	freightclient.FreightClient
+
+	// DeleteFreight deletes the Freight with the given name or alias.
+	DeleteFreight(ctx context.Context, project, nameOrAlias string) error
+
+	// ApproveFreight approves the Freight with the given name or alias for
+	// promotion to the given Stage.
+	ApproveFreight(ctx context.Context, project, stageName, nameOrAlias string) error
+}
+
+var _ freightStorage = (*freightstore.Store)(nil)
+
 type server struct {
 	cfg     config.ServerConfig
 	client  kubernetes.Client
@@ -58,6 +76,8 @@ type server struct {
 	// in which case nothing is published.
 	events *nats.Publisher
 
+	storageClient freightStorage
+
 	// The following behaviors are overridable for testing purposes:
 
 	// Common lookups:
@@ -66,14 +86,6 @@ type server struct {
 		client.Client,
 		types.NamespacedName,
 	) (*kargoapi.Stage, error)
-	getFreightByNameOrAliasFn func(
-		ctx context.Context,
-		c client.Client,
-		project string,
-		name string,
-		alias string,
-	) (*kargoapi.Freight, error)
-	isFreightAvailableFn func(*kargoapi.Stage, *kargoapi.Freight) bool
 
 	// Common Promotions:
 	createPromotionFn func(
@@ -88,42 +100,6 @@ type server struct {
 		*kargoapi.Stage,
 		kargoapi.FreightOrigin,
 	) ([]kargoapi.Stage, error)
-
-	// QueryFreight API:
-	listFreightFn func(
-		context.Context,
-		client.ObjectList,
-		...client.ListOption,
-	) error
-	getAvailableFreightForStageFn func(
-		context.Context,
-		*kargoapi.Stage,
-	) ([]kargoapi.Freight, error)
-	getFreightFromWarehousesFn func(
-		ctx context.Context,
-		project string,
-		warehouses []string,
-	) ([]kargoapi.Freight, error)
-	getVerifiedFreightFn func(
-		ctx context.Context,
-		project string,
-		upstreams []string,
-	) ([]kargoapi.Freight, error)
-
-	// Freight aliasing:
-	patchFreightAliasFn func(
-		ctx context.Context,
-		freight *kargoapi.Freight,
-		alias string,
-	) error
-
-	// Freight approval:
-	patchFreightStatusFn func(
-		ctx context.Context,
-		cl client.Client,
-		freight *kargoapi.Freight,
-		newStatus kargoapi.FreightStatus,
-	) error
 
 	// Rollouts integration:
 	getAnalysisTemplateFn func(
@@ -188,16 +164,8 @@ func NewServer(
 	}
 
 	s.getStageFn = api.GetStage
-	s.getFreightByNameOrAliasFn = api.GetFreightByNameOrAlias
-	s.isFreightAvailableFn = s.isFreightAvailable
 	s.createPromotionFn = kubeClient.Create
 	s.findDownstreamStagesFn = s.findDownstreamStages
-	s.listFreightFn = kubeClient.List
-	s.getAvailableFreightForStageFn = s.getAvailableFreightForStage
-	s.getFreightFromWarehousesFn = s.getFreightFromWarehouses
-	s.getVerifiedFreightFn = s.getVerifiedFreight
-	s.patchFreightAliasFn = s.patchFreightAlias
-	s.patchFreightStatusFn = s.patchFreightStatus
 	s.authorizeFn = kubeClient.Authorize
 	if store := s.targetStore(); store != nil {
 		s.rolloutCreator = promotionrollouts.NewCreator(
@@ -215,6 +183,8 @@ func NewServer(
 
 // Serve implements Server.
 func (s *server) Serve(ctx context.Context, public, internal net.Listener) error {
+	s.storageClient = freightstore.NewFreightStore(s.client, s.sender)
+
 	mux := http.NewServeMux()
 
 	mux.Handle("/healthz", newHealthHandler())

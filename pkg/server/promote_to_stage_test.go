@@ -24,6 +24,23 @@ import (
 	"github.com/akuity/kargo/pkg/server/config"
 )
 
+// promotedFreightStorage returns a mockFreightStorage that serves the given
+// Freight (which may be nil, meaning not found) for every lookup a promotion
+// performs, whatever name or alias is asked for. Tests verify the lookup
+// arguments through the mock's recorded calls.
+func promotedFreightStorage(freight *kargoapi.Freight) *mockFreightStorage {
+	get := func(context.Context, string, string) (*kargoapi.Freight, error) {
+		if freight == nil {
+			return nil, nil
+		}
+		return freight.DeepCopy(), nil
+	}
+	return &mockFreightStorage{
+		GetFreightFun:        get,
+		GetFreightByAliasFun: get,
+	}
+}
+
 func authorizeStagesPromoteFn(t *testing.T) func(
 	context.Context,
 	string,
@@ -74,6 +91,7 @@ func Test_server_promoteToStage(t *testing.T) {
 				kargoapi.LabelKeyAlias: "fake-alias",
 			},
 		},
+		Alias: "fake-alias",
 		Origin: kargoapi.FreightOrigin{
 			Kind: kargoapi.FreightOriginKindWarehouse,
 			Name: testWarehouse.Name,
@@ -131,11 +149,11 @@ func Test_server_promoteToStage(t *testing.T) {
 		http.MethodPost, "/v1beta1/projects/"+testProject.Name+"/stages/"+testStage.Name+"/promotions",
 		[]restTestCase{
 			{
-				name: "Target-aware Stage without a database",
+				name:           "Target-aware Stage without a database",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
@@ -148,11 +166,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Target-aware Stage yields a PromotionRollout",
+				name:           "Target-aware Stage yields a PromotionRollout",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: promoteWithRollouts(happyCreator),
 				body: mustJSONBody(promoteToStageRequest{
@@ -180,11 +198,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "the Targets and pace asked for are forwarded",
+				name:           "the Targets and pace asked for are forwarded",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: promoteWithRollouts(forwardingCreator),
 				body: mustJSONBody(promoteToStageRequest{
@@ -212,11 +230,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "an empty target list is refused",
+				name:           "an empty target list is refused",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: promoteWithRollouts(untouchedCreator),
 				// An explicitly empty list; omitempty would drop it from a
@@ -229,11 +247,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "a rollout that cannot be created is reported",
+				name:           "a rollout that cannot be created is reported",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: promoteWithRollouts(&fakeRolloutCreator{
 					errs: map[string]error{
@@ -252,11 +270,11 @@ func Test_server_promoteToStage(t *testing.T) {
 			{
 				// The Creator's refusal of a Stage that governs no Targets
 				// reaches the caller with the status it carries.
-				name: "a Stage governing no Targets is a conflict",
+				name:           "a Stage governing no Targets is a conflict",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: promoteWithRollouts(&fakeRolloutCreator{
 					errs: map[string]error{testStage.Name: errNoTargets},
@@ -275,11 +293,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "a Stage that does not select Targets still yields a Promotion",
+				name:           "a Stage that does not select Targets still yields a Promotion",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
-					testFreight,
 				),
 				serverSetup: promoteWithRollouts(classicCreator),
 				body: mustJSONBody(promoteToStageRequest{
@@ -295,11 +313,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Target-aware Stage on a server without a database",
+				name:           "Target-aware Stage on a server without a database",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
@@ -314,11 +332,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Targets are ignored for a Stage that does not select Targets",
+				name:           "Targets are ignored for a Stage that does not select Targets",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testStage,
-					testFreight,
 				),
 				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
@@ -334,11 +352,11 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Promotion by origin is refused for a target-aware Stage",
+				name:           "Promotion by origin is refused for a target-aware Stage",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					testTargetAwareStage,
-					testFreight,
 				),
 				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
@@ -376,8 +394,9 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name:          "Freight not found by name",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
+				name:           "Freight not found by name",
+				freightStorage: promotedFreightStorage(nil),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteToStageRequest{
 					Freight: "nonexistent-freight",
 				}),
@@ -386,8 +405,9 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name:          "Freight not found by alias",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
+				name:           "Freight not found by alias",
+				freightStorage: promotedFreightStorage(nil),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteToStageRequest{
 					FreightAlias: "nonexistent-alias",
 				}),
@@ -396,17 +416,17 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Freight alias shared by multiple Freight",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testStage,
-					testFreight,
-					func() *kargoapi.Freight {
-						dup := testFreight.DeepCopy()
-						dup.Name = "fake-freight-2"
-						return dup
-					}(),
-				),
+				name: "error looking up Freight by alias is returned",
+				freightStorage: &mockFreightStorage{
+					GetFreightByAliasFun: func(context.Context, string, string) (*kargoapi.Freight, error) {
+						return nil, apierrors.NewConflict(
+							kargoapi.GroupVersion.WithResource("freights").GroupResource(),
+							"fake-alias",
+							errors.New("something went wrong"),
+						)
+					},
+				},
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
 				body: mustJSONBody(promoteToStageRequest{
 					FreightAlias: "fake-alias",
 				}),
@@ -455,8 +475,9 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name:          "promoting not authorized",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage, testFreight),
+				name:           "promoting not authorized",
+				freightStorage: promotedFreightStorage(testFreight),
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = func(
 						context.Context,
@@ -480,7 +501,8 @@ func Test_server_promoteToStage(t *testing.T) {
 				},
 			},
 			{
-				name: "Freight not available to Stage",
+				name:           "Freight not available to Stage",
+				freightStorage: promotedFreightStorage(testFreight),
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
 					func() *kargoapi.Stage {
@@ -490,7 +512,6 @@ func Test_server_promoteToStage(t *testing.T) {
 						}
 						return s
 					}(),
-					testFreight,
 				),
 				serverSetup: authorizeAllStagesPromote,
 				body: mustJSONBody(promoteToStageRequest{
@@ -500,47 +521,67 @@ func Test_server_promoteToStage(t *testing.T) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 				},
 			},
-			{
-				name:          "Successfully promote by freight name",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage, testFreight),
-				serverSetup:   authorizeAllStagesPromote,
-				body: mustJSONBody(promoteToStageRequest{
-					Freight: testFreight.Name,
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
+			func() restTestCase {
+				storage := promotedFreightStorage(testFreight)
+				return restTestCase{
+					name:           "Successfully promote by freight name",
+					freightStorage: storage,
+					clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
+					serverSetup:    authorizeAllStagesPromote,
+					body: mustJSONBody(promoteToStageRequest{
+						Freight: testFreight.Name,
+					}),
+					assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
+						require.Equal(t, http.StatusCreated, w.Code)
 
-					promos := &kargoapi.PromotionList{}
-					err := c.List(t.Context(), promos, client.InNamespace(testProject.Name))
-					require.NoError(t, err)
-					require.Len(t, promos.Items, 1)
-					require.Equal(t, testStage.Name, promos.Items[0].Spec.Stage)
-					require.Equal(t, testFreight.Name, promos.Items[0].Spec.Freight)
-					require.NotContains(
-						t,
-						promos.Items[0].Annotations,
-						kargoapi.AnnotationKeyRollback,
-					)
-				},
-			},
-			{
-				name:          "Successfully promote by freight alias",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage, testFreight),
-				serverSetup:   authorizeAllStagesPromote,
-				body: mustJSONBody(promoteToStageRequest{
-					FreightAlias: "fake-alias",
-				}),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
-					require.Equal(t, http.StatusCreated, w.Code)
+						promos := &kargoapi.PromotionList{}
+						err := c.List(t.Context(), promos, client.InNamespace(testProject.Name))
+						require.NoError(t, err)
+						require.Len(t, promos.Items, 1)
+						require.Equal(t, testStage.Name, promos.Items[0].Spec.Stage)
+						require.Equal(t, testFreight.Name, promos.Items[0].Spec.Freight)
+						require.NotContains(
+							t,
+							promos.Items[0].Annotations,
+							kargoapi.AnnotationKeyRollback,
+						)
+						require.Equal(
+							t,
+							[][]any{{testProject.Name, testFreight.Name}},
+							storage.CallsTo("GetFreight"),
+						)
+						require.Empty(t, storage.CallsTo("GetFreightByAlias"))
+					},
+				}
+			}(),
+			func() restTestCase {
+				storage := promotedFreightStorage(testFreight)
+				return restTestCase{
+					name:           "Successfully promote by freight alias",
+					freightStorage: storage,
+					clientBuilder:  fake.NewClientBuilder().WithObjects(testProject, testStage),
+					serverSetup:    authorizeAllStagesPromote,
+					body: mustJSONBody(promoteToStageRequest{
+						FreightAlias: "fake-alias",
+					}),
+					assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
+						require.Equal(t, http.StatusCreated, w.Code)
 
-					promos := &kargoapi.PromotionList{}
-					err := c.List(t.Context(), promos, client.InNamespace(testProject.Name))
-					require.NoError(t, err)
-					require.Len(t, promos.Items, 1)
-					require.Equal(t, testStage.Name, promos.Items[0].Spec.Stage)
-					require.Equal(t, testFreight.Name, promos.Items[0].Spec.Freight)
-				},
-			},
+						promos := &kargoapi.PromotionList{}
+						err := c.List(t.Context(), promos, client.InNamespace(testProject.Name))
+						require.NoError(t, err)
+						require.Len(t, promos.Items, 1)
+						require.Equal(t, testStage.Name, promos.Items[0].Spec.Stage)
+						require.Equal(t, testFreight.Name, promos.Items[0].Spec.Freight)
+						require.Equal(
+							t,
+							[][]any{{testProject.Name, "fake-alias"}},
+							storage.CallsTo("GetFreightByAlias"),
+						)
+						require.Empty(t, storage.CallsTo("GetFreight"))
+					},
+				}
+			}(),
 			{
 				name:          "Successfully promote by origin",
 				clientBuilder: fake.NewClientBuilder().WithObjects(testProject, testStage),
@@ -563,11 +604,11 @@ func Test_server_promoteToStage(t *testing.T) {
 			func() restTestCase {
 				sender := &fakeevent.Sender{}
 				return restTestCase{
-					name: "Successfully promote by origin records created event after resolution",
+					name:           "Successfully promote by origin records created event after resolution",
+					freightStorage: promotedFreightStorage(testFreight),
 					clientBuilder: fake.NewClientBuilder().WithObjects(
 						testProject,
 						testStage,
-						testFreight,
 					),
 					serverSetup: func(t *testing.T, s *server) {
 						authorizeAllStagesPromote(t, s)
