@@ -175,9 +175,8 @@ TEST_DB_PORT ?=
 # Starts a disposable PostgreSQL in a container for test-db, or reuses the one
 # already running, and waits for it to accept connections. Its data lives in
 # memory only. A summary goes to stderr; stdout gets a single DATABASE_URL=...
-# line, so the output can be passed straight on:
-#
-#   make test-db $(make -s prepare-db)
+# line, so the output can be passed to `test-db`.
+# Use `make test-with-db` to run this `test-db` with `prepare-db` in a single target.
 .PHONY: prepare-db
 prepare-db:
 	@if [ "$(TEST_DB_PORT)" = "$(DEV_DATABASE_PORT)" ]; then \
@@ -237,6 +236,13 @@ test-db:
 		-covermode=atomic \
 		-coverpkg=./pkg/database/... \
 		./pkg/database/...
+
+# Runs the database integration tests against the disposable database,
+# starting it first with prepare-db if it is not running. The database is
+# left running for later runs; clean-db removes it.
+.PHONY: test-with-db
+test-with-db:
+	@$(MAKE) --no-print-directory test-db $$($(MAKE) -s --no-print-directory prepare-db)
 
 ################################################################################
 # Builds                                                                       #

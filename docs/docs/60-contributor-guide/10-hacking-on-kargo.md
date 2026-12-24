@@ -787,6 +787,8 @@ standard output, which can be passed straight to `make test-db`:
 make test-db $(make -s prepare-db)
 ```
 
+`make test-with-db` does both in one step.
+
 Running `make prepare-db` again reuses the running container. Its data is kept
 in memory only, and `make clean-db` removes it.
 

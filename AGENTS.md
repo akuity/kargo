@@ -99,8 +99,8 @@ installing prerequisites (cert-manager, Argo CD, Argo Rollouts) idempotently.
 - PostgreSQL: localhost:15432 (kargo/kargo). `make db-shell` opens `psql` in
   the pod; `make db-migrate` applies the embedded migrations via the control
   plane's `migrate` subcommand; `make test-db` runs the database integration
-  tests. Without Tilt, `make test-db $(make -s prepare-db)` runs them against
-  a disposable container instead, on a port other than 15432
+  tests. Without Tilt, `make test-with-db` runs them against a disposable
+  container instead, on a port other than 15432
 - `make hack-tilt-down` to undeploy Kargo (preserves prerequisites)
 - `make hack-kind-down` / `make hack-k3d-down` to destroy the cluster entirely
 
