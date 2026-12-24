@@ -24,6 +24,18 @@ func jsonBody(t *testing.T, v any) io.Reader {
 	return bytes.NewReader(b)
 }
 
+// createBody wraps a Target in the create endpoint's request body.
+func createBody(t *testing.T, target *kargoapi.Target) io.Reader {
+	t.Helper()
+	return jsonBody(t, createTargetRequest{Target: target})
+}
+
+// updateBody wraps a Target in the update endpoint's request body.
+func updateBody(t *testing.T, target *kargoapi.Target) io.Reader {
+	t.Helper()
+	return jsonBody(t, updateTargetRequest{Target: target})
+}
+
 func TestCreate(t *testing.T) {
 	t.Parallel()
 	newTarget := func() *kargoapi.Target {
@@ -51,7 +63,7 @@ func TestCreate(t *testing.T) {
 			name:   "database is not configured",
 			method: http.MethodPost,
 			url:    projectURL(""),
-			body:   jsonBody(t, newTarget()),
+			body:   createBody(t, newTarget()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusNotImplemented, w.Code)
 			},
@@ -62,7 +74,7 @@ func TestCreate(t *testing.T) {
 			authorize: forbidEverything,
 			method:    http.MethodPost,
 			url:       projectURL(""),
-			body:      jsonBody(t, newTarget()),
+			body:      createBody(t, newTarget()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusForbidden, w.Code)
 				require.Zero(t, forbiddenStore.calls)
@@ -80,11 +92,22 @@ func TestCreate(t *testing.T) {
 			},
 		},
 		{
+			name:   "target is missing",
+			store:  invalidStore,
+			method: http.MethodPost,
+			url:    projectURL(""),
+			body:   bytes.NewBufferString(`{}`),
+			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusBadRequest, w.Code)
+				require.Zero(t, invalidStore.calls)
+			},
+		},
+		{
 			name:   "namespace does not match the Project",
 			store:  invalidStore,
 			method: http.MethodPost,
 			url:    projectURL(""),
-			body: jsonBody(t, &kargoapi.Target{
+			body: createBody(t, &kargoapi.Target{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "other", Name: "us-east-1"},
 			}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
@@ -97,7 +120,7 @@ func TestCreate(t *testing.T) {
 			store:  invalidStore,
 			method: http.MethodPost,
 			url:    projectURL(""),
-			body:   jsonBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "Not_Valid"}}),
+			body:   createBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "Not_Valid"}}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusUnprocessableEntity, w.Code)
 				require.Contains(t, w.Body.String(), "metadata.name")
@@ -109,7 +132,7 @@ func TestCreate(t *testing.T) {
 			store:  invalidStore,
 			method: http.MethodPost,
 			url:    projectURL(""),
-			body:   jsonBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "us-east-1"}}),
+			body:   createBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "us-east-1"}}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusUnprocessableEntity, w.Code)
 				require.Contains(t, w.Body.String(), "spec.targetSet")
@@ -121,7 +144,7 @@ func TestCreate(t *testing.T) {
 			store:  existingStore,
 			method: http.MethodPost,
 			url:    projectURL(""),
-			body:   jsonBody(t, newTarget()),
+			body:   createBody(t, newTarget()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusConflict, w.Code)
 			},
@@ -131,7 +154,7 @@ func TestCreate(t *testing.T) {
 			store:  &fakeStore{err: errors.New("boom")},
 			method: http.MethodPost,
 			url:    projectURL(""),
-			body:   jsonBody(t, newTarget()),
+			body:   createBody(t, newTarget()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusInternalServerError, w.Code)
 				require.NotContains(t, w.Body.String(), "boom")
@@ -144,8 +167,8 @@ func TestCreate(t *testing.T) {
 			url:    projectURL(""),
 			// A Target carries no TypeMeta, so a manifest's apiVersion and kind,
 			// right or wrong, are not decoded and cannot be validated.
-			body: bytes.NewBufferString(`{"apiVersion":"v1","kind":"Pod",` +
-				`"metadata":{"name":"us-east-1"},"spec":{"targetSet":"` + testTargetSet + `"}}`),
+			body: bytes.NewBufferString(`{"target":{"apiVersion":"v1","kind":"Pod",` +
+				`"metadata":{"name":"us-east-1"},"spec":{"targetSet":"` + testTargetSet + `"}}}`),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusCreated, w.Code)
 				target := &kargoapi.Target{}
@@ -159,7 +182,7 @@ func TestCreate(t *testing.T) {
 			authorize: recordAuthorizations(&authorizations),
 			method:    http.MethodPost,
 			url:       projectURL(""),
-			body: jsonBody(t, func() *kargoapi.Target {
+			body: createBody(t, func() *kargoapi.Target {
 				// Status and server-managed metadata are ignored.
 				target := newTarget()
 				target.UID = "client-chosen"
