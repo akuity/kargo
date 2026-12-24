@@ -34,10 +34,8 @@ system to access the git repos.
 
 :::note
 
-Label support varies by Git provider. GitHub and GitLab support labels on pull
-requests. Gitea does not currently support labels (tracked in
-[#6021](https://github.com/akuity/kargo/issues/6021)). Bitbucket does not
-support pull request labels at all.
+Label support varies by Git provider. GitHub, GitLab, and Gitea support labels on pull
+requests. Bitbucket does not support pull request labels at all.
 
 :::
 
