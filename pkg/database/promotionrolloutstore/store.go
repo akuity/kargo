@@ -378,14 +378,20 @@ func (s *store) ListTargetStatuses(
 }
 
 // Start moves the Pending PromotionRollout named by the argument to Running
-// and records its FreightCollection, in one statement. It returns the row as
+// and records its FreightCollection. The two writes are one call to the
+// database, so both take effect or neither does. It returns the row as
 // stored.
 //
 // The collection holds freight, the Freight the rollout promotes, and, for
 // each other origin in requested, a copy of what the Stage's previous
 // rollout recorded. requested is the origins the Stage requests Freight
-// from now. See the StartPromotionRollout query for how the previous
-// rollout is chosen.
+// from now.
+//
+// The previous rollout is chosen once this one is Running, from every
+// rollout of the Stage that started before it, including one that started
+// while this call waited for the rollout's row. That holds at Read
+// Committed, the default isolation level. See the StartPromotionRollout
+// query for which rollout counts as the previous one.
 //
 // The argument's reason, message and timestamps are written. Its phase is
 // ignored. A non-zero ID or UpdatedAt on it is a precondition, as in
@@ -400,8 +406,8 @@ func (s *store) ListTargetStatuses(
 // TODO: freight is an argument only because the database does not hold
 // Freight yet, so its contents have to come from the caller. Once it does,
 // resolve the Freight from the rollout's freight_name in the
-// StartPromotionRollout query, and remove the argument and the check that
-// its name matches the rollout's.
+// start_promotion_rollout function, and remove the argument and the check
+// that its name matches the rollout's.
 func (s *store) Start(
 	ctx context.Context,
 	project string,
@@ -418,8 +424,7 @@ func (s *store) Start(
 		project,
 		rollout,
 		func(ctx context.Context) (database.PromotionRolloutRow, error) {
-			started, startErr := s.queries.StartPromotionRollout(ctx, args)
-			return database.PromotionRolloutRow(started), startErr
+			return s.queries.StartPromotionRollout(ctx, args)
 		},
 		&freight,
 	)
