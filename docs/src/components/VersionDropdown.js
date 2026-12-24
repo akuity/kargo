@@ -94,7 +94,21 @@ function VersionDropdown() {
     }
   };
 
-  if (loading) return null;
+  // Hold the dropdown's place while the list loads, and when it cannot be
+  // loaded, so the navbar links next to it do not jump. The edge label is
+  // the widest one on the docs sites. Previews and local builds also get
+  // the unrecognized label, which is a little wider.
+  if (loading || versions.length === 0) {
+    return (
+      <select
+        className="version_dropdown version_dropdown--placeholder"
+        disabled
+        aria-hidden="true"
+      >
+        <option>{edgeVersionLabel}</option>
+      </select>
+    );
+  }
 
   return (
     <select

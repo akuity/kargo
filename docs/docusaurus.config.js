@@ -233,29 +233,38 @@ const config = {
           target: '_self',
         },
         items: [
+          // Everything sits on the right: links, version, search, then the
+          // GitHub and Discord icons (see src/css/custom.css).
           {
-            href: 'https://akuity.io/',
+            href: 'https://akuity.io/platform/promote?utm_source=website&utm_medium=direct&utm_campaign=2026-11-19-Website-Docs-Demo-Request&utm_content=kargo-docs',
             label: 'Akuity.io',
-            position: 'left',
+            position: 'right',
+          },
+          {
+            href: 'https://kargo.io/',
+            label: 'Kargo.io',
+            position: 'right',
           },
           {
             type: 'custom-version-dropdown',
             position: 'right',
           },
           {
-            href: 'https://kargo.io/',
-            label: 'Kargo.io',
-            position: 'left',
+            type: 'search',
+            position: 'right',
           },
+          // The labels are kept for the mobile menu and for screen readers.
           {
             href: 'https://github.com/akuity/kargo',
             label: 'GitHub',
             position: 'right',
+            className: 'navbar-icon-link navbar-icon-link--github',
           },
           {
             href: 'http://akuity.community',
             label: 'Discord Community',
             position: 'right',
+            className: 'navbar-icon-link navbar-icon-link--discord',
           },
         ],
       },
