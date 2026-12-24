@@ -36,6 +36,38 @@ func LimitRead(r io.ReadCloser, limit int64) ([]byte, error) {
 	return bodyBytes, nil
 }
 
+// LimitReader returns a Reader that reads from r and fails with a
+// *BodyTooLargeError once r yields more than limit bytes. Unlike
+// io.LimitReader, which reports io.EOF at the limit, it lets the caller tell
+// content that was cut short apart from content that ended.
+func LimitReader(r io.Reader, limit int64) io.Reader {
+	return &limitedReader{r: r, remaining: limit, limit: limit}
+}
+
+type limitedReader struct {
+	r         io.Reader
+	remaining int64
+	limit     int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.remaining < 0 {
+		return 0, &BodyTooLargeError{limit: l.limit}
+	}
+	// Read one byte past the limit, at most, to learn whether there is more.
+	if int64(len(p)) > l.remaining+1 {
+		p = p[:l.remaining+1]
+	}
+	n, err := l.r.Read(p)
+	if int64(n) > l.remaining {
+		n = int(l.remaining)
+		l.remaining = -1
+		return n, &BodyTooLargeError{limit: l.limit}
+	}
+	l.remaining -= int64(n)
+	return n, err
+}
+
 // LimitCopy copies from the provided io.ReadCloser to dst up to the specified
 // limit. If the source exceeds the limit, it returns an error. It returns the
 // number of bytes copied or an error if any issues occur during copying.

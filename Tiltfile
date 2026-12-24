@@ -62,6 +62,20 @@ local_resource(
   labels = ['native-processes'],
   trigger_mode = TRIGGER_MODE_AUTO
 )
+# kargo-yaml is Rust, and the image needs a static Linux binary of it. Building
+# the Dockerfile's kargo-yaml stage makes one for the cluster's architecture on
+# any host with nothing but Docker, using the same toolchain and recipe as the
+# published image, and BuildKit's cache mounts keep rebuilds incremental.
+local_resource(
+  'kargo-yaml-compile',
+  'docker buildx build --platform linux/$(go env GOARCH) --target kargo-yaml --output type=local,dest=bin .',
+  deps=['cmd/kargo-yaml/'],
+  # Where a local cargo build puts its output. Watching it would rebuild the
+  # binary after every cargo command.
+  ignore=['cmd/kargo-yaml/target'],
+  labels = ['native-processes'],
+  trigger_mode = TRIGGER_MODE_AUTO
+)
 
 # Every workload that runs the Kargo image must wait for all of the binaries
 # that are compiled natively and copied into that image. Otherwise, whichever
@@ -69,7 +83,8 @@ local_resource(
 kargo_image_deps = [
   'back-end-compile',
   'credential-helper-compile',
-  'helm-wrapper-compile'
+  'helm-wrapper-compile',
+  'kargo-yaml-compile'
 ]
 
 docker_build(
@@ -78,7 +93,8 @@ docker_build(
   only = [
     'bin/controlplane/kargo',
     'bin/credential-helper',
-    'bin/helm-wrapper'
+    'bin/helm-wrapper',
+    'bin/kargo-yaml'
   ],
   target = 'back-end-dev', # Just the back end, built natively, copied to the image
 )
