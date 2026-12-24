@@ -100,6 +100,7 @@ func (b *AnalysisRunBuilder) stageOptions(
 				exprfn.DataOperations(
 					ctx,
 					b.client,
+					b.freightClient,
 					credentialsDB,
 					gocache.New(gocache.NoExpiration, gocache.NoExpiration),
 					stage.Namespace,
@@ -107,6 +108,7 @@ func (b *AnalysisRunBuilder) stageOptions(
 				exprfn.FreightOperations(
 					ctx,
 					b.client,
+					b.freightClient,
 					stage.Namespace,
 					stage.Spec.RequestedFreight,
 					freightCollection.References(),

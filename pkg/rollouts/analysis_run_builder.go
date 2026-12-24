@@ -16,6 +16,7 @@ import (
 
 	rolloutsapi "github.com/akuity/kargo/api/stubs/rollouts/v1alpha1"
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
 	"github.com/akuity/kargo/pkg/expressions"
 )
 
@@ -37,16 +38,22 @@ type Config struct {
 
 // AnalysisRunBuilder constructs AnalysisRun objects with consistent configuration.
 type AnalysisRunBuilder struct {
-	client client.Client
-	cfg    Config
+	client        client.Client
+	freightClient freightclient.FreightGetter
+	cfg           Config
 }
 
 // NewAnalysisRunBuilder creates a new AnalysisRunBuilder with the provided
 // client and configuration.
-func NewAnalysisRunBuilder(c client.Client, cfg Config) *AnalysisRunBuilder {
+func NewAnalysisRunBuilder(
+	c client.Client,
+	freightClient freightclient.FreightGetter,
+	cfg Config,
+) *AnalysisRunBuilder {
 	return &AnalysisRunBuilder{
-		client: c,
-		cfg:    cfg,
+		client:        c,
+		freightClient: freightClient,
+		cfg:           cfg,
 	}
 }
 

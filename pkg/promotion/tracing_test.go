@@ -222,6 +222,7 @@ func TestLocalStepExecutor_ExecuteStep_tracing(t *testing.T) {
 				nil,
 				nil,
 				nil,
+				nil,
 			)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

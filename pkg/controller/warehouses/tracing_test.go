@@ -193,11 +193,10 @@ func TestSyncWarehouse_tracing(t *testing.T) {
 				},
 				createFreightFn: func(
 					_ context.Context,
-					obj client.Object,
-					_ ...client.CreateOption,
-				) error {
-					created = obj.(*kargoapi.Freight) // nolint: forcetypeassert
-					return testCase.createErr
+					freight *kargoapi.Freight,
+				) (*kargoapi.Freight, error) {
+					created = freight
+					return freight, testCase.createErr
 				},
 				patchStatusFn: func(
 					context.Context,
@@ -278,9 +277,12 @@ func TestSyncWarehouse_categoryNotEnabled(t *testing.T) {
 				Commits:    []kargoapi.GitCommit{{ID: "fake-commit"}},
 			}, nil
 		},
-		createFreightFn: func(context.Context, client.Object, ...client.CreateOption) error {
+		createFreightFn: func(
+			_ context.Context,
+			freight *kargoapi.Freight,
+		) (*kargoapi.Freight, error) {
 			created = true
-			return nil
+			return freight, nil
 		},
 		patchStatusFn: func(
 			context.Context,

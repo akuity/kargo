@@ -357,9 +357,14 @@ func (storage *Store) ListFreightFromOrigin(
 
 	// Construct selectors for listing Freight using the configured AvailabilityStrategy
 	// semantics.
-	switch opts.AvailabilityStrategy {
+	strategy := opts.AvailabilityStrategy.OrDefault()
+	switch strategy {
 	case kargoapi.FreightAvailabilityStrategyAll:
-		// Query for Freight that is verified in ALL the VerifiedIn stages.
+		if len(opts.VerifiedIn) == 0 {
+			// Without any VerifiedIn stages, the selector below would match
+			// every Freight from the Warehouse.
+			break
+		} // Query for Freight that is verified in ALL the VerifiedIn stages.
 		sels := make([]fields.Selector, 1, len(opts.VerifiedIn)+2)
 		sels[0] = originSelector
 		for _, stage := range opts.VerifiedIn {
@@ -372,7 +377,7 @@ func (storage *Store) ListFreightFromOrigin(
 			sels = append(sels, currentlyInSelector)
 		}
 		fieldSelectors = append(fieldSelectors, fields.AndSelectors(sels...))
-	case kargoapi.FreightAvailabilityStrategyOneOf, "":
+	case kargoapi.FreightAvailabilityStrategyOneOf:
 		// Query for Freight that is verified in ANY of the VerifiedIn stages.
 		for _, stage := range opts.VerifiedIn {
 			sels := make([]fields.Selector, 2, 3)
@@ -386,7 +391,7 @@ func (storage *Store) ListFreightFromOrigin(
 	default:
 		return nil, fmt.Errorf(
 			"unsupported AvailabilityStrategy: %s",
-			opts.AvailabilityStrategy,
+			strategy,
 		)
 	}
 
@@ -447,7 +452,7 @@ func (storage *Store) ListFreightFromOrigin(
 		// the specified VerifiedIn Stages if AvailabilityStrategy is set to All.
 		// Otherwise, include Freight if it has passed the soak time in a single
 		// Stage.
-		if opts.AvailabilityStrategy == kargoapi.FreightAvailabilityStrategyAll {
+		if strategy == kargoapi.FreightAvailabilityStrategyAll {
 			// If Freight is verified in ALL upstream Stages, then it is
 			// available.
 			if verifiedStages.Equal(sets.New(opts.VerifiedIn...)) {

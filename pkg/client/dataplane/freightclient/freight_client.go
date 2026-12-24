@@ -33,7 +33,7 @@ type ListFreightFromOriginOptions struct {
 	RequiredSoakTime *metav1.Duration
 	// AvailabilityStrategy specifies the semantics for how Freight is determined
 	// to be available. If not set, the default is to consider Freight available
-	// if it has been verified in any of the provided VerifiedIn stages.
+	// only if it has been verified in all of the provided VerifiedIn stages.
 	AvailabilityStrategy kargoapi.FreightAvailabilityStrategy
 
 	// CurrentlyIn optionally specifies a Stage in which the Freight must
@@ -51,9 +51,14 @@ type FreightLister interface {
 	) ([]kargoapi.Freight, error)
 }
 
+type FreightGetter interface {
+	// GetFreight returns (nil, nil) if freight is not found
+	GetFreight(ctx context.Context, project, name string) (*kargoapi.Freight, error)
+}
+
 type FreightClient interface {
 	// GetFreight functions return (nil, nil) if freight not found
-	GetFreight(ctx context.Context, project, name string) (*kargoapi.Freight, error)
+	FreightGetter
 	GetFreightByAlias(ctx context.Context, project, alias string) (*kargoapi.Freight, error)
 	GetFreightByNameOrAlias(ctx context.Context, project, nameOrAlias string) (*kargoapi.Freight, error)
 
