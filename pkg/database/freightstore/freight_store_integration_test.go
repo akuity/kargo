@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -434,79 +435,443 @@ func TestApproveFreightIntegration(t *testing.T) {
 	require.Equal(t, []string{string(kargoapi.EventTypeFreightApproved)}, sender.types())
 }
 
+// testFreight describes a piece of Freight to create, and the Stage records
+// to give it, for TestListFreightFromOriginIntegration.
+type testFreight struct {
+	alias string
+	// project defaults to testProject.
+	project string
+	// warehouse defaults to the Warehouse of testOrigin.
+	warehouse   string
+	approvedFor []string
+	// verifiedIn maps each Stage the Freight is verified in to the longest
+	// soak it has completed there.
+	verifiedIn  map[string]time.Duration
+	currentlyIn []string
+}
+
+// createTestFreight creates the Freight and records its Stages. It returns the
+// names of the Freight by their aliases.
+func createTestFreight(t *testing.T, c Store, freight []testFreight) map[string]string {
+	t.Helper()
+	ctx := context.Background()
+	// Soaking takes time to happen; the Freight is current in the Stages
+	// since a time in the past instead. The database keeps microseconds.
+	past := time.Now().Add(-24 * time.Hour).Truncate(time.Microsecond)
+	names := make(map[string]string, len(freight))
+	currentlyIn := map[string]map[string][]string{}
+	for i, f := range freight {
+		project := f.project
+		if project == "" {
+			project = testProject
+		}
+		newF := newFreight(f.alias, strconv.Itoa(i))
+		newF.Namespace = project
+		if f.warehouse != "" {
+			newF.Origin.Name = f.warehouse
+		}
+		created, _, err := c.CreateFreight(ctx, newF)
+		require.NoError(t, err)
+		names[f.alias] = created.Name
+		for _, stage := range f.approvedFor {
+			require.NoError(t, c.ApproveFreight(ctx, project, stage, created.Name, past))
+		}
+		for stage, soak := range f.verifiedIn {
+			require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, project, stage, []string{created.Name}, past))
+			if soak == 0 {
+				continue
+			}
+			// Leaving the Stage records the soak.
+			require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, project, stage, []string{created.Name}, past))
+			require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, project, stage, nil, past.Add(soak)))
+		}
+		for _, stage := range f.currentlyIn {
+			if currentlyIn[project] == nil {
+				currentlyIn[project] = map[string][]string{}
+			}
+			currentlyIn[project][stage] = append(currentlyIn[project][stage], created.Name)
+		}
+	}
+	// The Freight current in a Stage is marked together, after all of the
+	// soaks are recorded, for marking one to not end the stay of another.
+	for project, stages := range currentlyIn {
+		for stage, stageNames := range stages {
+			require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, project, stage, stageNames, time.Now()))
+		}
+	}
+	return names
+}
+
 func TestListFreightFromOriginIntegration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	c, _ := newTestStore(
-		t,
-		&kargoapi.Stage{
-			ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: "prod"},
-			Spec: kargoapi.StageSpec{
-				RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+	const testStage = "fake-stage"
+	const testUpstreamStage = "fake-upstream-stage"
+	const testUpstreamStage2 = "fake-upstream-stage2"
+	const testUnrelatedStage = "fake-unrelated-stage"
+	const wrongWarehouse = "wrong-warehouse"
+
+	testCases := []struct {
+		name       string
+		origin     kargoapi.FreightOrigin
+		opts       *freightclient.ListFreightFromOriginOptions
+		freight    []testFreight
+		assertions func(t *testing.T, aliases []string, err error)
+	}{
+		{
+			name:   "unsupported origin kind",
+			origin: kargoapi.FreightOrigin{Kind: "Bogus"},
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.ErrorContains(t, err, "unsupported origin kind")
 			},
 		},
-		newWarehouse(testProject, "other-wh"),
-	)
-	verified := mustCreate(t, c, "a", "1.0")
-	approved := mustCreate(t, c, "b", "2.0")
-	plain := mustCreate(t, c, "c", "3.0")
-	otherOrigin := newFreight("d", "4.0")
-	otherOrigin.Origin.Name = "other-wh"
-	_, _, err := c.CreateFreight(ctx, otherOrigin)
-	require.NoError(t, err)
-
-	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "qa", []string{verified.Name}, time.Now()))
-	require.NoError(t, c.ApproveFreight(ctx, testProject, "prod", approved.Name, time.Now()))
-	names := func(freight []kargoapi.Freight) []string {
-		out := make([]string, len(freight))
-		for i, f := range freight {
-			out[i] = f.Name
-		}
-		return out
+		{
+			// An origin that does not exist is an error, not an empty list.
+			name: "origin not found",
+			origin: kargoapi.FreightOrigin{
+				Kind: kargoapi.FreightOriginKindWarehouse,
+				Name: "missing",
+			},
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.True(t, apierrors.IsNotFound(err), err)
+			},
+		},
+		{
+			name: "success with no options",
+			freight: []testFreight{
+				{alias: "fake-freight"}, // This should be returned
+				{ // This should not be returned
+					alias:     "another-fake-freight",
+					warehouse: wrongWarehouse,
+				},
+				{ // This should not be returned
+					alias:   "wrong-project-freight",
+					project: otherProject,
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight"}, aliases)
+			},
+		},
+		{
+			name: "success with VerifiedIn and RequiredSoakTime options",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				ApprovedFor:      testStage,
+				VerifiedIn:       []string{testUpstreamStage},
+				RequiredSoakTime: &metav1.Duration{Duration: time.Hour},
+			},
+			freight: []testFreight{
+				{ // This should not be returned
+					alias:     "fake-freight-1",
+					warehouse: wrongWarehouse,
+					// Doesn't matter that it's approved for the stage, because this is
+					// the wrong warehouse
+					approvedFor: []string{testStage},
+					// Doesn't matter that it's verified upstream, because this is the
+					// wrong warehouse
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 2 * time.Hour},
+				},
+				{ // This should not be returned
+					alias: "fake-freight-2",
+					// This is not approved or verified in any Stages
+				},
+				{ // This should be returned
+					alias: "fake-freight-3",
+					// This is approved for the Stage
+					approvedFor: []string{testStage},
+				},
+				{ // This should not be returned
+					alias: "fake-freight-4",
+					// This is verified in the upstream Stage, but the soak time has not
+					// yet elapsed
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 30 * time.Minute},
+				},
+				{ // This should be returned
+					alias: "fake-freight-5",
+					// This is verified in the upstream Stage and the soak time has
+					// elapsed
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 2 * time.Hour},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.ElementsMatch(t, []string{"fake-freight-3", "fake-freight-5"}, aliases)
+			},
+		},
+		{
+			name: "success with AvailabilityStrategy set to FreightAvailabilityStrategyAll",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
+				ApprovedFor:          testStage,
+				VerifiedIn:           []string{testUpstreamStage, testUpstreamStage2},
+				RequiredSoakTime:     &metav1.Duration{Duration: time.Hour},
+			},
+			freight: []testFreight{
+				{ // This should be returned as its approved for the Stage
+					alias: "fake-freight-1",
+					// This is approved for the Stage
+					approvedFor: []string{testStage},
+				},
+				{
+					// This should be returned because its verified in both upstream Stages and soak time has lapsed
+					alias: "fake-freight-2",
+					// This is verified in all of the upstream Stages and the soak time has lapsed
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  2 * time.Hour,
+						testUpstreamStage2: 2 * time.Hour,
+					},
+				},
+				{ // This should not be returned because it's not verified in all of the upstream Stages
+					alias:      "fake-freight-3",
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 0},
+				},
+				{ // This should not be returned because its not passed the soak time in all Stages
+					alias: "fake-freight-4",
+					// This is verified in all of the upstream Stages but only passed the soak time of one
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  2 * time.Hour,
+						testUpstreamStage2: 30 * time.Minute,
+					},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.ElementsMatch(t, []string{"fake-freight-1", "fake-freight-2"}, aliases)
+			},
+		},
+		{
+			name: "success with AvailabilityStrategy unset defaults to FreightAvailabilityStrategyAll",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:       []string{testUpstreamStage, testUpstreamStage2},
+				RequiredSoakTime: &metav1.Duration{Duration: time.Hour},
+			},
+			freight: []testFreight{
+				// This should not be returned because it's only verified in one of
+				// the upstream Stages.
+				{
+					alias:      "fake-freight-1",
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 2 * time.Hour},
+				},
+				// This should be returned because it's verified and soaked in all of
+				// the upstream Stages.
+				{
+					alias: "fake-freight-2",
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  2 * time.Hour,
+						testUpstreamStage2: 2 * time.Hour,
+					},
+				},
+				// This should not be returned because it has only soaked in one of
+				// the upstream Stages.
+				{
+					alias: "fake-freight-3",
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  2 * time.Hour,
+						testUpstreamStage2: 30 * time.Minute,
+					},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight-2"}, aliases)
+			},
+		},
+		{
+			name: "success with AvailabilityStrategy unset and no soak time defaults to FreightAvailabilityStrategyAll",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				VerifiedIn: []string{testUpstreamStage, testUpstreamStage2},
+			},
+			freight: []testFreight{
+				// This should not be returned because it's only verified in one of
+				// the upstream Stages.
+				{
+					alias:      "fake-freight-1",
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 0},
+				},
+				// This should be returned because it's verified in all of the
+				// upstream Stages.
+				{
+					alias: "fake-freight-2",
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  0,
+						testUpstreamStage2: 0,
+					},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight-2"}, aliases)
+			},
+		},
+		{
+			name: "success with AvailabilityStrategy set to FreightAvailabilityStrategyOneOf",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyOneOf,
+				VerifiedIn:           []string{testUpstreamStage, testUpstreamStage2},
+			},
+			freight: []testFreight{
+				// This should be returned because it's verified in one of the
+				// upstream Stages.
+				{
+					alias:      "fake-freight",
+					verifiedIn: map[string]time.Duration{testUpstreamStage: 0},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight"}, aliases)
+			},
+		},
+		{
+			name: "success with ApprovedFor and no VerifiedIn returns only approved Freight",
+			opts: &freightclient.ListFreightFromOriginOptions{ApprovedFor: testStage},
+			freight: []testFreight{
+				{ // This should be returned
+					alias:       "fake-freight-1",
+					approvedFor: []string{testStage},
+				},
+				{alias: "fake-freight-2"}, // This should not be returned
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight-1"}, aliases)
+			},
+		},
+		{
+			name: "soak time elapsed in an unrelated Stage does not count",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:       []string{testUpstreamStage},
+				RequiredSoakTime: &metav1.Duration{Duration: time.Hour},
+			},
+			freight: []testFreight{
+				// This should not be returned because the soak time has only
+				// elapsed in a Stage that isn't upstream.
+				{
+					alias: "fake-freight",
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  30 * time.Minute,
+						testUnrelatedStage: 2 * time.Hour,
+					},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Empty(t, aliases)
+			},
+		},
+		{
+			name: "soak time elapsed in an unrelated Stage does not prevent availability",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
+				VerifiedIn:           []string{testUpstreamStage},
+				RequiredSoakTime:     &metav1.Duration{Duration: time.Hour},
+			},
+			freight: []testFreight{
+				// This should be returned because the soak time has elapsed in
+				// every upstream Stage. Having also elapsed in a Stage that isn't
+				// upstream doesn't matter.
+				{
+					alias: "fake-freight",
+					verifiedIn: map[string]time.Duration{
+						testUpstreamStage:  2 * time.Hour,
+						testUnrelatedStage: 2 * time.Hour,
+					},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight"}, aliases)
+			},
+		},
+		{
+			name: "success listing Freight currently in upstream Stage",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
+				ApprovedFor:          testStage,
+				VerifiedIn:           []string{testUpstreamStage},
+				RequiredSoakTime:     &metav1.Duration{Duration: time.Hour},
+				CurrentlyIn:          testUpstreamStage,
+			},
+			freight: []testFreight{
+				// This would ordinarily be returned because it is approved for the
+				// Stage, verified in the upstream Stage, and the soak time has elapsed,
+				// BUT this test case asks only for Freight that's currently in the
+				// upstream Stage.
+				{
+					alias:       "fake-freight-1",
+					approvedFor: []string{testStage},
+					verifiedIn:  map[string]time.Duration{testUpstreamStage: 2 * time.Hour},
+				},
+				// This should be returned because: Its verified upstream, soak time has
+				// elapsed, and it's currently in use by the upstream Stage.
+				{
+					alias:       "fake-freight-2",
+					approvedFor: []string{testStage},
+					verifiedIn:  map[string]time.Duration{testUpstreamStage: 2 * time.Hour},
+					currentlyIn: []string{testUpstreamStage},
+				},
+			},
+			assertions: func(t *testing.T, aliases []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"fake-freight-2"}, aliases)
+			},
+		},
+		{
+			name: "failure with invalid AvailabilityStrategy",
+			opts: &freightclient.ListFreightFromOriginOptions{
+				AvailabilityStrategy: "Invalid",
+				ApprovedFor:          testStage,
+				VerifiedIn:           []string{testUpstreamStage, testUpstreamStage2},
+				RequiredSoakTime:     &metav1.Duration{Duration: time.Hour},
+			},
+			assertions: func(t *testing.T, _ []string, err error) {
+				require.ErrorContains(t, err, "unsupported AvailabilityStrategy")
+			},
+		},
 	}
-	sorted := func(freight ...*kargoapi.Freight) []string {
-		out := make([]string, len(freight))
-		for i, f := range freight {
-			out[i] = f.Name
-		}
-		slices.Sort(out)
-		return out
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			// The Stage requests Freight from both Warehouses, for Freight
+			// from either to be approved for it.
+			c, _ := newTestStore(
+				t,
+				&kargoapi.Stage{
+					ObjectMeta: metav1.ObjectMeta{Namespace: testProject, Name: testStage},
+					Spec: kargoapi.StageSpec{
+						RequestedFreight: []kargoapi.FreightRequest{
+							{Origin: testOrigin},
+							{
+								Origin: kargoapi.FreightOrigin{
+									Kind: kargoapi.FreightOriginKindWarehouse,
+									Name: wrongWarehouse,
+								},
+							},
+						},
+					},
+				},
+				newWarehouse(testProject, wrongWarehouse),
+			)
+			names := createTestFreight(t, c, testCase.freight)
+			aliases := make(map[string]string, len(names))
+			for alias, name := range names {
+				aliases[name] = alias
+			}
+			origin := testOrigin
+			if testCase.origin.Kind != "" {
+				origin = testCase.origin
+			}
+			freight, err := c.ListFreightFromOrigin(context.Background(), testProject, origin, testCase.opts)
+			require.True(t, slices.IsSortedFunc(freight, func(lhs, rhs kargoapi.Freight) int {
+				return strings.Compare(lhs.Name, rhs.Name)
+			}))
+			listed := make([]string, len(freight))
+			for i, f := range freight {
+				listed[i] = aliases[f.Name]
+			}
+			testCase.assertions(t, listed, err)
+		})
 	}
-
-	all, err := c.ListFreightFromOrigin(ctx, testProject, testOrigin, nil)
-	require.NoError(t, err)
-	require.Equal(t, sorted(verified, approved, plain), names(all))
-
-	available, err := c.ListFreightFromOrigin(ctx, testProject, testOrigin, &freightclient.ListFreightFromOriginOptions{
-		ApprovedFor: "prod",
-		VerifiedIn:  []string{"qa"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, sorted(verified, approved), names(available))
-
-	// Freight verified moments ago has not soaked for an hour, but approval
-	// bypasses the soak.
-	soaked, err := c.ListFreightFromOrigin(ctx, testProject, testOrigin, &freightclient.ListFreightFromOriginOptions{
-		ApprovedFor:      "prod",
-		VerifiedIn:       []string{"qa"},
-		RequiredSoakTime: &metav1.Duration{Duration: time.Hour},
-	})
-	require.NoError(t, err)
-	require.Equal(t, sorted(approved), names(soaked))
-
-	_, err = c.ListFreightFromOrigin(ctx, testProject, testOrigin, &freightclient.ListFreightFromOriginOptions{
-		AvailabilityStrategy: "Bogus",
-	})
-	require.ErrorContains(t, err, "unsupported AvailabilityStrategy")
-	_, err = c.ListFreightFromOrigin(ctx, testProject, kargoapi.FreightOrigin{Kind: "Bogus"}, nil)
-	require.ErrorContains(t, err, "unsupported origin kind")
-
-	// An origin that does not exist is an error, not an empty list.
-	_, err = c.ListFreightFromOrigin(ctx, testProject, kargoapi.FreightOrigin{
-		Kind: kargoapi.FreightOriginKindWarehouse,
-		Name: "missing",
-	}, nil)
-	require.True(t, apierrors.IsNotFound(err), err)
 }
 
 func TestMarkFreightsInStageIntegration(t *testing.T) {
@@ -965,89 +1330,6 @@ func TestClearStageFreightsCasesIntegration(t *testing.T) {
 	require.True(t, freight.IsVerifiedIn("qa"))
 	require.True(t, freight.IsApprovedFor("qa"))
 	require.Equal(t, unrelatedBefore, mustGet(t, c, unrelated.Name))
-}
-
-func TestListFreightFromOriginFiltersIntegration(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	c, _ := newTestStore(t, newWarehouse(testProject, "empty-wh"))
-	verifiedA := mustCreate(t, c, "a", "1.0")
-	verifiedAB := mustCreate(t, c, "b", "2.0")
-	current := mustCreate(t, c, "c", "3.0")
-	verifiedLate := mustCreate(t, c, "d", "4.0")
-	require.NoError(t, c.MarkFreightsVerifiedInStage(
-		ctx, testProject, "up-a", []string{verifiedA.Name, verifiedAB.Name, current.Name}, time.Now(),
-	))
-	require.NoError(t, c.MarkFreightsVerifiedInStage(ctx, testProject, "up-b", []string{verifiedAB.Name}, time.Now()))
-	// Soaking takes time to happen; the Freight is marked current in the
-	// Stage at a time in the past instead.
-	leftAt := time.Now()
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(
-		ctx, testProject, "up-a", []string{verifiedA.Name, verifiedLate.Name}, leftAt.Add(-2*time.Hour),
-	))
-	// Leaving the Stage records the soak of the Freight verified in it, and
-	// not of the Freight that was only verified after leaving.
-	require.NoError(t, c.MarkFreightsCurrentlyInStage(ctx, testProject, "up-a", []string{current.Name}, leftAt))
-	require.NoError(t, c.MarkFreightsVerifiedInStage(
-		ctx, testProject, "up-a", []string{verifiedLate.Name}, time.Now(),
-	))
-
-	testCases := []struct {
-		name   string
-		origin kargoapi.FreightOrigin
-		opts   *freightclient.ListFreightFromOriginOptions
-		want   []*kargoapi.Freight
-	}{
-		{
-			name:   "origin without Freight",
-			origin: kargoapi.FreightOrigin{Kind: kargoapi.FreightOriginKindWarehouse, Name: "empty-wh"},
-		},
-		{
-			name: "verified in all of the Stages",
-			opts: &freightclient.ListFreightFromOriginOptions{
-				VerifiedIn:           []string{"up-a", "up-b"},
-				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
-			},
-			want: []*kargoapi.Freight{verifiedAB},
-		},
-		{
-			name: "verified in one of the Stages",
-			opts: &freightclient.ListFreightFromOriginOptions{VerifiedIn: []string{"up-a", "up-b"}},
-			want: []*kargoapi.Freight{verifiedA, verifiedAB, current, verifiedLate},
-		},
-		{
-			name: "currently in the Stage",
-			opts: &freightclient.ListFreightFromOriginOptions{
-				VerifiedIn:  []string{"up-a"},
-				CurrentlyIn: "up-a",
-			},
-			want: []*kargoapi.Freight{current},
-		},
-		{
-			name: "soaked in the Stage",
-			opts: &freightclient.ListFreightFromOriginOptions{
-				VerifiedIn:       []string{"up-a"},
-				RequiredSoakTime: &metav1.Duration{Duration: time.Hour},
-			},
-			want: []*kargoapi.Freight{verifiedA},
-		},
-	}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			origin := testOrigin
-			if testCase.origin.Name != "" {
-				origin = testCase.origin
-			}
-			freight, err := c.ListFreightFromOrigin(ctx, testProject, origin, testCase.opts)
-			require.NoError(t, err)
-			want := make([]string, len(testCase.want))
-			for i, f := range testCase.want {
-				want[i] = f.Name
-			}
-			slices.Sort(want)
-			require.Equal(t, want, freightNames(freight))
-		})
-	}
 }
 
 func TestListFreightForWatchSeedIntegration(t *testing.T) {

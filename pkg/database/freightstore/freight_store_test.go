@@ -135,8 +135,16 @@ func TestMatchesListOptions(t *testing.T) {
 		},
 		{
 			name: "verified in one of the Stages",
-			opts: freightclient.ListFreightFromOriginOptions{VerifiedIn: []string{"uat", "qa"}},
+			opts: freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:           []string{"uat", "qa"},
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyOneOf,
+			},
 			want: true,
+		},
+		{
+			name: "verified in one of the Stages defaults to all of them",
+			opts: freightclient.ListFreightFromOriginOptions{VerifiedIn: []string{"uat", "qa"}},
+			want: false,
 		},
 		{
 			name: "verified in none of the Stages",
@@ -168,18 +176,19 @@ func TestMatchesListOptions(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "all of no Stages selects everything",
+			name: "all of no Stages does not stand in for approval",
 			opts: freightclient.ListFreightFromOriginOptions{
 				ApprovedFor:          "uat",
 				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyAll,
 			},
-			want: true,
+			want: false,
 		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, testCase.want, matchesListOptions(freight, &testCase.opts))
+			strategy := testCase.opts.AvailabilityStrategy.OrDefault()
+			require.Equal(t, testCase.want, matchesListOptions(freight, &testCase.opts, strategy))
 		})
 	}
 }
@@ -240,8 +249,16 @@ func TestFilterFreightForOrigin(t *testing.T) {
 			want: []string{"approved", "verified-ab"},
 		},
 		{
-			name: "repeated verifiedIn defaults to OneOf",
+			name: "repeated verifiedIn defaults to All",
 			opts: freightclient.ListFreightFromOriginOptions{VerifiedIn: []string{"up-a", "up-b"}},
+			want: []string{"verified-ab"},
+		},
+		{
+			name: "repeated verifiedIn with the OneOf availabilityStrategy",
+			opts: freightclient.ListFreightFromOriginOptions{
+				VerifiedIn:           []string{"up-a", "up-b"},
+				AvailabilityStrategy: kargoapi.FreightAvailabilityStrategyOneOf,
+			},
 			want: []string{"current-a", "soaked-a", "verified-a", "verified-ab"},
 		},
 		{
@@ -290,7 +307,8 @@ func TestFilterFreightForOrigin(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			freight := filterFreightForOrigin(all, &testCase.opts)
+			strategy := testCase.opts.AvailabilityStrategy.OrDefault()
+			freight := filterFreightForOrigin(all, &testCase.opts, strategy)
 			names := make([]string, len(freight))
 			for i, f := range freight {
 				names[i] = f.Name

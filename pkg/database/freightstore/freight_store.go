@@ -447,7 +447,9 @@ func (storage *store) ListFreightFromOrigin(
 		// TODO: handle other origins when implemented
 		return nil, fmt.Errorf("unsupported origin kind %q", origin.Kind)
 	}
-	switch opts.AvailabilityStrategy.OrDefault() {
+
+	strategy := opts.AvailabilityStrategy.OrDefault()
+	switch strategy {
 	case kargoapi.FreightAvailabilityStrategyAll,
 		kargoapi.FreightAvailabilityStrategyOneOf:
 	default:
@@ -480,7 +482,7 @@ func (storage *store) ListFreightFromOrigin(
 	if err != nil {
 		return nil, err
 	}
-	return filterFreightForOrigin(all, opts), nil
+	return filterFreightForOrigin(all, opts, strategy), nil
 }
 
 func (storage *store) checkOriginExists(ctx context.Context, project string, origin kargoapi.FreightOrigin) error {
@@ -508,11 +510,12 @@ func (storage *store) checkOriginExists(ctx context.Context, project string, ori
 func filterFreightForOrigin(
 	all []kargoapi.Freight,
 	opts *freightclient.ListFreightFromOriginOptions,
+	strategy kargoapi.FreightAvailabilityStrategy,
 ) []kargoapi.Freight {
 	freight := make([]kargoapi.Freight, 0, len(all))
 	for _, f := range all {
 		// FIXME: this should be a DB query
-		if matchesListOptions(&f, opts) {
+		if matchesListOptions(&f, opts, strategy) {
 			freight = append(freight, f)
 		}
 	}
@@ -524,8 +527,6 @@ func filterFreightForOrigin(
 		// Nothing left to do
 		return freight
 	}
-
-	strategy := opts.AvailabilityStrategy.OrDefault()
 
 	// Filter out Freight whose soak time has not yet elapsed
 	filtered := make([]kargoapi.Freight, 0, len(freight))
@@ -560,7 +561,7 @@ func filterFreightForOrigin(
 			// If Freight is verified in ANY upstream Stage, then it is available.
 			if verifiedStages.Len() > 0 {
 				filtered = append(filtered, f)
-			}	
+			}
 		default:
 			// Strategy is already validated in ListFreightFromOrigin, this code should not be reachable.
 			panic(fmt.Sprintf("unknown AvailabilityStrategy: %q", strategy))
@@ -573,11 +574,11 @@ func filterFreightForOrigin(
 // would have selected the Freight: it is currently in opts.CurrentlyIn, if
 // given, and it is approved for opts.ApprovedFor or verified in the
 // opts.VerifiedIn Stages as the AvailabilityStrategy requires, or neither of
-// those is given. Verification in ALL of no Stages selects every piece of
-// Freight, as the Kubernetes implementation does.
+// those is given.
 func matchesListOptions(
 	freight *kargoapi.Freight,
 	opts *freightclient.ListFreightFromOriginOptions,
+	strategy kargoapi.FreightAvailabilityStrategy,
 ) bool {
 	if opts.CurrentlyIn != "" && !freight.IsCurrentlyIn(opts.CurrentlyIn) {
 		return false
@@ -588,7 +589,10 @@ func matchesListOptions(
 	if opts.ApprovedFor != "" && freight.IsApprovedFor(opts.ApprovedFor) {
 		return true
 	}
-	if opts.AvailabilityStrategy == kargoapi.FreightAvailabilityStrategyAll {
+	if strategy == kargoapi.FreightAvailabilityStrategyAll {
+		if len(opts.VerifiedIn) == 0 {
+			return false
+		}
 		for _, stage := range opts.VerifiedIn {
 			if !freight.IsVerifiedIn(stage) {
 				return false
