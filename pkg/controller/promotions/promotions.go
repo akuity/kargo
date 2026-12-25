@@ -701,31 +701,6 @@ func (r *reconciler) promote(
 
 	logger.Debug("promotion", "phase", workingPromo.Status.Phase)
 
-	if workingPromo.Status.Phase == kargoapi.PromotionPhaseSucceeded {
-		// Trigger re-verification of the Stage if the promotion succeeded and
-		// this is a re-promotion of the same Freight.
-		current := stage.Status.FreightHistory.Current()
-		if current != nil && current.VerificationHistory.Current() != nil {
-			for _, f := range current.Freight {
-				if f.Name == targetFreight.Name {
-					if err := api.ReverifyStageFreight(
-						ctx,
-						r.kargoClient,
-						types.NamespacedName{
-							Namespace: stageNamespace,
-							Name:      stageName,
-						},
-					); err != nil {
-						// Log the error, but don't let failure to initiate re-verification
-						// prevent the promotion from succeeding.
-						logger.Error(err, "error triggering re-verification")
-					}
-					break
-				}
-			}
-		}
-	}
-
 	if workingPromo.Status.Phase == kargoapi.PromotionPhaseRunning {
 		return &workingPromo.Status, res.RetryAfter, nil
 	}

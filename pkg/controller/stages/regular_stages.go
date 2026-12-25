@@ -60,6 +60,7 @@ type ReconcilerConfig struct {
 	RolloutsControllerInstanceID       string `envconfig:"ROLLOUTS_CONTROLLER_INSTANCE_ID"`
 	MaxConcurrentControlFlowReconciles int    `envconfig:"MAX_CONCURRENT_CONTROL_FLOW_RECONCILES" default:"4"`
 	MaxConcurrentReconciles            int    `envconfig:"MAX_CONCURRENT_STAGE_RECONCILES" default:"4"`
+	ReuseSuccessfulAnalysisRuns        bool   `envconfig:"REUSE_SUCCESSFUL_ANALYSIS_RUNS"`
 }
 
 // Name returns the name of the Stage controller.
@@ -1804,10 +1805,10 @@ func (r *RegularStageReconciler) startVerification(
 
 	logger := logging.LoggerFromContext(ctx)
 
-	// If this is not a re-verification, check if there is an existing
-	// AnalysisRun for the Stage and Freight. If there is, return the status
-	// of the existing AnalysisRun.
-	if !isReverification {
+	reuseAnalysisRun := r.canReuseAnalysisRun(stage, freight, isReverification)
+
+	// Reuse existing AnalysisRun for a new verification if possible.
+	if reuseAnalysisRun {
 		existingAnalysisRun, err := r.findExistingAnalysisRun(ctx, types.NamespacedName{
 			Namespace: stage.Namespace,
 			Name:      stage.Name,
@@ -1819,7 +1820,7 @@ func (r *RegularStageReconciler) startVerification(
 			return newVI, nil
 		}
 
-		if existingAnalysisRun != nil {
+		if existingAnalysisRun != nil && r.analysisRunReusable(existingAnalysisRun) {
 			logger.Debug("AnalysisRun already exists for FreightCollection")
 
 			newVI.FinishTime = ptr.To(metav1.NewTime(endTime()))
@@ -1928,6 +1929,36 @@ func (r *RegularStageReconciler) startVerification(
 		Phase:     string(ar.Status.Phase),
 	}
 	return newVI, nil
+}
+
+func (r *RegularStageReconciler) canReuseAnalysisRun(
+	stage *kargoapi.Stage,
+	freight kargoapi.FreightCollection,
+	isReverification bool,
+) bool {
+	if !r.cfg.ReuseSuccessfulAnalysisRuns {
+		return false
+	}
+
+	// Don't reuse analysis run if that is a first verification of a newly repromoted freight
+	if freight.VerificationHistory.Current() == nil && isRepromotingSameFreight(stage, freight.ID) {
+		return false
+	}
+	// Don't reuse analysis run if user requested reverification
+	if isReverification {
+		return false
+	}
+	return true
+}
+
+func isRepromotingSameFreight(stage *kargoapi.Stage, collectionID string) bool {
+	prevFreight := stage.Status.FreightHistory.Previous()
+	return prevFreight != nil && prevFreight.ID == collectionID
+}
+
+func (r *RegularStageReconciler) analysisRunReusable(existingAnalysisRun *rolloutsapi.AnalysisRun) bool {
+	verificationPhase := kargoapi.VerificationPhase(existingAnalysisRun.Status.Phase)
+	return verificationPhase == kargoapi.VerificationPhaseSuccessful
 }
 
 // getVerificationResult gets the result of the verification for the current
