@@ -70,12 +70,14 @@ type ArgoCDAppSourceUpdate struct {
 	DesiredRevision string                       `json:"desiredRevision,omitempty"`
 	Helm            *ArgoCDHelmParameterUpdates  `json:"helm,omitempty"`
 	Kustomize       *ArgoCDKustomizeImageUpdates `json:"kustomize,omitempty"`
+	// Identifies a specific Argo CD Application source by its 'name' field.
+	Name string `json:"name,omitempty"`
 	// With possible help from the 'chart' field, identifies which of an Argo CD Application's
 	// sources is to be updated. When the source to be updated references a Helm chart
 	// repository, the values of the 'repoURL' and 'chart' fields should exactly match the
 	// values of the same fields in the source. i.e. Do not match the values of these two fields
 	// to your Warehouse; match them to the Application source you wish to update.
-	RepoURL string `json:"repoURL"`
+	RepoURL string `json:"repoURL,omitempty"`
 	// Indicates whether the source should be updated such that its 'targetRevision' field
 	// points directly at the desired revision. If set to true, 'desiredRevision' must be
 	// specified.

@@ -140,6 +140,11 @@
          }
         }
        },
+       "name": {
+        "type": "string",
+        "description": "Identifies a specific Argo CD Application source by its 'name' field.",
+        "minLength": 1
+       },
        "repoURL": {
         "type": "string",
         "description": "With possible help from the 'chart' field, identifies which of an Argo CD Application's sources is to be updated. When the source to be updated references a Helm chart repository, the values of the 'repoURL' and 'chart' fields should exactly match the values of the same fields in the source. i.e. Do not match the values of these two fields to your Warehouse; match them to the Application source you wish to update.",
@@ -228,6 +233,11 @@
        }
       }
      }
+    },
+    "name": {
+     "type": "string",
+     "description": "Identifies a specific Argo CD Application source by its 'name' field.",
+     "minLength": 1
     },
     "repoURL": {
      "type": "string",
@@ -485,6 +495,11 @@
            }
           }
          }
+        },
+        "name": {
+         "type": "string",
+         "description": "Identifies a specific Argo CD Application source by its 'name' field.",
+         "minLength": 1
         },
         "repoURL": {
          "type": "string",
