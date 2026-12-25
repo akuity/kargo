@@ -37,6 +37,7 @@ type ApplicationDestination struct {
 }
 
 type ApplicationSource struct {
+	Name           string                      `json:"name,omitempty"`
 	RepoURL        string                      `json:"repoURL"`
 	TargetRevision string                      `json:"targetRevision,omitempty"`
 	Helm           *ApplicationSourceHelm      `json:"helm,omitempty"`

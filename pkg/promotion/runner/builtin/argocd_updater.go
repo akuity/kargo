@@ -26,7 +26,6 @@ import (
 	"github.com/akuity/kargo/pkg/kubeclient"
 	"github.com/akuity/kargo/pkg/logging"
 	"github.com/akuity/kargo/pkg/promotion"
-	"github.com/akuity/kargo/pkg/urls"
 	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 )
 
@@ -202,7 +201,10 @@ func (a *argocdUpdater) run(
 
 		// Process each matched application.
 		for _, app := range apps {
-			desiredRevisions := a.getDesiredRevisions(update, app)
+			desiredRevisions, err := a.getDesiredRevisions(update, app)
+			if err != nil {
+				return promotion.StepResult{Status: kargoapi.PromotionStepStatusErrored}, err
+			}
 			appHealthChecks = append(appHealthChecks, checkers.ArgoCDAppHealthCheck{
 				Name:             app.Name,
 				Namespace:        app.Namespace,
@@ -274,7 +276,15 @@ func (a *argocdUpdater) validateSourceUpdatesApplicable(
 	var validationErrors []error
 
 	for _, app := range apps {
-		desiredRevisions := a.getDesiredRevisions(update, app)
+		desiredRevisions, err := a.getDesiredRevisions(update, app)
+		if err != nil {
+			// nolint:staticcheck
+			validationErrors = append(validationErrors, fmt.Errorf(
+				"Application %q in namespace %q: %w",
+				app.Name, app.Namespace, err,
+			))
+			continue
+		}
 		if _, err := a.buildDesiredSourcesFn(update, desiredRevisions, app); err != nil {
 			// nolint:staticcheck
 			validationErrors = append(validationErrors, fmt.Errorf(
@@ -368,7 +378,13 @@ func (a *argocdUpdater) processApplication(
 	}
 
 	// Build the desired source(s) for the Argo CD Application.
-	desiredRevisions := a.getDesiredRevisions(update, app)
+	desiredRevisions, err := a.getDesiredRevisions(update, app)
+	if err != nil {
+		return "", fmt.Errorf(
+			"error determining desired revisions for Argo CD Application %q in namespace %q: %w",
+			app.Name, app.Namespace, err,
+		)
+	}
 	desiredSources, err := a.buildDesiredSourcesFn(
 		update,
 		desiredRevisions,
@@ -417,34 +433,37 @@ func (a *argocdUpdater) buildDesiredSources(
 			app.Name, app.Namespace, len(desiredSources), len(desiredRevisions),
 		)
 	}
-updateLoop:
 	for i := range update.Sources {
 		srcUpdate := &update.Sources[i]
-		var updateUsed bool
+		matchIdx := -1
+		var matchedSource argocd.ApplicationSource
 		for j := range desiredSources {
-			desiredSources[j], updateUsed = a.applyArgoCDSourceUpdateFn(
+			updatedSource, matched := a.applyArgoCDSourceUpdateFn(
 				srcUpdate,
 				desiredRevisions[j],
 				desiredSources[j],
 			)
-			if updateUsed {
-				continue updateLoop
+			if !matched {
+				continue
 			}
+			if matchIdx != -1 {
+				return nil, fmt.Errorf(
+					"multiple sources of Argo CD Application %q in namespace %q matched update "+
+						"for source with %s; specify source 'name' to disambiguate",
+					app.Name, app.Namespace, describeSourceUpdate(srcUpdate),
+				)
+			}
+			matchIdx = j
+			matchedSource = updatedSource
 		}
-
-		// If we get here, the update was not applied to any source
-		if srcUpdate.Chart == "" {
+		if matchIdx == -1 {
 			return nil, fmt.Errorf(
 				"no source of Argo CD Application %q in namespace %q matched update "+
-					"for source with repoURL %s",
-				app.Name, app.Namespace, srcUpdate.RepoURL,
+					"for source with %s",
+				app.Name, app.Namespace, describeSourceUpdate(srcUpdate),
 			)
 		}
-		return nil, fmt.Errorf(
-			"no source of Argo CD Application %q in namespace %q matched update "+
-				"for source with repoURL %s and chart %q",
-			app.Name, app.Namespace, srcUpdate.RepoURL, srcUpdate.Chart,
-		)
+		desiredSources[matchIdx] = matchedSource
 	}
 	return desiredSources, nil
 }
@@ -537,7 +556,10 @@ func (a *argocdUpdater) mustPerformUpdate(
 	}
 
 	// Check if the desired revisions were applied.
-	desiredRevisions := a.getDesiredRevisions(update, app)
+	desiredRevisions, err := a.getDesiredRevisions(update, app)
+	if err != nil {
+		return "", false, err
+	}
 	if len(desiredRevisions) == 0 {
 		// We do not have any desired revisions, so we cannot determine if the
 		// operation was successful.
@@ -1036,29 +1058,11 @@ func (a *argocdUpdater) applyArgoCDSourceUpdate(
 	desiredRevision string,
 	source argocd.ApplicationSource,
 ) (argocd.ApplicationSource, bool) {
-	if source.Chart != "" || update.Chart != "" {
-		if source.RepoURL != update.RepoURL || source.Chart != update.Chart {
-			// The update is not applicable to this source.
-			return source, false
-		}
-		// If we get to here, we have confirmed that this update is applicable to
-		// this source.
-		if update.UpdateTargetRevision && desiredRevision != "" {
-			source.TargetRevision = desiredRevision
-		}
-	} else {
-		// We're dealing with a git repo, so we should normalize the repo URLs
-		// before comparing them.
-		sourceRepoURL := urls.NormalizeGit(source.RepoURL)
-		if sourceRepoURL != urls.NormalizeGit(update.RepoURL) {
-			// The update is not applicable to this source.
-			return source, false
-		}
-		// If we get to here, we have confirmed that this update is applicable to
-		// this source.
-		if update.UpdateTargetRevision && desiredRevision != "" {
-			source.TargetRevision = desiredRevision
-		}
+	if !sourceMatchesUpdate(update, source) {
+		return source, false
+	}
+	if update.UpdateTargetRevision && desiredRevision != "" {
+		source.TargetRevision = desiredRevision
 	}
 
 	if update.Kustomize != nil && len(update.Kustomize.Images) > 0 {

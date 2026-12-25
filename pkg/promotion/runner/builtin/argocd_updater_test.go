@@ -238,14 +238,27 @@ func Test_argoCDUpdater_convert(t *testing.T) {
 			},
 		},
 		{
-			name: "source repoURL not specified",
+			name: "source name and repoURL not specified",
 			config: promotion.Config{
 				"apps": []promotion.Config{{
 					"sources": []promotion.Config{{}},
 				}},
 			},
 			expectedProblems: []string{
-				"apps.0.sources.0: repoURL is required",
+				"apps.0.sources.0: Must validate at least one schema (anyOf)",
+			},
+		},
+		{
+			name: "source name is empty string",
+			config: promotion.Config{
+				"apps": []promotion.Config{{
+					"sources": []promotion.Config{{
+						"name": "",
+					}},
+				}},
+			},
+			expectedProblems: []string{
+				"apps.0.sources.0.name: String length must be greater than or equal to 1",
 			},
 		},
 		{
@@ -460,6 +473,33 @@ func Test_argoCDUpdater_convert(t *testing.T) {
 							"values":   []string{"prod", "staging"},
 						}},
 					},
+				}},
+			},
+		},
+		{
+			name: "valid source with name only",
+			config: promotion.Config{
+				"apps": []promotion.Config{{
+					"name": "app",
+					"sources": []promotion.Config{{
+						"name":                 "my-chart",
+						"desiredRevision":      "v1.0.0",
+						"updateTargetRevision": true,
+					}},
+				}},
+			},
+		},
+		{
+			name: "valid source with name and repoURL",
+			config: promotion.Config{
+				"apps": []promotion.Config{{
+					"name": "app",
+					"sources": []promotion.Config{{
+						"name":                 "my-chart",
+						"repoURL":              "fake-git-url",
+						"desiredRevision":      "v1.0.0",
+						"updateTargetRevision": true,
+					}},
 				}},
 			},
 		},
@@ -1363,6 +1403,148 @@ func Test_argoCDUpdater_buildDesiredSources(t *testing.T) {
 				assert.Equal(t, 2, len(desiredSources))
 				assert.Equal(t, "fake-version", desiredSources[0].TargetRevision)
 				assert.Equal(t, "fake-commit", desiredSources[1].TargetRevision)
+			},
+		},
+		{
+			name: "disambiguates sources sharing repoURL by name",
+			runner: func() *argocdUpdater {
+				r := &argocdUpdater{}
+				r.applyArgoCDSourceUpdateFn = r.applyArgoCDSourceUpdate
+				return r
+			}(),
+			update: &stepconfig.ArgoCDAppUpdate{
+				Sources: []stepconfig.ArgoCDAppSourceUpdate{
+					{
+						Name:                 "chart",
+						RepoURL:              "https://github.com/example/monorepo",
+						DesiredRevision:      "v2.0.0",
+						UpdateTargetRevision: true,
+					},
+					{
+						Name:                 "values",
+						DesiredRevision:      "abc1234",
+						UpdateTargetRevision: true,
+					},
+				},
+			},
+			desiredRevisions: []string{"v2.0.0", "abc1234"},
+			app: &argocd.Application{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "my-app",
+					Namespace: "argocd",
+				},
+				Spec: argocd.ApplicationSpec{
+					Sources: []argocd.ApplicationSource{
+						{
+							Name:           "chart",
+							RepoURL:        "https://github.com/example/monorepo.git",
+							TargetRevision: "v1.0.0",
+						},
+						{
+							Name:           "values",
+							RepoURL:        "https://github.com/example/monorepo.git",
+							TargetRevision: "old-commit",
+						},
+					},
+				},
+			},
+			assertions: func(
+				t *testing.T,
+				desiredSources argocd.ApplicationSources,
+				err error,
+			) {
+				require.NoError(t, err)
+				require.Len(t, desiredSources, 2)
+				assert.Equal(t, "v2.0.0", desiredSources[0].TargetRevision)
+				assert.Equal(t, "abc1234", desiredSources[1].TargetRevision)
+			},
+		},
+		{
+			name: "error when no source matches update",
+			runner: func() *argocdUpdater {
+				r := &argocdUpdater{}
+				r.applyArgoCDSourceUpdateFn = r.applyArgoCDSourceUpdate
+				return r
+			}(),
+			update: &stepconfig.ArgoCDAppUpdate{
+				Sources: []stepconfig.ArgoCDAppSourceUpdate{
+					{
+						Name:                 "missing",
+						DesiredRevision:      "v2.0.0",
+						UpdateTargetRevision: true,
+					},
+				},
+			},
+			desiredRevisions: []string{""},
+			app: &argocd.Application{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "my-app",
+					Namespace: "argocd",
+				},
+				Spec: argocd.ApplicationSpec{
+					Sources: []argocd.ApplicationSource{
+						{
+							Name:    "other",
+							RepoURL: "https://github.com/example/repo",
+						},
+					},
+				},
+			},
+			assertions: func(
+				t *testing.T,
+				desiredSources argocd.ApplicationSources,
+				err error,
+			) {
+				require.ErrorContains(
+					t, err,
+					`no source of Argo CD Application "my-app" in namespace "argocd" matched update for source with name "missing"`,
+				)
+				assert.Nil(t, desiredSources)
+			},
+		},
+		{
+			name: "error when multiple sources match ambiguously",
+			runner: func() *argocdUpdater {
+				r := &argocdUpdater{}
+				r.applyArgoCDSourceUpdateFn = r.applyArgoCDSourceUpdate
+				return r
+			}(),
+			update: &stepconfig.ArgoCDAppUpdate{
+				Sources: []stepconfig.ArgoCDAppSourceUpdate{
+					{
+						RepoURL:              "https://github.com/example/monorepo",
+						DesiredRevision:      "v2.0.0",
+						UpdateTargetRevision: true,
+					},
+				},
+			},
+			desiredRevisions: []string{"v2.0.0", "v2.0.0"},
+			app: &argocd.Application{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "my-app",
+					Namespace: "argocd",
+				},
+				Spec: argocd.ApplicationSpec{
+					Sources: []argocd.ApplicationSource{
+						{
+							RepoURL: "https://github.com/example/monorepo.git",
+						},
+						{
+							RepoURL: "https://github.com/example/monorepo.git",
+						},
+					},
+				},
+			},
+			assertions: func(
+				t *testing.T,
+				desiredSources argocd.ApplicationSources,
+				err error,
+			) {
+				require.ErrorContains(
+					t, err,
+					`multiple sources of Argo CD Application "my-app" in namespace "argocd" matched update for source with repoURL https://github.com/example/monorepo; specify source 'name' to disambiguate`,
+				)
+				assert.Nil(t, desiredSources)
 			},
 		},
 	}
@@ -2312,6 +2494,126 @@ func Test_argoCDUpdater_applyArgoCDSourceUpdate(t *testing.T) {
 				)
 				// Everything else should be unchanged
 				updatedSource.Helm = originalSource.Helm
+				assert.Equal(t, originalSource, updatedSource)
+			},
+		},
+
+		{
+			name: "update matched by name only (git)",
+			source: argocd.ApplicationSource{
+				Name:    "values",
+				RepoURL: "https://github.com/example/repo",
+			},
+			update: stepconfig.ArgoCDAppSourceUpdate{
+				Name:                 "values",
+				UpdateTargetRevision: true,
+			},
+			desiredRevision: "fake-commit",
+			assertions: func(
+				t *testing.T,
+				originalSource argocd.ApplicationSource,
+				updated bool,
+				updatedSource argocd.ApplicationSource,
+			) {
+				assert.True(t, updated)
+				assert.Equal(t, "fake-commit", updatedSource.TargetRevision)
+				updatedSource.TargetRevision = originalSource.TargetRevision
+				assert.Equal(t, originalSource, updatedSource)
+			},
+		},
+
+		{
+			name: "update matched by name only (helm chart)",
+			source: argocd.ApplicationSource{
+				Name:    "my-chart",
+				RepoURL: "https://charts.example.com",
+				Chart:   "fake-chart",
+			},
+			update: stepconfig.ArgoCDAppSourceUpdate{
+				Name:                 "my-chart",
+				UpdateTargetRevision: true,
+			},
+			desiredRevision: "fake-version",
+			assertions: func(
+				t *testing.T,
+				originalSource argocd.ApplicationSource,
+				updated bool,
+				updatedSource argocd.ApplicationSource,
+			) {
+				assert.True(t, updated)
+				assert.Equal(t, "fake-version", updatedSource.TargetRevision)
+				updatedSource.TargetRevision = originalSource.TargetRevision
+				assert.Equal(t, originalSource, updatedSource)
+			},
+		},
+
+		{
+			name: "update matched by name and repoURL",
+			source: argocd.ApplicationSource{
+				Name:    "chart",
+				RepoURL: "https://github.com/example/repo.git",
+			},
+			update: stepconfig.ArgoCDAppSourceUpdate{
+				Name:                 "chart",
+				RepoURL:              "https://github.com/example/repo",
+				UpdateTargetRevision: true,
+			},
+			desiredRevision: "fake-commit",
+			assertions: func(
+				t *testing.T,
+				originalSource argocd.ApplicationSource,
+				updated bool,
+				updatedSource argocd.ApplicationSource,
+			) {
+				assert.True(t, updated)
+				assert.Equal(t, "fake-commit", updatedSource.TargetRevision)
+				updatedSource.TargetRevision = originalSource.TargetRevision
+				assert.Equal(t, originalSource, updatedSource)
+			},
+		},
+
+		{
+			name: "update name mismatch despite matching repoURL",
+			source: argocd.ApplicationSource{
+				Name:    "values",
+				RepoURL: "https://github.com/example/repo",
+			},
+			update: stepconfig.ArgoCDAppSourceUpdate{
+				Name:                 "chart",
+				RepoURL:              "https://github.com/example/repo",
+				UpdateTargetRevision: true,
+			},
+			desiredRevision: "fake-commit",
+			assertions: func(
+				t *testing.T,
+				originalSource argocd.ApplicationSource,
+				updated bool,
+				updatedSource argocd.ApplicationSource,
+			) {
+				assert.False(t, updated)
+				assert.Equal(t, originalSource, updatedSource)
+			},
+		},
+
+		{
+			name: "update repoURL mismatch despite matching name",
+			source: argocd.ApplicationSource{
+				Name:    "chart",
+				RepoURL: "https://github.com/example/other-repo",
+			},
+			update: stepconfig.ArgoCDAppSourceUpdate{
+				Name:                 "chart",
+				RepoURL:              "https://github.com/example/repo",
+				UpdateTargetRevision: true,
+			},
+			desiredRevision: "fake-commit",
+			assertions: func(
+				t *testing.T,
+				originalSource argocd.ApplicationSource,
+				updated bool,
+				updatedSource argocd.ApplicationSource,
+			) {
+				assert.False(t, updated)
 				assert.Equal(t, originalSource, updatedSource)
 			},
 		},
