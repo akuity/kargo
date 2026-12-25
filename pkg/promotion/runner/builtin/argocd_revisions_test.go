@@ -156,6 +156,31 @@ func Test_argoCDUpdater_getDesiredRevisions(t *testing.T) {
 			want: []string{"2.0.0"},
 		},
 		{
+			name: "overlapping source updates preserve first non-empty desired revision",
+			update: &stepconfig.ArgoCDAppUpdate{
+				Sources: []stepconfig.ArgoCDAppSourceUpdate{
+					{
+						RepoURL:         "https://github.com/example/repo",
+						DesiredRevision: "first-rev",
+					},
+					{
+						RepoURL:         "https://github.com/example/repo",
+						DesiredRevision: "second-rev",
+					},
+				},
+			},
+			app: &argocdapi.Application{
+				Spec: argocdapi.ApplicationSpec{
+					Sources: []argocdapi.ApplicationSource{
+						{
+							RepoURL: "https://github.com/example/repo.git",
+						},
+					},
+				},
+			},
+			want: []string{"first-rev"},
+		},
+		{
 			name: "error when no source matches",
 			update: &stepconfig.ArgoCDAppUpdate{
 				Sources: []stepconfig.ArgoCDAppSourceUpdate{

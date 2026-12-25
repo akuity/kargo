@@ -18,7 +18,8 @@ import (
 //
 // Each configured source update must match exactly one source of the
 // Application; if an update matches zero or multiple sources, an error is
-// returned.
+// returned. If multiple source updates match the same source, the first
+// non-empty desired revision takes precedence.
 func (a *argocdUpdater) getDesiredRevisions(
 	update *stepconfig.ArgoCDAppUpdate,
 	app *argocd.Application,
@@ -40,7 +41,7 @@ func (a *argocdUpdater) getDesiredRevisions(
 		if err != nil {
 			return nil, err
 		}
-		if sourceUpdate.DesiredRevision != "" {
+		if sourceUpdate.DesiredRevision != "" && revisions[matchIdx] == "" {
 			revisions[matchIdx] = sourceUpdate.DesiredRevision
 		}
 	}
