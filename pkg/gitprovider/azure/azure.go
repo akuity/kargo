@@ -231,8 +231,8 @@ func (p *provider) ListPullRequests(
 			RepositoryId: &p.repo,
 			SearchCriteria: &adogit.GitPullRequestSearchCriteria{
 				Status:        ptr.To(mapADOPrState(opts.State)),
-				SourceRefName: ptr.To(opts.HeadBranch),
-				TargetRefName: ptr.To(opts.BaseBranch),
+				SourceRefName: ptr.To(branchRefPrefix + opts.HeadBranch),
+				TargetRefName: ptr.To(branchRefPrefix + opts.BaseBranch),
 			},
 		},
 	)
