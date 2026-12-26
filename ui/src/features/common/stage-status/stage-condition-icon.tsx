@@ -34,7 +34,8 @@ const phaseMark: Record<StagePhase, { icon: IconDefinition; spin?: boolean; anim
     Reconciling: { icon: faSync, animation: styles.rotate },
     Failed: { icon: faTimesCircle },
     Ready: { icon: faCircle },
-    Unknown: { icon: faCircleMinus }
+    Unknown: { icon: faCircleMinus },
+    Progressing: { icon: faCircleNotch, spin: true }
   };
 
 // StageConditionIcon is the mark beside a Stage's phase -- or, where there is

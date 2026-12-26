@@ -26,7 +26,8 @@ export const hasCondition = (
   };
 };
 
-export type StagePhase = 'Promoting' | 'Verifying' | 'Reconciling' | 'Failed' | 'Ready' | 'Unknown';
+export type StagePhase =
+  'Promoting' | 'Verifying' | 'Reconciling' | 'Failed' | 'Ready' | 'Unknown' | 'Progressing';
 
 // The tone each phase is stated in, wherever it is stated. Promoting and
 // Verifying are both work under way; Unknown is not a verdict and steps back.
@@ -36,7 +37,8 @@ export const phaseTone: Record<StagePhase, Tone> = {
   Reconciling: 'warning',
   Failed: 'error',
   Ready: 'success',
-  Unknown: 'muted'
+  Unknown: 'muted',
+  Progressing: 'processing'
 };
 
 // getStageStatus walks a Stage's conditions once, in priority order, and
@@ -95,6 +97,10 @@ export const getStageStatus = (
   const ready = hasCondition(StageConditionType.Ready, StageConditionStatus.True, conditions);
 
   const failed = ready.condition?.status === StageConditionStatus.False;
+
+  if (failed && ready.condition?.reason === 'Progressing') {
+    return { phase: 'Progressing', message: ready.condition?.message ?? '' };
+  }
 
   if (failed && ready.condition?.reason !== 'NoFreight') {
     return { phase: 'Failed', message: ready.condition?.message ?? '' };
