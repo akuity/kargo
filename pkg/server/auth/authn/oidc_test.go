@@ -159,6 +159,77 @@ func TestGetKeySet_UnusableDiscoveryResponse(t *testing.T) {
 	}
 }
 
+func TestGetKeySet_DiscoveryIssuerMismatch(t *testing.T) {
+	const issuerURL = "https://kargo.example.com/dex"
+	testCases := []struct {
+		name     string
+		dexProxy bool
+		issuer   string
+		assert   func(*testing.T, oidc.KeySet, error)
+	}{
+		{
+			// A Dex Pod that predates a change to the API server's host
+			name:     "Dex still serving previous host",
+			dexProxy: true,
+			issuer:   "https://localhost/dex",
+			assert: func(t *testing.T, keyset oidc.KeySet, err error) {
+				require.ErrorContains(t, err, `has issuer "https://localhost/dex"`)
+				require.Nil(t, keyset)
+			},
+		},
+		{
+			// A Dex Pod that predates TLS being enabled
+			name:     "Dex still serving previous scheme",
+			dexProxy: true,
+			issuer:   "http://kargo.example.com/dex",
+			assert: func(t *testing.T, keyset oidc.KeySet, err error) {
+				require.ErrorContains(t, err, `has issuer "http://kargo.example.com/dex"`)
+				require.Nil(t, keyset)
+			},
+		},
+		{
+			name:     "Dex serving current issuer",
+			dexProxy: true,
+			issuer:   issuerURL,
+			assert: func(t *testing.T, keyset oidc.KeySet, err error) {
+				require.NoError(t, err)
+				require.NotNil(t, keyset)
+			},
+		},
+		{
+			name:   "mismatch is tolerated without Dex proxy",
+			issuer: "https://idp.example.com",
+			assert: func(t *testing.T, keyset oidc.KeySet, err error) {
+				require.NoError(t, err)
+				require.NotNil(t, keyset)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					_, err := w.Write([]byte(`{
+						"issuer": "` + testCase.issuer + `",
+						"jwks_uri": "` + testCase.issuer + `/keys"
+					}`))
+					require.NoError(t, err)
+				},
+			))
+			t.Cleanup(srv.Close)
+			cfg := config.ServerConfig{
+				OIDCConfig: &libOIDC.Config{IssuerURL: srv.URL},
+			}
+			if testCase.dexProxy {
+				cfg.DexProxyConfig = &dex.ProxyConfig{ServerAddr: srv.URL}
+				cfg.OIDCConfig.IssuerURL = issuerURL
+			}
+			keyset, err := getKeySet(t.Context(), cfg)
+			testCase.assert(t, keyset, err)
+		})
+	}
+}
+
 func TestOIDC_Authenticate(t *testing.T) {
 	t.Parallel()
 	const issuer = "https://idp.example.com"
