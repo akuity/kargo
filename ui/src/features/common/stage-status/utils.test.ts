@@ -15,6 +15,13 @@ const reconciling = condition('Reconciling', 'True');
 const ready = condition('Ready', 'True');
 const failed = condition('Ready', 'False');
 
+const healthyProgressing = condition('Healthy', 'Unknown', { reason: 'Progressing' });
+const readyProgressing = condition('Ready', 'False', {
+  reason: 'Progressing',
+  message: 'Scaling up'
+});
+const readyDegraded = condition('Ready', 'False', { reason: 'Degraded' });
+
 describe('getStageStatus()', () => {
   test('reports Unknown for a Stage carrying no conditions', () => {
     expect(getStageStatus(stageWith())).toEqual({ phase: 'Unknown', message: '' });
@@ -23,6 +30,18 @@ describe('getStageStatus()', () => {
   test('reports the message the deciding condition carried', () => {
     const stage = stageWith(condition('Ready', 'False', { message: 'health check failed' }));
     expect(getStageStatus(stage)).toEqual({ phase: 'Failed', message: 'health check failed' });
+  });
+
+  test('reports Progressing phase when Ready=False with reason Progressing', () => {
+    const stage = stageWith(healthyProgressing, readyProgressing);
+    const result = getStageStatus(stage);
+    expect(result).toEqual({ phase: 'Progressing', message: 'Scaling up' });
+  });
+
+  test('reports Failed phase when Ready=False with reason Degraded', () => {
+    const stage = stageWith(readyDegraded);
+    const result = getStageStatus(stage);
+    expect(result).toEqual({ phase: 'Failed', message: '' });
   });
 
   test.each([
@@ -82,6 +101,10 @@ describe('getStagePhase()', () => {
 });
 
 describe('phaseTone', () => {
+  test('returns processing for Progressing phase', () => {
+    expect(phaseTone['Progressing']).toBe('processing');
+  });
+
   // A phase with no tone would be stated in whatever color it inherited.
   test('gives every phase a tone', () => {
     const phases: StagePhase[] = [
