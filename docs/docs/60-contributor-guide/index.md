@@ -90,6 +90,8 @@ mark the PR ready for review. This applies to:
 
 - PRs linked to issues that still carry blocking labels.
 
+- PRs linked to issues that are not assigned to the PR's author.
+
 Pull requests covered by [Exceptions](#exceptions) are not subject to this
 enforcement.
 

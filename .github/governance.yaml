@@ -196,15 +196,40 @@ pullRequests:
         See the [Contributor Guide](https://docs.kargo.io/contributor-guide) for full details.
     - convertToDraft: true
 
-  # Defines actions to take when a PR passes policy — neither onNoLinkedIssue
-  # nor onBlockedIssue fires. Runs on every opened/reopened/ready_for_review
-  # event, so this is where stale policy labels from a prior failing
-  # evaluation get cleaned up.
+  # Defines how to handle PRs that are linked to an unblocked issue that is not
+  # assigned to the PR's author. A maintainer assigning the issue is what
+  # confirms the work is wanted.
+  onUnassignedIssue:
+    actions:
+    - addLabels:
+      - policy/unassigned-issue
+    - comment: |
+        ## Automated Policy Notice
+
+        This pull request has been converted to a draft because the linked issue (#{{.IssueNumber}}) is not assigned to you. Maintainers do not routinely review drafts.
+
+        Work on an issue should not begin until a maintainer has assigned it to you. Assignment confirms that the work is still wanted, and it keeps two contributors from doing the same work.
+
+        **To move forward:**
+
+        1. Comment on the issue to say that you would like to work on it
+        2. Wait for a maintainer to assign the issue to you
+        3. Ensure the implementation in this PR is consistent with discussion points in the linked issue
+        4. Mark the PR ready for review
+
+        See the [Contributor Guide](https://docs.kargo.io/contributor-guide) for full details.
+    - convertToDraft: true
+
+  # Defines actions to take when a PR passes policy — none of onNoLinkedIssue,
+  # onBlockedIssue, or onUnassignedIssue fires. Runs on every
+  # opened/reopened/ready_for_review event, so this is where stale policy
+  # labels from a prior failing evaluation get cleaned up.
   onPass:
     actions:
     - removeLabels:
       - policy/no-linked-issue
       - policy/blocked-issue
+      - policy/unassigned-issue
 
   # When a PR is opened, it will inherit labels with these prefixes from the
   # linked issue.

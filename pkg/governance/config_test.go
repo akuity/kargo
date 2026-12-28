@@ -185,6 +185,9 @@ func Test_repoGovernanceConfig(t *testing.T) {
 		if p.OnBlockedIssue != nil {
 			lists["pullRequests.onBlockedIssue"] = p.OnBlockedIssue.Actions
 		}
+		if p.OnUnassignedIssue != nil {
+			lists["pullRequests.onUnassignedIssue"] = p.OnUnassignedIssue.Actions
+		}
 		if p.OnPass != nil {
 			lists["pullRequests.onPass"] = p.OnPass.Actions
 		}

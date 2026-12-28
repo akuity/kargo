@@ -46,6 +46,7 @@ pullRequests:
   exemptions: { ... }
   onNoLinkedIssue: { actions: [...] }
   onBlockedIssue: { blockingLabels: [...], actions: [...] }
+  onUnassignedIssue: { actions: [...] }
   onPass: { actions: [...] }
   inheritedLabelPrefixes: [...]
   requiredLabelPrefixes: [...]
@@ -164,20 +165,44 @@ onBlockedIssue:
 If `onBlockedIssue` is not configured, blocked-issue PRs are treated as
 passing.
 
+#### `onUnassignedIssue`
+
+Actions to run when a PR is linked to an issue that is not assigned to
+the PR's author. Use case: maintainers assign an issue to a contributor
+to confirm the work is wanted, and work is not meant to start before
+that.
+
+```yaml
+onUnassignedIssue:
+  actions:
+  - addLabels: [policy/unassigned-issue]
+  - comment: |
+      Linked issue (#{{.IssueNumber}}) is not assigned to you.
+  - convertToDraft: true
+```
+
+Blocking labels are checked first. A PR whose linked issue is both
+blocked and unassigned runs `onBlockedIssue` only.
+
+If `onUnassignedIssue` is not configured, PRs linked to an issue that
+isn't assigned to their author are treated as passing.
+
 #### `onPass`
 
-Actions to run when neither `onNoLinkedIssue` nor `onBlockedIssue`
-fired — including for exempt PRs. **`onPass` is the cleanup hook**:
-operators typically remove labels added by prior failing evaluations.
+Actions to run when none of `onNoLinkedIssue`, `onBlockedIssue`, or
+`onUnassignedIssue` fired — including for exempt PRs. **`onPass` is the
+cleanup hook**: operators typically remove labels added by prior failing
+evaluations.
 
 Behavior matrix:
 
-| State | onNoLinkedIssue | onBlockedIssue | onPass |
-|---|---|---|---|
-| Exempt | — | — | ✓ |
-| Not exempt, no linked issue | ✓ | — | — |
-| Not exempt, blocked issue | — | ✓ | — |
-| Not exempt, passing | — | — | ✓ |
+| State | onNoLinkedIssue | onBlockedIssue | onUnassignedIssue | onPass |
+|---|---|---|---|---|
+| Exempt | — | — | — | ✓ |
+| Not exempt, no linked issue | ✓ | — | — | — |
+| Not exempt, blocked issue | — | ✓ | — | — |
+| Not exempt, unblocked issue not assigned to author | — | — | ✓ | — |
+| Not exempt, passing | — | — | — | ✓ |
 
 Example cleanup:
 
@@ -187,6 +212,7 @@ onPass:
   - removeLabels:
     - policy/no-linked-issue
     - policy/blocked-issue
+    - policy/unassigned-issue
 ```
 
 Idempotent — `removeLabels` for a label not present is a no-op (404 from
@@ -240,6 +266,7 @@ Comments use Go's `text/template` syntax. Variables vary by context:
 | `onOpened` | (none) |
 | `onNoLinkedIssue` | (none) |
 | `onBlockedIssue` | `.IssueNumber`, `.BlockingLabels` |
+| `onUnassignedIssue` | `.IssueNumber` |
 
 Example:
 
@@ -311,9 +338,9 @@ pullRequests:
 ```
 
 A maintainer typing `/policy` re-runs the same evaluation that fires on
-`opened`/`reopened`/`ready_for_review`. Useful when labels on the linked
-issue have changed and you want the bot to act on the new state without
-waiting for the next webhook event.
+`opened`/`reopened`/`ready_for_review`. Useful when labels or assignees
+on the linked issue have changed and you want the bot to act on the new
+state without waiting for the next webhook event.
 
 ## PR Lifecycle
 

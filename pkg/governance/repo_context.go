@@ -122,9 +122,10 @@ func needsLabel(
 
 // applyPRPolicy evaluates PR policy and runs the actions configured for the
 // matching outcome:
-//   - Blocking outcomes (OnNoLinkedIssue, OnBlockedIssue) fire only when
-//     the PR is NOT exempt from policy.
-//   - OnPass fires whenever neither blocking outcome fired — including for
+//   - Blocking outcomes (OnNoLinkedIssue, OnBlockedIssue, OnUnassignedIssue)
+//     fire only when the PR is NOT exempt from policy. At most one fires. A
+//     linked issue's blocking labels are checked before its assignees.
+//   - OnPass fires whenever no blocking outcome fired — including for
 //     exempt PRs. This keeps cleanup-style OnPass actions (e.g. removing
 //     stale policy/* labels) working for PRs that became exempt after
 //     they'd already been drafted.
@@ -172,9 +173,9 @@ func (rc *repoContext) applyPRPolicy(
 				)
 			}
 			// OnNoLinkedIssue not configured: fall through to OnPass.
-		} else if rc.cfg.PullRequests.OnBlockedIssue != nil {
-			// Has a linked issue and OnBlockedIssue is configured: check
-			// for blocking labels.
+		} else if rc.cfg.PullRequests.OnBlockedIssue != nil ||
+			rc.cfg.PullRequests.OnUnassignedIssue != nil {
+			// Has a linked issue and at least one check on it is configured.
 			logger = logger.WithValues("linkedIssue", issueNumber)
 			ctx = logging.ContextWithLogger(ctx, logger)
 
@@ -183,21 +184,43 @@ func (rc *repoContext) applyPRPolicy(
 				return fmt.Errorf("error fetching linked issue: %w", err)
 			}
 
-			issueLabels := make(map[string]bool)
-			for _, l := range issue.Labels {
-				issueLabels[l.GetName()] = true
-			}
+			if rc.cfg.PullRequests.OnBlockedIssue != nil {
+				issueLabels := make(map[string]bool)
+				for _, l := range issue.Labels {
+					issueLabels[l.GetName()] = true
+				}
 
-			var blockers []string
-			for _, blocking := range rc.cfg.PullRequests.OnBlockedIssue.BlockingLabels {
-				if issueLabels[blocking] {
-					blockers = append(blockers, blocking)
+				var blockers []string
+				for _, blocking := range rc.cfg.PullRequests.OnBlockedIssue.BlockingLabels {
+					if issueLabels[blocking] {
+						blockers = append(blockers, blocking)
+					}
+				}
+
+				if len(blockers) > 0 {
+					logger.Info("linked issue has blocking labels, applying policy",
+						"blockers", blockers,
+					)
+					return executeActions(
+						ctx,
+						&actionContext{
+							repoContext: *rc,
+							number:      number,
+							isPR:        true,
+							templateData: map[string]string{
+								"IssueNumber":    fmt.Sprintf("%d", issueNumber),
+								"BlockingLabels": formatBlockers(blockers),
+							},
+						},
+						rc.cfg.PullRequests.OnBlockedIssue.Actions,
+					)
 				}
 			}
 
-			if len(blockers) > 0 {
-				logger.Info("linked issue has blocking labels, applying policy",
-					"blockers", blockers,
+			if rc.cfg.PullRequests.OnUnassignedIssue != nil &&
+				!isAssignee(issue, pr.GetUser().GetLogin()) {
+				logger.Info(
+					"linked issue is not assigned to PR author, applying policy",
 				)
 				return executeActions(
 					ctx,
@@ -206,14 +229,13 @@ func (rc *repoContext) applyPRPolicy(
 						number:      number,
 						isPR:        true,
 						templateData: map[string]string{
-							"IssueNumber":    fmt.Sprintf("%d", issueNumber),
-							"BlockingLabels": formatBlockers(blockers),
+							"IssueNumber": fmt.Sprintf("%d", issueNumber),
 						},
 					},
-					rc.cfg.PullRequests.OnBlockedIssue.Actions,
+					rc.cfg.PullRequests.OnUnassignedIssue.Actions,
 				)
 			}
-			// No blocking labels: fall through to OnPass.
+			// Unblocked and assigned to the author: fall through to OnPass.
 		}
 	}
 
@@ -231,6 +253,17 @@ func (rc *repoContext) applyPRPolicy(
 		},
 		rc.cfg.PullRequests.OnPass.Actions,
 	)
+}
+
+// isAssignee reports whether the issue is assigned to the given login.
+// GitHub logins are case-insensitive, so the comparison is too.
+func isAssignee(issue *github.Issue, login string) bool {
+	for _, assignee := range issue.Assignees {
+		if strings.EqualFold(assignee.GetLogin(), login) {
+			return true
+		}
+	}
+	return false
 }
 
 // isPRExempt reports whether the PR matches any of the configured
