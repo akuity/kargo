@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
@@ -13,6 +15,7 @@ import (
 	"github.com/akuity/kargo/pkg/indexer"
 	"github.com/akuity/kargo/pkg/io"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 // route routes inbound webhook requests to a sender-specific handler.
@@ -99,6 +102,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logger.Debug("found WebhookReceiverConfig")
+	// The last segment, a hash of the receiver's secret, is redacted.
+	trace.SpanFromContext(ctx).SetAttributes(
+		semconv.URLPath(telemetry.RedactLastPathSegment(r.URL.Path)),
+	)
 
 	receiver, err := NewReceiver(
 		ctx,
