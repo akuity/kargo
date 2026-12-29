@@ -359,3 +359,130 @@ func Test_tagBasedSelector_filterTagsByExpression(t *testing.T) {
 		})
 	}
 }
+
+func Test_tagBasedSelector_filterTagsByDiffPaths(t *testing.T) {
+	tags := []git.TagMetadata{
+		{Tag: "v3", CommitID: "c3"},
+		{Tag: "v2", CommitID: "c2"},
+		{Tag: "v1", CommitID: "c1"},
+	}
+	diffPaths := map[string][]string{
+		"c3": {"charts/app/values.yaml"},
+		"c2": {"docs/README.md"},
+		"c1": {"charts/app/Chart.yaml", "charts/app/README.md"},
+	}
+	diffPathsFn := func(_ context.Context, id string) ([]string, error) {
+		paths, ok := diffPaths[id]
+		if !ok {
+			return nil, errors.New("unknown commit")
+		}
+		return paths, nil
+	}
+	testCases := []struct {
+		name           string
+		includePaths   []string
+		excludePaths   []string
+		discoveryLimit int
+		diffPathsFn    func(context.Context, string) ([]string, error)
+		tags           []git.TagMetadata
+		assertions     func(*testing.T, []git.TagMetadata, error)
+	}{
+		{
+			name: "no path selectors returns all tags",
+			tags: tags,
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.NoError(t, err)
+				require.Equal(t, tags, filtered)
+			},
+		},
+		{
+			name:         "no tags",
+			includePaths: []string{"glob:charts/**"},
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.NoError(t, err)
+				require.Empty(t, filtered)
+			},
+		},
+		{
+			name:           "include keeps tags whose commit touches a path",
+			includePaths:   []string{"glob:charts/**"},
+			discoveryLimit: 10,
+			diffPathsFn:    diffPathsFn,
+			tags:           tags,
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []git.TagMetadata{tags[0], tags[2]}, filtered)
+			},
+		},
+		{
+			name:           "exclude drops tags whose commit touches only excluded paths",
+			excludePaths:   []string{"regexp:README\\.md$"},
+			discoveryLimit: 10,
+			diffPathsFn:    diffPathsFn,
+			tags:           tags,
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []git.TagMetadata{tags[0], tags[2]}, filtered)
+			},
+		},
+		{
+			name:           "include and exclude combined",
+			includePaths:   []string{"glob:charts/**"},
+			excludePaths:   []string{"glob:charts/app/values.yaml"},
+			discoveryLimit: 10,
+			diffPathsFn:    diffPathsFn,
+			tags:           tags,
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []git.TagMetadata{tags[2]}, filtered)
+			},
+		},
+		{
+			name:           "stops at discovery limit",
+			includePaths:   []string{"glob:charts/**"},
+			discoveryLimit: 1,
+			diffPathsFn: func(ctx context.Context, id string) ([]string, error) {
+				require.Equal(t, "c3", id, "should stop after the first match")
+				return diffPathsFn(ctx, id)
+			},
+			tags: tags,
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []git.TagMetadata{tags[0]}, filtered)
+			},
+		},
+		{
+			name:           "error getting diff paths",
+			includePaths:   []string{"glob:charts/**"},
+			discoveryLimit: 10,
+			diffPathsFn: func(context.Context, string) ([]string, error) {
+				return nil, errors.New("something went wrong")
+			},
+			tags: tags,
+			assertions: func(t *testing.T, filtered []git.TagMetadata, err error) {
+				require.ErrorContains(t, err, `error getting diff paths for tag "v3"`)
+				require.ErrorContains(t, err, "something went wrong")
+				require.Nil(t, filtered)
+			},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			includePaths, err := getPathSelectors(testCase.includePaths)
+			require.NoError(t, err)
+			excludePaths, err := getPathSelectors(testCase.excludePaths)
+			require.NoError(t, err)
+			s := &tagBasedSelector{
+				baseSelector: &baseSelector{
+					includePaths:   includePaths,
+					excludePaths:   excludePaths,
+					discoveryLimit: testCase.discoveryLimit,
+				},
+			}
+			repo := &git.MockRepo{GetDiffPathsForCommitIDFn: testCase.diffPathsFn}
+			filtered, err := s.filterTagsByDiffPaths(t.Context(), repo, testCase.tags)
+			testCase.assertions(t, filtered, err)
+		})
+	}
+}

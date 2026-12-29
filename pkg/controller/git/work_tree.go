@@ -725,8 +725,8 @@ type TagMetadata struct {
 }
 
 func parseTagMetadataLine(line []byte) (TagMetadata, error) {
-	parts := bytes.Split(line, []byte("|*|"))
-	if l := len(parts); l < 6 || l == 7 {
+	parts := bytes.Split(line, []byte{0})
+	if l := len(parts); l != 6 && l != 8 {
 		return TagMetadata{}, fmt.Errorf("unexpected number of fields: %q", line)
 	}
 
@@ -744,9 +744,9 @@ func parseTagMetadataLine(line []byte) (TagMetadata, error) {
 		CreatorDate: creatorDate,
 	}
 
-	if len(parts) >= 8 {
+	if len(parts) == 8 {
 		metadata.Tagger = string(parts[6])
-		metadata.Annotation = string(bytes.Join(parts[7:], []byte("|*|")))
+		metadata.Annotation = string(parts[7])
 	}
 
 	return metadata, nil
@@ -765,7 +765,9 @@ func (w *workTree) ListTags(ctx context.Context) ([]TagMetadata, error) {
 	// These formats are quite complex, so we break them down into smaller
 	// pieces for readability.
 	//
-	// They are designed to output the following fields, separated by `|*|`:
+	// They are designed to output one line per tag, with the following fields
+	// separated by NUL, which cannot appear in any of them:
+	// - type of the object the tag points to
 	// - tag name
 	// - commit ID
 	// - subject
@@ -783,8 +785,8 @@ func (w *workTree) ListTags(ctx context.Context) ([]TagMetadata, error) {
 	//
 	// nolint: lll
 	const (
-		formatAnnotatedTag   = `%(refname:short)|*|%(*objectname)|*|%(*contents:subject)|*|%(*authorname) %(*authoremail)|*|%(*committername) %(*committeremail)|*|%(creatordate:iso8601)|*|%(taggername) %(taggeremail)|*|%(contents:subject)`
-		formatLightweightTag = `%(refname:short)|*|%(objectname)|*|%(contents:subject)|*|%(authorname) %(authoremail)|*|%(committername) %(committeremail)|*|%(creatordate:iso8601)`
+		formatAnnotatedTag   = `%(*objecttype)%00%(refname:short)%00%(*objectname)%00%(*contents:subject)%00%(*authorname) %(*authoremail)%00%(*committername) %(*committeremail)%00%(creatordate:iso8601)%00%(taggername) %(taggeremail)%00%(contents:subject)`
+		formatLightweightTag = `%(objecttype)%00%(refname:short)%00%(objectname)%00%(contents:subject)%00%(authorname) %(authoremail)%00%(committername) %(committeremail)%00%(creatordate:iso8601)`
 		tagFormat            = `%(if)%(*objectname)%(then)` + formatAnnotatedTag + `%(else)` + formatLightweightTag + `%(end)`
 	)
 
@@ -802,10 +804,23 @@ func (w *workTree) ListTags(ctx context.Context) ([]TagMetadata, error) {
 		)
 	}
 
+	logger := logging.LoggerFromContext(ctx)
 	var tags []TagMetadata
-	scanner := bufio.NewScanner(bytes.NewReader(tagsBytes))
-	for scanner.Scan() {
-		tag, err := parseTagMetadataLine(scanner.Bytes())
+	for line := range bytes.SplitSeq(tagsBytes, []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		objType, record, _ := bytes.Cut(line, []byte{0})
+		if string(objType) != "commit" {
+			name, _, _ := bytes.Cut(record, []byte{0})
+			logger.Debug(
+				"ignoring tag that does not point to a commit",
+				"tag", string(name),
+				"type", string(objType),
+			)
+			continue
+		}
+		tag, err := parseTagMetadataLine(record)
 		if err != nil {
 			return nil, err
 		}
