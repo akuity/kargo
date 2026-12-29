@@ -105,6 +105,21 @@ func TestObjectAttributes(t *testing.T) {
 			},
 		},
 		{
+			name: "PromotionRequest",
+			obj: &kargoapi.PromotionRequest{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "smoke", Name: "req"},
+				Spec:       kargoapi.PromotionRequestSpec{Stage: "dev", Freight: "abc123"},
+			},
+			expected: []attribute.KeyValue{
+				KindKey.String("PromotionRequest"),
+				NameKey.String("req"),
+				ProjectKey.String("smoke"),
+				PromotionRequestKey.String("req"),
+				StageKey.String("dev"),
+				FreightKey.String("abc123"),
+			},
+		},
+		{
 			name: "Project",
 			obj:  &kargoapi.Project{ObjectMeta: metav1.ObjectMeta{Name: "smoke"}},
 			expected: []attribute.KeyValue{

@@ -84,6 +84,16 @@ const (
 	// (e.g. "patch") is recorded.
 	VerbKey = attribute.Key("kargo.k8s.verb")
 
+	// PatchNoopKey is the attribute under which whether a status patch was
+	// skipped as a no-op is recorded.
+	PatchNoopKey = attribute.Key("kargo.patch.noop")
+	// PatchFieldsKey is the attribute under which the top-level status fields
+	// a status patch changes are recorded.
+	PatchFieldsKey = attribute.Key("kargo.patch.fields")
+	// PatchBytesKey is the attribute under which a status patch's size is
+	// recorded.
+	PatchBytesKey = attribute.Key("kargo.patch.bytes")
+
 	// StepAliasKey is the attribute under which a promotion step's alias is
 	// recorded.
 	StepAliasKey = attribute.Key("kargo.promotion.step.alias")

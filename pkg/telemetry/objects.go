@@ -71,6 +71,10 @@ func KargoAttributes(obj metav1.Object) []attribute.KeyValue {
 		attrs = append(attrs,
 			PromotionKey.String(name), StageKey.String(o.Spec.Stage), FreightKey.String(o.Spec.Freight),
 		)
+	case *kargoapi.PromotionRequest:
+		attrs = append(attrs,
+			PromotionRequestKey.String(name), StageKey.String(o.Spec.Stage), FreightKey.String(o.Spec.Freight),
+		)
 	case *kargoapi.Project:
 		attrs = append(attrs, ProjectKey.String(name))
 	}

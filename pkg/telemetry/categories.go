@@ -27,6 +27,8 @@ const (
 	CategoryAPI Category = "api"
 	// CategoryWebhooks covers external webhook request spans.
 	CategoryWebhooks Category = "webhooks"
+	// CategoryPatch covers status patch spans.
+	CategoryPatch Category = "patch"
 )
 
 // categories maps every Category to whether it is on by default.
@@ -38,6 +40,7 @@ var categories = map[Category]bool{
 	CategoryRefresh:   false,
 	CategoryAPI:       true,
 	CategoryWebhooks:  true,
+	CategoryPatch:     false,
 }
 
 // CategoryEnabled returns whether tracing is on and c is selected by

@@ -216,6 +216,8 @@ func (req kubeRequest) attributes() []attribute.KeyValue {
 		attrs = append(attrs, StageKey.String(req.name))
 	case "promotions":
 		attrs = append(attrs, PromotionKey.String(req.name))
+	case "promotionrequests":
+		attrs = append(attrs, PromotionRequestKey.String(req.name))
 	case "projects":
 		attrs = append(attrs, ProjectKey.String(req.name))
 	}
