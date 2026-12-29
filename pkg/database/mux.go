@@ -42,6 +42,10 @@ const (
 	// is a last resort against a dead peer: the statement and lock timeouts
 	// end slow queries on the server well before it.
 	muxTimeout = 30 * time.Second
+	// muxOpenLockTimeout is the lock_timeout while a connection prepares its
+	// statements. It is short because each statement on a locked table waits
+	// for it in turn.
+	muxOpenLockTimeout = 50 * time.Millisecond
 	// muxStalled is how long a query may run before pick avoids its connection.
 	muxStalled = 100 * time.Millisecond
 	// muxIdlePing is how long a connection may go without a write before the
@@ -297,6 +301,9 @@ func unanswered(req *muxReq, err error) error {
 	return fmt.Errorf("%w: %w", ErrMuxResultUnknown, err)
 }
 
+// muxClassConnection is the metric label of a broken connection's errors.
+const muxClassConnection = "connection"
+
 // muxErrorClass returns the metric label of a query's error.
 func muxErrorClass(err error) string {
 	var pgErr *pgconn.PgError
@@ -311,7 +318,7 @@ func muxErrorClass(err error) string {
 	case errors.As(err, &pgErr):
 		switch {
 		case isFatal(pgErr):
-			return "connection"
+			return muxClassConnection
 		case pgErr.Code == "57014", pgErr.Code == "55P03":
 			return "timeout"
 		}
@@ -320,7 +327,7 @@ func muxErrorClass(err error) string {
 		return "canceled"
 	case errors.As(err, &netErr), errors.Is(err, net.ErrClosed),
 		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return "connection"
+		return muxClassConnection
 	}
 	return "other"
 }
@@ -670,7 +677,8 @@ func (l *muxLink) unsetParsed(name, sql string) {
 	}
 }
 
-// open connects, then prepares every known statement before live traffic.
+// open connects, then prepares every known statement before live traffic. One
+// on a locked table is left for its first use.
 func (c *muxConn) open(ctx context.Context) (*muxLink, error) {
 	conn, err := pgx.ConnectConfig(ctx, c.cfg.Copy())
 	if err != nil {
@@ -679,6 +687,11 @@ func (c *muxConn) open(ctx context.Context) (*muxLink, error) {
 	if err = checkDirect(ctx, conn.PgConn()); err != nil {
 		_ = conn.Close(ctx)
 		return nil, err
+	}
+	setTimeout := fmt.Sprintf("SET lock_timeout = %d", muxOpenLockTimeout.Milliseconds())
+	if _, err = conn.PgConn().Exec(ctx, setTimeout).ReadAll(); err != nil {
+		_ = conn.Close(ctx)
+		return nil, fmt.Errorf("error setting lock_timeout: %w", err)
 	}
 	if err = conn.PgConn().SyncConn(ctx); err != nil {
 		_ = conn.Close(ctx)
@@ -714,7 +727,16 @@ func (c *muxConn) open(ctx context.Context) (*muxLink, error) {
 			return nil, err
 		}
 	}
-	if err = c.write(l, buf, reqs); err != nil {
+	if buf, err = (&pgproto3.Query{String: "RESET lock_timeout"}).Encode(buf); err != nil {
+		c.drop(l)
+		return nil, err
+	}
+	reset := &muxReq{
+		ctx:      context.Background(),
+		describe: &pgconn.StatementDescription{},
+		res:      make(chan *muxRows, 1),
+	}
+	if err = c.write(l, buf, append(reqs, reset)); err != nil {
 		return nil, err
 	}
 	c.mux.metrics.describes.WithLabelValues("open").Add(float64(len(reqs)))
@@ -730,6 +752,10 @@ func (c *muxConn) open(ctx context.Context) (*muxLink, error) {
 		}
 		c.mux.stmts.set(req.sql, req.describe)
 		l.setParsed(req.name, req.sql)
+	}
+	if rows := <-reset.res; rows.err != nil {
+		c.drop(l)
+		return nil, cmp.Or(ctx.Err(), fmt.Errorf("error resetting lock_timeout: %w", rows.err))
 	}
 	if !abort() {
 		c.drop(l)

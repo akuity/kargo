@@ -83,6 +83,34 @@ func TestMuxHardeningIntegration(t *testing.T) {
 	})
 }
 
+func TestMuxOpenWhileTableLockedIntegration(t *testing.T) {
+	t.Parallel()
+	pool, _ := databasetest.IsolatedDatabase(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, "LOCK TABLE promotion_rollouts IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	start := time.Now()
+	mux, err := NewMux(ctx, pool.Config().ConnString(), "kargo-test-locked", 1,
+		WithMuxTimeouts(5*time.Second, time.Second))
+	require.NoError(t, err)
+	t.Cleanup(mux.Close)
+	require.Less(t, time.Since(start), 5*time.Second, "opening does not wait out lock_timeout for each statement")
+	var timeout string
+	require.NoError(t, mux.QueryRow(ctx, "SELECT current_setting('lock_timeout')").Scan(&timeout))
+	require.Equal(t, "1s", timeout)
+	_, err = New(mux).ListProjects(ctx)
+	require.NoError(t, err, "other tables are readable")
+
+	const locked = "SELECT count(*) FROM promotion_rollouts"
+	var n int
+	databasetest.RequirePGError(t, mux.QueryRow(ctx, locked).Scan(&n), "55P03")
+	require.NoError(t, tx.Rollback(ctx))
+	require.NoError(t, mux.QueryRow(ctx, locked).Scan(&n))
+}
+
 func TestReadSplitIntegration(t *testing.T) {
 	t.Parallel()
 	pool, _ := databasetest.IsolatedDatabase(t)

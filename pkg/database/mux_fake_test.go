@@ -26,6 +26,7 @@ type fakePG struct {
 	stall   atomic.Bool  // answer no Describe
 	pooled  atomic.Bool  // report another process ID than the session's, as a pooler does
 	errCode atomic.Value // a string: fail every query with this code
+	locked  atomic.Value // a string: a Parse of SQL holding it waits for lock_timeout, then fails
 	release chan struct{}
 
 	mu         sync.Mutex
@@ -90,24 +91,44 @@ func (f *fakePG) kill(pid int) {
 
 func (f *fakePG) serve(c net.Conn, pid int) {
 	be := pgproto3.NewBackend(c, c)
-	startup, err := be.ReceiveStartupMessage()
-	if _, ok := startup.(*pgproto3.StartupMessage); err != nil || !ok { // or a CancelRequest
+	msg, err := be.ReceiveStartupMessage()
+	startup, ok := msg.(*pgproto3.StartupMessage)
+	if err != nil || !ok { // or a CancelRequest
 		return
 	}
+	lockTimeout := startup.Parameters["lock_timeout"]
 	be.Send(&pgproto3.AuthenticationOk{})
 	be.Send(&pgproto3.BackendKeyData{ProcessID: uint32(pid), SecretKey: []byte{0, 0, 0, 1}})
 	be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 	stmts := map[string]string{}
 	var sql string
-	ping := true // no message since the last Sync
+	ping := true    // no message since the last Sync
+	failed := false // skip messages until the next Sync
+	fail := func(code string) {
+		failed = true
+		be.Send(&pgproto3.ErrorResponse{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: code})
+	}
 	for be.Flush() == nil {
 		msg, err := be.Receive()
 		if err != nil {
 			return
 		}
 		_, isSync := msg.(*pgproto3.Sync)
+		if failed && !isSync {
+			continue
+		}
 		switch msg := msg.(type) {
-		case *pgproto3.Query: // only for the process ID
+		case *pgproto3.Query: // for lock_timeout or the process ID
+			set, isSet := strings.CutPrefix(msg.String, "SET lock_timeout = ")
+			if isSet || msg.String == "RESET lock_timeout" {
+				lockTimeout = set
+				if !isSet {
+					lockTimeout = startup.Parameters["lock_timeout"]
+				}
+				be.Send(&pgproto3.CommandComplete{CommandTag: []byte("SET")})
+				be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+				break
+			}
 			backend := pid
 			if f.pooled.Load() {
 				backend += 1000
@@ -122,6 +143,12 @@ func (f *fakePG) serve(c net.Conn, pid int) {
 			delete(stmts, msg.Name)
 			be.Send(&pgproto3.CloseComplete{})
 		case *pgproto3.Parse:
+			if locked, _ := f.locked.Load().(string); locked != "" && strings.Contains(msg.Query, locked) {
+				ms, _ := strconv.Atoi(lockTimeout)
+				time.Sleep(time.Duration(ms) * time.Millisecond)
+				fail("55P03")
+				break
+			}
 			stmts[msg.Name] = msg.Query
 			be.Send(&pgproto3.ParseComplete{})
 		case *pgproto3.Describe:
@@ -136,7 +163,11 @@ func (f *fakePG) serve(c net.Conn, pid int) {
 				{Name: []byte("n"), DataTypeOID: 23, DataTypeSize: 4, TypeModifier: -1},
 			}})
 		case *pgproto3.Bind:
-			sql = stmts[msg.PreparedStatement]
+			var ok bool
+			if sql, ok = stmts[msg.PreparedStatement]; !ok {
+				fail("26000")
+				break
+			}
 			be.Send(&pgproto3.BindComplete{})
 		case *pgproto3.Execute:
 			f.mu.Lock()
@@ -146,7 +177,7 @@ func (f *fakePG) serve(c net.Conn, pid int) {
 				<-f.release
 			}
 			if code, _ := f.errCode.Load().(string); code != "" {
-				be.Send(&pgproto3.ErrorResponse{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: code})
+				fail(code)
 				break
 			}
 			n := pid
@@ -160,6 +191,7 @@ func (f *fakePG) serve(c net.Conn, pid int) {
 			be.Send(&pgproto3.DataRow{Values: [][]byte{row}})
 			be.Send(&pgproto3.CommandComplete{CommandTag: []byte("SELECT 1")})
 		case *pgproto3.Sync:
+			failed = false
 			if ping {
 				time.Sleep(20 * time.Millisecond) // its reply comes in its own packet
 			}

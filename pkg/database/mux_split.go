@@ -58,11 +58,23 @@ func (s *ReadSplit) QueryRow(ctx context.Context, sql string, args ...any) pgx.R
 	}
 }
 
-// needsPool reports whether a read failed on a limit of the Mux that a pool
-// does not have: its lock_timeout, or the size of a result.
+// needsPool reports whether a read failed because of the Mux and may succeed
+// on a pool: on its lock_timeout, the size of a result, a connection that is
+// broken or not open, or a shared statement that is missing or stale.
 func needsPool(err error) bool {
+	if errors.Is(err, ErrMuxResultTooLarge) || errors.Is(err, ErrMuxUnavailable) ||
+		muxErrorClass(err) == muxClassConnection {
+		return true
+	}
 	var pgErr *pgconn.PgError
-	return errors.Is(err, ErrMuxResultTooLarge) || errors.As(err, &pgErr) && pgErr.Code == "55P03"
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	switch pgErr.Code {
+	case "55P03", "26000", "0A000":
+		return true
+	}
+	return false
 }
 
 // splitRow is the pgx.Row of a read.

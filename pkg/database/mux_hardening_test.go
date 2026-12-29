@@ -679,7 +679,16 @@ func TestReadSplitLockTimeout(t *testing.T) {
 
 		reads.errCode.Store("57014")
 		requireCode(slow, "57014")
-		require.Zero(t, writes.ran(slow), "only a lock timeout runs a read again")
+		require.Zero(t, writes.ran(slow), "a statement timeout does not run a read again")
+
+		for j, code := range []string{"26000", "0A000"} {
+			stale := fmt.Sprintf("SELECT %d", 50+10*j+i)
+			reads.errCode.Store(code)
+			n, err = run(stale)
+			require.NoError(t, err, code)
+			require.Equal(t, 50+10*j+i, n)
+			require.Equal(t, 1, writes.ran(stale), "a read of a stale statement runs again on the pool")
+		}
 
 		reads.errCode.Store("55P03")
 		writes.errCode.Store("55P03")
@@ -690,6 +699,94 @@ func TestReadSplitLockTimeout(t *testing.T) {
 		require.Zero(t, reads.ran(write))
 		writes.errCode.Store("")
 	}
+}
+
+func TestReadSplitFailedParse(t *testing.T) {
+	t.Parallel()
+	reads, writes := newFakePG(t), newFakePG(t)
+	mux, query := newFakeMux(t, reads, 1, WithMuxTimeouts(0, 200*time.Millisecond))
+	pool, _ := newFakeMux(t, writes, 1)
+	const sql = "SELECT 5"
+	_, err := query(sql)
+	require.NoError(t, err)
+	mux.conns[0].link.Load().unsetParsed(mux.stmts.get(sql).name, sql)
+	reads.locked.Store(sql)
+	s := NewReadSplit(mux, pool)
+	errs := make([]error, 20)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() {
+			var n int
+			errs[i] = s.QueryRow(context.Background(), sql).Scan(&n)
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, len(errs), writes.ran(sql))
+}
+
+func TestReadSplitReconnecting(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	reads, writes := newFakePG(t), newFakePG(t)
+	defer close(reads.release)
+	close(writes.release)
+	mux, query := newFakeMux(t, reads, 1)
+	pool, _ := newFakeMux(t, writes, 1)
+	s := NewReadSplit(mux, pool)
+	const inFlight = "SELECT block 1"
+	done := make(chan error, 2)
+	go func() {
+		rows, err := s.Query(ctx, inFlight)
+		if err == nil {
+			rows.Close()
+		}
+		done <- err
+	}()
+	go func() {
+		var n int
+		done <- s.QueryRow(ctx, inFlight).Scan(&n)
+	}()
+	require.Eventually(t, func() bool {
+		return mux.conns[0].pending.Load() == 2 && reads.ran(inFlight) == 1
+	}, 5*time.Second, time.Millisecond)
+	reads.refuse.Store(true)
+	reads.kill(1)
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+	require.Equal(t, 2, writes.ran(inFlight), "reads in flight run again on the pool")
+
+	require.Eventually(t, func() bool {
+		_, err := query("SELECT 2")
+		return errors.Is(err, ErrMuxUnavailable)
+	}, 5*time.Second, time.Millisecond)
+	for range 20 {
+		var n int
+		require.NoError(t, s.QueryRow(ctx, "SELECT 3").Scan(&n))
+		require.Equal(t, 3, n)
+	}
+	require.Equal(t, 20, writes.ran("SELECT 3"), "reads use the pool while the mux has no connection")
+}
+
+func TestMuxOpenWhileTableLocked(t *testing.T) {
+	t.Parallel()
+	f := newFakePG(t)
+	f.locked.Store("promotion_rollouts")
+	start := time.Now()
+	_, query := newFakeMux(t, f, 1, WithMuxTimeouts(0, time.Second))
+	require.Less(t, time.Since(start), 5*time.Second, "opening does not wait out lock_timeout for each statement")
+	n, err := query("SELECT 4")
+	require.NoError(t, err)
+	require.Equal(t, 4, n)
+
+	start = time.Now()
+	_, err = query("SELECT 1 FROM promotion_rollouts")
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "55P03", pgErr.Code)
+	require.GreaterOrEqual(t, time.Since(start), time.Second, "queries keep the configured lock_timeout")
 }
 
 func TestMuxErrorClass(t *testing.T) {
