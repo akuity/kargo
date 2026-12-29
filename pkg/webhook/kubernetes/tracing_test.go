@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"gomodules.xyz/jsonpatch/v2"
@@ -232,6 +233,81 @@ func TestAdmissionTracingHandler_undecodable(t *testing.T) {
 	require.Empty(t, ended())
 }
 
+func TestAdmissionTracingHandler_truncated(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	ended := telemetrytest.RecordSpans(t)
+	body := `{"request":{"operation":"CREATE"}}`
+	var received string
+	h := newTestHandler(
+		"/validate-kargo-akuity-io-v1alpha1-stage",
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			b, err := io.ReadAll(r.Body)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			received = string(b)
+		}),
+	)
+	req := httptest.NewRequest(http.MethodPost, "/validate", strings.NewReader(body))
+	req.ContentLength++
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	// The webhook gets what was sent and the read error; nothing is recorded.
+	require.Equal(t, body, received)
+	require.Empty(t, ended())
+}
+
+func TestAdmissionTracingHandler_namespace(t *testing.T) {
+	// Not parallel: installs a global tracer provider.
+	for _, testCase := range []struct {
+		name     string
+		kind     metav1.GroupVersionKind
+		expected attribute.KeyValue
+		absent   attribute.Key
+		ctxAttrs []attribute.KeyValue
+	}{
+		{
+			name:     "Kargo kind",
+			kind:     metav1.GroupVersionKind{Group: "kargo.akuity.io", Version: "v1alpha1", Kind: "ProjectConfig"},
+			expected: telemetry.ProjectKey.String("smoke"),
+			absent:   telemetry.NamespaceAttribute("").Key,
+			ctxAttrs: []attribute.KeyValue{telemetry.ProjectKey.String("smoke")},
+		},
+		{
+			name:     "other kind",
+			kind:     metav1.GroupVersionKind{Version: "v1", Kind: "ConfigMap"},
+			expected: telemetry.NamespaceAttribute("smoke"),
+			absent:   telemetry.ProjectKey,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			ended := telemetrytest.RecordSpans(t)
+			var handlerCtx context.Context
+			h := newTestHandler("/validate", &admission.Webhook{
+				Handler: admission.HandlerFunc(func(ctx context.Context, _ admission.Request) admission.Response {
+					handlerCtx = ctx
+					return admission.Allowed("")
+				}),
+			})
+			serveReview(t, h, admissionv1.AdmissionReview{
+				TypeMeta: metav1.TypeMeta{APIVersion: "admission.k8s.io/v1", Kind: "AdmissionReview"},
+				Request: &admissionv1.AdmissionRequest{
+					UID:       "1",
+					Kind:      testCase.kind,
+					Namespace: "smoke",
+					Name:      "smoke",
+					Operation: admissionv1.Update,
+				},
+			})
+			spans := ended()
+			require.Len(t, spans, 1)
+			require.Contains(t, spans[0].Attributes(), testCase.expected)
+			for _, attr := range spans[0].Attributes() {
+				require.NotEqual(t, testCase.absent, attr.Key)
+			}
+			require.ElementsMatch(t, testCase.ctxAttrs, telemetry.AttributesFromContext(handlerCtx))
+		})
+	}
+}
+
 func TestAdmissionObject_kargoObject(t *testing.T) {
 	t.Parallel()
 	meta := metav1.ObjectMeta{Namespace: "smoke", Name: "x", Labels: map[string]string{"a": "b"}}
@@ -349,16 +425,23 @@ func TestReadBody(t *testing.T) {
 		body          string
 		contentLength int64
 		expected      string
+		expectedErr   error
 	}{
 		{name: "declared length", body: "abc", contentLength: 3, expected: "abc"},
 		{name: "no declared length", body: "abc", contentLength: -1, expected: "abc"},
-		{name: "shorter than declared", body: "ab", contentLength: 3, expected: "ab"},
+		{
+			name:          "shorter than declared",
+			body:          "ab",
+			contentLength: 3,
+			expected:      "ab",
+			expectedErr:   io.ErrUnexpectedEOF,
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			b, err := readBody(strings.NewReader(testCase.body), testCase.contentLength)
-			require.NoError(t, err)
+			require.ErrorIs(t, err, testCase.expectedErr)
 			require.Equal(t, testCase.expected, string(b))
 		})
 	}

@@ -3,7 +3,6 @@ package webhook
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -169,10 +168,15 @@ func admissionTracingHandler(
 		// Read at most what the webhook accepts, and pass it the whole body so
 		// it rejects an oversized request as usual.
 		body, err := readBody(r.Body, r.ContentLength)
+		rest := io.Reader(r.Body)
+		if err != nil {
+			// r.Body may report a read error only once.
+			rest = errReader{err}
+		}
 		r.Body = struct {
 			io.Reader
 			io.Closer
-		}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
+		}{io.MultiReader(bytes.NewReader(body), rest), r.Body}
 		if err != nil || len(body) > maxAdmissionReviewBytes {
 			next.ServeHTTP(w, r)
 			return
@@ -228,7 +232,12 @@ func admissionTracingHandler(
 				kargoAttrs = telemetry.KargoAttributes(obj)
 				attrs = append(attrs, kargoAttrs...)
 			} else if kind != "" && req.Namespace != "" {
-				attrs = append(attrs, telemetry.NamespaceAttribute(req.Namespace))
+				if req.Kind.Group == kargoapi.GroupVersion.Group {
+					kargoAttrs = []attribute.KeyValue{telemetry.ProjectKey.String(req.Namespace)}
+					attrs = append(attrs, kargoAttrs...)
+				} else {
+					attrs = append(attrs, telemetry.NamespaceAttribute(req.Namespace))
+				}
 			}
 			opts = append(opts, trace.WithAttributes(attrs...))
 		}
@@ -320,19 +329,21 @@ func knownKind(gvk metav1.GroupVersionKind) bool {
 }
 
 // readBody reads up to maxAdmissionReviewBytes+1 bytes of body, into a
-// buffer of the declared length when there is one.
+// buffer of the declared length when there is one. A body shorter than
+// declared is an error.
 func readBody(body io.Reader, contentLength int64) ([]byte, error) {
 	if contentLength <= 0 || contentLength > maxAdmissionReviewBytes {
 		return io.ReadAll(io.LimitReader(body, maxAdmissionReviewBytes+1))
 	}
 	buf := make([]byte, contentLength)
 	n, err := io.ReadFull(body, buf)
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		// Shorter than declared: hand on what there is.
-		err = nil
-	}
 	return buf[:n], err
 }
+
+// errReader fails every read with err.
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 // generatedFreightName returns the name the mutating webhook will give the
 // Freight a review creates, or "" if the review can't be decoded.
