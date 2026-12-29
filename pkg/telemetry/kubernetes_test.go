@@ -485,6 +485,14 @@ func TestKubeRequest_attributes(t *testing.T) {
 			},
 		},
 		{
+			name: "PromotionRequest",
+			url:  "/apis/kargo.akuity.io/v1alpha1/namespaces/smoke/promotionrequests/req",
+			expected: []any{
+				ProjectKey.String("smoke"),
+				PromotionRequestKey.String("req"),
+			},
+		},
+		{
 			name:     "Project",
 			url:      "/apis/kargo.akuity.io/v1alpha1/projects/smoke",
 			expected: []any{ProjectKey.String("smoke")},

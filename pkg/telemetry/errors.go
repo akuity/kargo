@@ -17,17 +17,12 @@ import (
 const maxErrorMessageLength = defaultAttributeValueLengthLimit
 
 // RecordError records err, if any, on span and sets its status to Error, with
-// credentials and Secret names in the message redacted and the message cut to
-// maxErrorMessageLength.
+// its message passed through RedactMessage.
 func RecordError(span trace.Span, err error) {
 	if err == nil || !span.IsRecording() {
 		return
 	}
-	msg := redactRequestPaths(RedactURLs(err.Error()))
-	msg = redactSecretNames(redactBearerTokens(msg))
-	if utf8.RuneCountInString(msg) > maxErrorMessageLength {
-		msg = string([]rune(msg)[:maxErrorMessageLength])
-	}
+	msg := RedactMessage(err.Error())
 	span.AddEvent(
 		semconv.ExceptionEventName,
 		trace.WithAttributes(
@@ -36,6 +31,17 @@ func RecordError(span trace.Span, err error) {
 		),
 	)
 	span.SetStatus(codes.Error, msg)
+}
+
+// RedactMessage returns msg with credentials and Secret names redacted, cut to
+// maxErrorMessageLength.
+func RedactMessage(msg string) string {
+	msg = redactRequestPaths(RedactURLs(msg))
+	msg = redactSecretNames(redactBearerTokens(msg))
+	if utf8.RuneCountInString(msg) > maxErrorMessageLength {
+		msg = string([]rune(msg)[:maxErrorMessageLength])
+	}
+	return msg
 }
 
 // RecordErrorCtx is RecordError, skipped when err or ctx is canceled. A
