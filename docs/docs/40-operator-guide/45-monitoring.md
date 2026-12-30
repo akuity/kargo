@@ -90,6 +90,8 @@ labeled by `project`:
 | `kargo_promotions_by_phase` | Gauge | Number of non-terminal Promotions (Pending, Running or Unknown), by the `phase` label, sampled at scrape time. |
 | `kargo_promotion_oldest_pending_timestamp_seconds` | Gauge | Creation time of the oldest Promotion that has not started running, sampled at scrape time. |
 | `kargo_freight_verification_lead_time_seconds` | Histogram | Time from a Freight's creation until it was verified in a Stage, observed once per Stage. Control flow Stages are omitted. |
+| `kargo_stage_last_verification_lead_time_seconds` | Gauge | Time from the creation of the Freight most recently verified in a Stage until its verification there, by the `stage` label. |
+| `kargo_stage_last_upstream_lead_time_seconds` | Gauge | Time from the verification of the Freight most recently verified in a Stage in an upstream Stage until its verification in the Stage, by the `stage` and `upstream_stage` labels. |
 | `kargo_warehouse_discovery_duration_seconds` | Histogram | Time each successful artifact discovery took, across all of a Warehouse's subscriptions. |
 | `kargo_warehouse_discovery_interval_seconds` | Histogram | Time between a Warehouse's previous successful discovery and its latest one. |
 | `kargo_warehouse_oldest_discovery_timestamp_seconds` | Gauge | Time of the least recent successful discovery among a Project's Warehouses, sampled at scrape time. |
@@ -98,9 +100,9 @@ labeled by `project`:
 
 The lifecycle metrics -- `kargo_promotion_pending_duration_seconds`,
 `kargo_promotions_by_phase`, `kargo_promotion_oldest_pending_timestamp_seconds`,
-`kargo_freight_verification_lead_time_seconds` and the `kargo_warehouse_*`
-metrics -- can be turned off with `METRICS_DISABLE=lifecycle`, for example
-through `global.env`.
+`kargo_freight_verification_lead_time_seconds`, the `kargo_stage_last_*`
+metrics and the `kargo_warehouse_*` metrics -- can be turned off with
+`METRICS_DISABLE=lifecycle`, for example through `global.env`.
 
 :::note
 
@@ -226,6 +228,23 @@ Warehouse.
 
 Control flow Stages are omitted: they pass Freight through as soon as an
 upstream Stage verifies it, without a verification of their own.
+
+`kargo_stage_last_verification_lead_time_seconds` reports the same time per
+Stage, for the Freight most recently verified in it.
+`kargo_stage_last_upstream_lead_time_seconds` reports, for that Freight, the
+time from its verification in each upstream Stage the Stage requests it from
+to its verification in the Stage. It has no series for Freight that reached the
+Stage only directly from its Warehouse or through a manual approval. When a
+Stage requests Freight from more than one Warehouse and several Freight are
+verified in it at once, each gauge reports the longest of their times. Each
+time Freight is verified in a Stage, its upstream series are deleted and set
+again from all of its current Freight, so an upstream Stage it no longer
+requests Freight from leaves no series behind, while Freight from another
+Warehouse that was verified earlier keeps its series. Every series of a Stage
+is deleted with the Stage.
+
+Both gauges are empty after the controller restarts until Freight is next
+verified in the Stage.
 
 ### Warehouse Discovery
 
