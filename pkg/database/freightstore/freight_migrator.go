@@ -292,7 +292,7 @@ func (migrator *MigratingStore) importFreight(ctx context.Context, freight *karg
 }
 
 func (migrator *MigratingStore) importFreightStages(ctx context.Context, freight *kargoapi.Freight) error {
-	stagesToImport := map[string]database.FreightStageRow{}
+	stagesToImport := map[string]*database.FreightStageRow{}
 
 	for stage, verified := range freight.Status.VerifiedIn {
 		var verifiedAt *time.Time
@@ -304,7 +304,7 @@ func (migrator *MigratingStore) importFreightStages(ctx context.Context, freight
 			longestSoak = verified.LongestCompletedSoak.Duration
 		}
 		if stageRow, ok := stagesToImport[stage]; !ok {
-			stagesToImport[stage] = database.FreightStageRow{
+			stagesToImport[stage] = &database.FreightStageRow{
 				VerifiedAt:  verifiedAt,
 				LongestSoak: longestSoak,
 			}
@@ -321,7 +321,7 @@ func (migrator *MigratingStore) importFreightStages(ctx context.Context, freight
 		}
 
 		if stageRow, ok := stagesToImport[stage]; !ok {
-			stagesToImport[stage] = database.FreightStageRow{
+			stagesToImport[stage] = &database.FreightStageRow{
 				CurrentSince: currentSince,
 			}
 		} else {
@@ -335,7 +335,7 @@ func (migrator *MigratingStore) importFreightStages(ctx context.Context, freight
 			approvedAt = &approved.ApprovedAt.Time
 		}
 		if stageRow, ok := stagesToImport[stage]; !ok {
-			stagesToImport[stage] = database.FreightStageRow{
+			stagesToImport[stage] = &database.FreightStageRow{
 				ApprovedAt: approvedAt,
 			}
 		} else {
