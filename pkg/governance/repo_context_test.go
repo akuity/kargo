@@ -505,6 +505,159 @@ func Test_repoContext_applyPRPolicy(t *testing.T) {
 				require.Equal(t, []string{"on-pass"}, addedLabels)
 			},
 		},
+		{
+			// The issue is fetched when OnUnassignedIssue is the only check
+			// configured on it.
+			name: "only OnUnassignedIssue configured, Get returns an error: propagates",
+			cfg: config{
+				PullRequests: &pullRequestsConfig{
+					OnUnassignedIssue: &onUnassignedIssueConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-unassigned-issue"}),
+						},
+					},
+				},
+			},
+			prBody:         "Closes #99",
+			association:    "NONE",
+			linkedIssueErr: errors.New("network error"),
+			assert: func(t *testing.T, addedLabels []string, err error) {
+				require.ErrorContains(t, err, "error fetching linked issue")
+				require.Empty(t, addedLabels)
+			},
+		},
+		{
+			// Blocking labels are checked before assignees, so a blocked
+			// issue reports as blocked even when it is also unassigned.
+			name: "linked issue blocked and unassigned: only OnBlockedIssue fires",
+			cfg: config{
+				PullRequests: &pullRequestsConfig{
+					OnBlockedIssue: &onBlockedIssueConfig{
+						BlockingLabels: []string{"kind/proposal"},
+						Actions: []action{
+							mustAction("addLabels", []string{"on-blocked-issue"}),
+						},
+					},
+					OnUnassignedIssue: &onUnassignedIssueConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-unassigned-issue"}),
+						},
+					},
+				},
+			},
+			prBody:      "Closes #99",
+			association: "NONE",
+			linkedIssue: &github.Issue{Labels: []*github.Label{{Name: github.Ptr("kind/proposal")}}},
+			assert: func(t *testing.T, addedLabels []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"on-blocked-issue"}, addedLabels)
+			},
+		},
+		{
+			name: "linked issue with no assignees: OnUnassignedIssue fires",
+			cfg: config{
+				PullRequests: &pullRequestsConfig{
+					OnBlockedIssue: &onBlockedIssueConfig{
+						BlockingLabels: []string{"kind/proposal"},
+					},
+					OnUnassignedIssue: &onUnassignedIssueConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-unassigned-issue"}),
+						},
+					},
+					OnPass: &onPassConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-pass"}),
+						},
+					},
+				},
+			},
+			prBody:      "Closes #99",
+			association: "NONE",
+			linkedIssue: &github.Issue{Labels: []*github.Label{{Name: github.Ptr("kind/bug")}}},
+			assert: func(t *testing.T, addedLabels []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"on-unassigned-issue"}, addedLabels)
+			},
+		},
+		{
+			name: "linked issue assigned to someone else: OnUnassignedIssue fires",
+			cfg: config{
+				PullRequests: &pullRequestsConfig{
+					OnUnassignedIssue: &onUnassignedIssueConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-unassigned-issue"}),
+						},
+					},
+					OnPass: &onPassConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-pass"}),
+						},
+					},
+				},
+			},
+			prBody:      "Closes #99",
+			association: "NONE",
+			linkedIssue: &github.Issue{Assignees: []*github.User{{Login: github.Ptr("someone-else")}}},
+			assert: func(t *testing.T, addedLabels []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"on-unassigned-issue"}, addedLabels)
+			},
+		},
+		{
+			name: "linked issue assigned to the PR author: OnPass fires",
+			cfg: config{
+				PullRequests: &pullRequestsConfig{
+					OnUnassignedIssue: &onUnassignedIssueConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-unassigned-issue"}),
+						},
+					},
+					OnPass: &onPassConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-pass"}),
+						},
+					},
+				},
+			},
+			prBody:      "Closes #99",
+			association: "NONE",
+			linkedIssue: &github.Issue{
+				Assignees: []*github.User{
+					{Login: github.Ptr("someone-else")},
+					{Login: github.Ptr("author")},
+				},
+			},
+			assert: func(t *testing.T, addedLabels []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"on-pass"}, addedLabels)
+			},
+		},
+		{
+			name: "exempt PR linked to an unassigned issue: skips blocking, runs OnPass",
+			cfg: config{
+				MaintainerAssociations: []string{"MEMBER"},
+				PullRequests: &pullRequestsConfig{
+					Exemptions: &exemptionsConfig{Maintainers: true},
+					OnUnassignedIssue: &onUnassignedIssueConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-unassigned-issue"}),
+						},
+					},
+					OnPass: &onPassConfig{
+						Actions: []action{
+							mustAction("addLabels", []string{"on-pass"}),
+						},
+					},
+				},
+			},
+			prBody:      "Closes #99",
+			association: "MEMBER",
+			assert: func(t *testing.T, addedLabels []string, err error) {
+				require.NoError(t, err)
+				require.Equal(t, []string{"on-pass"}, addedLabels)
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -546,6 +699,58 @@ func Test_repoContext_applyPRPolicy(t *testing.T) {
 			}
 			err := rc.applyPRPolicy(t.Context(), pr, testCase.senderLogin)
 			testCase.assert(t, added, err)
+		})
+	}
+}
+
+func Test_isAssignee(t *testing.T) {
+	testCases := []struct {
+		name     string
+		issue    *github.Issue
+		login    string
+		expected bool
+	}{
+		{
+			name:     "no assignees",
+			issue:    &github.Issue{},
+			login:    "author",
+			expected: false,
+		},
+		{
+			name: "assigned to someone else",
+			issue: &github.Issue{
+				Assignees: []*github.User{{Login: github.Ptr("someone-else")}},
+			},
+			login:    "author",
+			expected: false,
+		},
+		{
+			name: "one of several assignees",
+			issue: &github.Issue{
+				Assignees: []*github.User{
+					{Login: github.Ptr("someone-else")},
+					{Login: github.Ptr("author")},
+				},
+			},
+			login:    "author",
+			expected: true,
+		},
+		{
+			name: "login differs only by case",
+			issue: &github.Issue{
+				Assignees: []*github.User{{Login: github.Ptr("Author")}},
+			},
+			login:    "author",
+			expected: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(
+				t,
+				testCase.expected,
+				isAssignee(testCase.issue, testCase.login),
+			)
 		})
 	}
 }

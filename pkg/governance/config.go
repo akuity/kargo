@@ -18,7 +18,8 @@ type config struct {
 	Issues *issuesConfig `json:"issues,omitempty"`
 	// PullRequests defines the configuration applied to pull requests, including
 	// exemptions for maintainers and bots and actions to take for PRs without a
-	// linked issue or with a linked issue that is blocked.
+	// linked issue or with a linked issue that is blocked or not assigned to the
+	// PR's author.
 	PullRequests *pullRequestsConfig `json:"pullRequests,omitempty"`
 }
 
@@ -38,7 +39,7 @@ type issuesConfig struct {
 
 // pullRequestsConfig defines the configuration applied to pull requests,
 // including exemptions and actions for PRs without a linked issue or with a
-// linked issue that is blocked.
+// linked issue that is blocked or not assigned to the PR's author.
 type pullRequestsConfig struct {
 	// Exemptions defines the criteria under which a PR is exempt from
 	// automated policy enforcement. The criteria are OR'd: a PR matching any
@@ -50,10 +51,14 @@ type pullRequestsConfig struct {
 	// OnBlockedIssue defines the actions to take for PRs whose linked issue is
 	// blocked by the presence of certain labels.
 	OnBlockedIssue *onBlockedIssueConfig `json:"onBlockedIssue,omitempty"`
+	// OnUnassignedIssue defines the actions to take for PRs whose linked issue
+	// is not assigned to the PR's author.
+	OnUnassignedIssue *onUnassignedIssueConfig `json:"onUnassignedIssue,omitempty"`
 	// OnPass defines the actions to take when the PR passes policy — i.e.
-	// when neither OnNoLinkedIssue nor OnBlockedIssue actions fire. Useful for
-	// cleaning up state left by a prior failing evaluation (e.g. removing a
-	// policy/* label that was added when the PR was previously drafted).
+	// when none of the OnNoLinkedIssue, OnBlockedIssue, or OnUnassignedIssue
+	// actions fire. Useful for cleaning up state left by a prior failing
+	// evaluation (e.g. removing a policy/* label that was added when the PR
+	// was previously drafted).
 	OnPass *onPassConfig `json:"onPass,omitempty"`
 	// InheritedLabelPrefixes lists the label prefixes that a pull request
 	// inherits from its linked issue when opened.
@@ -105,9 +110,17 @@ type onBlockedIssueConfig struct {
 	Actions []action `json:"actions,omitempty"`
 }
 
+// onUnassignedIssueConfig defines the actions to take for PRs whose linked
+// issue is not assigned to the PR's author.
+type onUnassignedIssueConfig struct {
+	// Actions defines the actions to take for PRs whose linked issue is not
+	// assigned to the PR's author.
+	Actions []action `json:"actions,omitempty"`
+}
+
 // onPassConfig defines the actions to take when a PR passes policy: it has
-// a linked, unblocked issue (or the operator hasn't configured the
-// corresponding check).
+// a linked, unblocked issue that is assigned to the PR's author (or the
+// operator hasn't configured the corresponding check).
 type onPassConfig struct {
 	// Actions defines the actions to take when the PR passes policy.
 	Actions []action `json:"actions,omitempty"`

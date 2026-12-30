@@ -22,7 +22,8 @@ func init() {
 // commentRunner posts a comment on the issue or pull request. Its config
 // is a string template (text/template syntax). Available template
 // variables depend on the calling context (e.g. .Arg, .RepoFullName for
-// slash commands; .IssueNumber, .BlockingLabels for OnBlockedIssue).
+// slash commands; .IssueNumber, .BlockingLabels for OnBlockedIssue;
+// .IssueNumber for OnUnassignedIssue).
 type commentRunner struct{}
 
 func (commentRunner) run(
