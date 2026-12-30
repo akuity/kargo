@@ -11,8 +11,8 @@ read it in full before opening issues or pull requests.
 ## Process Overview
 
 Kargo follows an **issue-first contribution model**. Unless authored by a
-maintainer, all code contributions require a linked issue that has been reviewed
-and unblocked by maintainers in advance.
+maintainer, all code contributions require a linked issue that maintainers have
+reviewed, unblocked, and assigned to the contributor in advance.
 
 :::caution
 
@@ -39,7 +39,13 @@ consider every submission.
    too. A maintainer needs to confirm a bug, and usually reproduce it, before a
    fix is worth writing.
 
-1. **Open a pull request** that references the unblocked issue using
+1. **Ask to be assigned.** Comment on the unblocked issue to say that you would
+   like to work on it, then wait for a maintainer to assign it to you. **Do not
+   begin work on an issue that is not assigned to you.** Assignment confirms
+   that the work is still wanted, and it keeps two contributors from doing the
+   same work.
+
+1. **Open a pull request** that references the issue assigned to you using
    `Closes #<number>` in the PR body.
 
 ## Blocking Labels
@@ -60,8 +66,8 @@ automatically converted to a draft until the issue is unblocked.
 | `size/x-large` | Very large scope. Requires maintainer coordination. |
 | `size/xx-large` | Extremely large scope. Requires maintainer coordination. |
 
-An issue is ready for external contribution when **none** of these labels are
-present.
+A maintainer can assign an issue to an external contributor only when **none**
+of these labels are present.
 
 ### Exceptions
 
