@@ -27,15 +27,19 @@ func TestEvaluateJSONTemplate(t *testing.T) {
 	testIntMap := map[string]int{"anInt": 42, "anotherInt": 43}
 	testStringArr := []string{"one", "two", "three"}
 	testIntArr := []int{1, 2, 3}
+	// A string containing characters that have escape sequences in both Go and
+	// JSON: a newline, double quotes, a tab, and a backslash.
+	const testTrickyString = "line one\n\"line\"\ttwo\\"
 	testEnv := map[string]any{
-		"aString":    "hello",
-		"anInt":      42,
-		"aFloat":     3.14,
-		"aBool":      true,
-		"aStringMap": testStringMap,
-		"anIntMap":   testIntMap,
-		"aStringArr": testStringArr,
-		"anIntArr":   testIntArr,
+		"aString":       "hello",
+		"aTrickyString": testTrickyString,
+		"anInt":         42,
+		"aFloat":        3.14,
+		"aBool":         true,
+		"aStringMap":    testStringMap,
+		"anIntMap":      testIntMap,
+		"aStringArr":    testStringArr,
+		"anIntArr":      testIntArr,
 		"aStruct": testStruct{
 			AString: "hello",
 			AnInt:   42,
@@ -228,6 +232,29 @@ func TestEvaluateJSONTemplate(t *testing.T) {
 				parsed := testStruct{}
 				require.NoError(t, json.Unmarshal(jsonOutput, &parsed))
 				require.Equal(t, "foo", parsed.AString)
+			},
+		},
+		{
+			name:         "quote function doesn't alter string input",
+			jsonTemplate: `{ "AString": "${{ quote(aTrickyString) }}" }`,
+			assertions: func(t *testing.T, jsonOutput []byte, err error) {
+				require.NoError(t, err)
+				parsed := testStruct{}
+				require.NoError(t, json.Unmarshal(jsonOutput, &parsed))
+				require.Equal(t, testTrickyString, parsed.AString)
+			},
+		},
+		{
+			name: "quote function doesn't alter string input in a block scalar",
+			yamlTemplate: `
+AString: |
+  ${{ quote(aTrickyString) }}
+`,
+			assertions: func(t *testing.T, jsonOutput []byte, err error) {
+				require.NoError(t, err)
+				parsed := testStruct{}
+				require.NoError(t, json.Unmarshal(jsonOutput, &parsed))
+				require.Equal(t, testTrickyString+"\n", parsed.AString)
 			},
 		},
 		{

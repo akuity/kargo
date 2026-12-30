@@ -302,19 +302,26 @@ func evaluateExpression(expression string, env map[string]any, exprOpts ...expr.
 	return string(resJSON), nil
 }
 
-// quoteFunc formats a value as a quoted string, with special handling for
-// string inputs. For string inputs, it produces a clean string without visible
-// quotation marks. For non-string inputs, it delegates to unsafeQuoteFunc.
+// quoteFunc returns its argument enclosed in double quotes. EvaluateTemplate
+// removes one pair of enclosing double quotes from an evaluated template and
+// treats what remains as a string, so this marks a value that must not be
+// interpreted as any other type.
+//
+// A string argument is enclosed as is. Its content is not escaped, because
+// EvaluateTemplate removes only the enclosing quotes and would leave any
+// escape sequences in place. Any other argument is delegated to
+// unsafeQuoteFunc.
 func quoteFunc(a ...any) (any, error) {
 	if str, ok := a[0].(string); ok {
-		return fmt.Sprintf("%q", str), nil
+		return `"` + str + `"`, nil
 	}
 	return unsafeQuoteFunc(a...)
 }
 
-// unsafeQuoteFunc converts any value to JSON and preserves the escape sequences.
-// Unlike quoteFunc, this function retains the literal escape sequences in the
-// output, producing a string with visible escaped quotation marks.
+// unsafeQuoteFunc marshals its argument to JSON and returns the result
+// enclosed in double quotes. The JSON representation of a string has
+// quotation marks of its own and may contain escape sequences. Both remain
+// visible after EvaluateTemplate removes the enclosing quotes.
 func unsafeQuoteFunc(a ...any) (any, error) {
 	jsonBytes, err := json.Marshal(a[0])
 	if err != nil {

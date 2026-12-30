@@ -148,9 +148,14 @@ YAML users, as YAML parsers behave in the same way. `42`, for example, is
 interpreted as a JSON `number` unless it is explicitly quoted (i.e. `"42"`) to
 specify that it should be interpreted as a `string`.
 
-In practice, this means care should be taken to use Kargo's built-in `quote()`
-function in cases where an evaluated expression may appear to be a `number` or
-`boolean`, for instance, but should be treated as a `string`.
+Kargo follows the same convention. If the evaluated value of a field is enclosed
+in double quotes, Kargo removes those quotes and treats what remains as a
+`string`, without attempting to coerce it to any other type.
+
+Kargo's built-in [`quote()`](#quotevalue) function exists to add those quotes.
+In practice, this means care should be taken to use it in cases where an
+evaluated expression may appear to be a `number` or `boolean`, for instance, but
+should be treated as a `string`.
 
 For example:
 
@@ -167,6 +172,21 @@ config:
   numField: 42
   strField: "42"
 ```
+
+:::note
+
+Kargo only removes double quotes that enclose the _entire_ evaluated value of a
+field. `quote()` should therefore only be used when its result is a field's
+entire value. If it is used as part of a larger value, the quotes it adds will
+remain visible.
+
+```yaml
+config:
+  whole: ${{ quote(40 + 2) }} # Evaluates to the string 42
+  partial: answer-${{ quote(40 + 2) }} # Evaluates to the string answer-"42"
+```
+
+:::
 
 ## Pre-Defined Variables
 
@@ -327,42 +347,50 @@ promotion processes and verification steps.
 
 ### `quote(value)`
 
-The `quote()` function converts any value to its string representation. It has
-one required argument:
+The `quote()` function ensures a value is treated as a `string`. It has one
+required argument:
 
-- `value` (Required): A value of any type to be converted to a string.
+- `value` (Required): A value of any type.
 
-This is useful for scenarios where an expression evaluates to a non-`string`
-JSON type, but you wish to treat it as a `string` regardless. For string inputs,
-it produces clean output without visible quotation marks.
+This is useful for scenarios where Kargo would otherwise
+[treat an evaluated expression as some other type](#types), but you wish to
+treat it as a `string` regardless.
+
+- A `string` value is returned unaltered.
+- A value of any other type is converted to its JSON representation.
+
+`quote()` should only be used when its result is a field's entire value. Refer
+to [Types](#types) for details.
 
 Example:
 
 ```yaml
 config:
-  numField: ${{ 40 + 2 }} # Will be treated as a number (42)
-  strField: ${{ quote(40 + 2) }} # Will be treated as a string ("42")
-  rawField: ${{ quote("string") }} # Will result in "string"
+  numField: ${{ 40 + 2 }} # Evaluates to the number 42
+  strField: ${{ quote(40 + 2) }} # Evaluates to the string 42
+  rawField: ${{ quote("string") }} # Evaluates to the string string
 ```
 
 ### `unsafeQuote(value)`
 
-The `unsafeQuote()` function converts any value to its string representation. It
-has one required argument:
+The `unsafeQuote()` function converts any value to its JSON representation and
+ensures the result is treated as a `string`. It has one required argument:
 
-- `value` (Required): A value of any type to be converted to a string.
+- `value` (Required): A value of any type.
 
-Compared to [`quote()`](#quotevalue) this function is considered "unsafe"
-because it adds escaped quotes around input values that are already considered
-strings. For non-string values, it behaves similarly to `quote()`.
+Compared to [`quote()`](#quotevalue), this function is considered "unsafe"
+because of what it does to values that are already `string`s. The JSON
+representation of a `string` is enclosed in double quotes and may contain escape
+sequences. Both will be visible in the result. For non-`string` values, it
+behaves the same as `quote()`.
 
 Example:
 
 ```yaml
 config:
-  numField: ${{ 40 + 2 }} # Will be treated as a number (42)
-  strField: ${{ unsafeQuote(40 + 2) }} # Will result in "42"
-  rawField: ${{ unsafeQuote("string") }} # Will result in "\"string\""
+  numField: ${{ 40 + 2 }} # Evaluates to the number 42
+  strField: ${{ unsafeQuote(40 + 2) }} # Evaluates to the string 42
+  rawField: ${{ unsafeQuote("string") }} # Evaluates to the string "string", with the quotes
 ```
 
 ### `asYAML(value)`
