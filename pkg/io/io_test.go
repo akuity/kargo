@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -96,6 +97,68 @@ func TestLimitRead(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			data, err := LimitRead(test.reader, test.limit)
 			test.assertions(t, data, err)
+		})
+	}
+}
+
+func TestLimitReader(t *testing.T) {
+	tests := []struct {
+		name       string
+		reader     io.Reader
+		limit      int64
+		assertions func(t *testing.T, data []byte, err error)
+	}{
+		{
+			name:   "content within limit",
+			reader: strings.NewReader("hell"),
+			limit:  5,
+			assertions: func(t *testing.T, data []byte, err error) {
+				require.NoError(t, err)
+				require.Equal(t, "hell", string(data))
+			},
+		},
+		{
+			name:   "content exactly at limit",
+			reader: strings.NewReader("hello"),
+			limit:  5,
+			assertions: func(t *testing.T, data []byte, err error) {
+				require.NoError(t, err)
+				require.Equal(t, "hello", string(data))
+			},
+		},
+		{
+			name:   "content exceeds limit by one byte",
+			reader: strings.NewReader("hello!"),
+			limit:  5,
+			assertions: func(t *testing.T, data []byte, err error) {
+				var bodyTooLargeErr *BodyTooLargeError
+				require.ErrorAs(t, err, &bodyTooLargeErr)
+				require.Equal(t, "hello", string(data))
+			},
+		},
+		{
+			name:   "limit crossed by a read of a single byte",
+			reader: iotest.OneByteReader(strings.NewReader("hello!")),
+			limit:  5,
+			assertions: func(t *testing.T, data []byte, err error) {
+				var bodyTooLargeErr *BodyTooLargeError
+				require.ErrorAs(t, err, &bodyTooLargeErr)
+				require.Equal(t, "hello", string(data))
+			},
+		},
+		{
+			name:   "underlying error is returned",
+			reader: &failingReader{err: io.ErrUnexpectedEOF},
+			limit:  5,
+			assertions: func(t *testing.T, _ []byte, err error) {
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := io.ReadAll(LimitReader(tt.reader, tt.limit))
+			tt.assertions(t, data, err)
 		})
 	}
 }

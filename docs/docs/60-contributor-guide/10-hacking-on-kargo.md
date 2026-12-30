@@ -5,10 +5,21 @@ sidebar_label: Hacking on Kargo
 
 # Hacking on Kargo
 
-Kargo is implemented in Go. For maximum productivity in your text editor or IDE,
-it is recommended that you have installed the latest stable releases of Go and
-applicable editor/IDE extensions, however, this is not strictly required to be
-successful.
+Kargo is implemented in Go, apart from `kargo-yaml` (`cmd/kargo-yaml/`), a
+small Rust program the controller runs to read and edit large YAML documents in
+bounded memory. For maximum productivity in your text editor or IDE, it is
+recommended that you have installed the latest stable releases of Go,
+[rustup](https://rustup.rs) if you work on `kargo-yaml`, and applicable
+editor/IDE extensions, however, this is not strictly required to be successful.
+
+:::info
+
+The Rust toolchain is pinned in `cmd/kargo-yaml/rust-toolchain.toml`. rustup
+installs that version, with `clippy` and `rustfmt`, the first time `cargo`
+runs in `cmd/kargo-yaml/`, so there is no Rust version to choose or install by
+hand.
+
+:::
 
 ## Running Tests
 
@@ -21,7 +32,7 @@ To take advantage of this, you only need `make` and
 [Docker](https://docs.docker.com/engine/install/) (or a Docker-compatible
 container-runtime).
 
-To run all unit tests:
+To run all unit tests, for both the Go code and `kargo-yaml`:
 
 ```shell
 make hack-test-unit
@@ -36,7 +47,8 @@ performance reasons, perhaps), drop the `hack-` prefix from the target:
 make test-unit
 ```
 
-This will require Go to be installed locally.
+This will require Go and rustup to be installed locally. `make test-unit-go`
+and `make test-unit-kargo-yaml` run either half on its own.
 
 :::
 
@@ -57,6 +69,12 @@ To lint generated protobuf definitions only:
 
 ```shell
 make hack-lint-proto
+```
+
+To lint `kargo-yaml` only (`cargo fmt --check` and `cargo clippy`):
+
+```shell
+make hack-lint-kargo-yaml
 ```
 
 To lint Helm charts only:

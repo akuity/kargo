@@ -4,17 +4,16 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/hashicorp/go-cleanhttp"
-	"gopkg.in/yaml.v3"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 	"github.com/akuity/kargo/pkg/helm"
+	intio "github.com/akuity/kargo/pkg/io"
 )
 
 // responseHeaderTimeout bounds how long a request to a chart repository may
@@ -24,13 +23,21 @@ import (
 // imposes no limit on the total duration of a response transfer.
 const responseHeaderTimeout = 30 * time.Second
 
+// maxIndexSize is the largest repository index, in bytes, that will be read.
+// The transport transparently decompresses gzip-encoded responses, so this
+// limits the decompressed size. It matches the limit Helm itself applies to
+// repository indices. The index is decoded as a stream (see indexReader), so
+// this bounds the time spent reading one rather than the memory.
+const maxIndexSize = 100 * 1024 * 1024 // 100 MiB
+
 // httpSelector is an implementation of Selector that interacts with classic
 // (http/s-based) Helm chart repositories.
 type httpSelector struct {
 	*baseSelector
-	indexURL  string
-	chartName string
-	creds     *helm.Credentials
+	indexURL    string
+	chartName   string
+	creds       *helm.Credentials
+	indexReader indexReader
 }
 
 func newHTTPSelector(
@@ -47,8 +54,9 @@ func newHTTPSelector(
 			"%s/index.yaml",
 			strings.TrimSuffix(sub.RepoURL, "/"),
 		),
-		chartName: sub.Name,
-		creds:     creds,
+		chartName:   sub.Name,
+		creds:       creds,
+		indexReader: kargoYAMLIndexReader{},
 	}, nil
 }
 
@@ -83,29 +91,21 @@ func (h *httpSelector) Select(ctx context.Context) ([]string, error) {
 			h.indexURL,
 		)
 	}
-	resBodyBytes, err := io.ReadAll(res.Body)
+	versions, err := h.indexReader.chartVersions(
+		ctx,
+		intio.LimitReader(res.Body, maxIndexSize),
+		h.chartName,
+	)
 	if err != nil {
 		return nil,
 			fmt.Errorf("error reading repository index from %q: %w", h.indexURL, err)
 	}
-	index := struct {
-		Entries map[string][]struct {
-			Version string `json:"version,omitempty"`
-		} `json:"entries,omitempty"`
-	}{}
-	if err = yaml.Unmarshal(resBodyBytes, &index); err != nil {
-		return nil, fmt.Errorf(
-			"error unmarshaling repository index from %q: %w",
-			h.indexURL, err,
-		)
-	}
-	entries, ok := index.Entries[h.chartName]
-	if !ok {
+	if len(versions) == 0 {
 		return nil, nil
 	}
-	semvers := make(semver.Collection, 0, len(entries))
-	for _, entry := range entries {
-		sv, err := semver.NewVersion(entry.Version)
+	semvers := make(semver.Collection, 0, len(versions))
+	for _, version := range versions {
+		sv, err := semver.NewVersion(version)
 		if err == nil {
 			semvers = append(semvers, sv)
 		}

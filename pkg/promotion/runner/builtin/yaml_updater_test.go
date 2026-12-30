@@ -1,6 +1,8 @@
 package builtin
 
 import (
+	"context"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +16,27 @@ import (
 	"github.com/akuity/kargo/pkg/x/promotion/stepconfig"
 	"github.com/akuity/kargo/pkg/yaml"
 )
+
+// inProcessValuesUpdater applies updates with yaml.SetValuesInBytes, so that
+// tests of the step do not depend on kargo-yaml.
+type inProcessValuesUpdater struct{}
+
+func (inProcessValuesUpdater) updateValues(
+	_ context.Context,
+	in *os.File,
+	out *os.File,
+	updates []yaml.Update,
+) error {
+	b, err := io.ReadAll(in)
+	if err != nil {
+		return err
+	}
+	if b, err = yaml.SetValuesInBytes(b, updates); err != nil {
+		return err
+	}
+	_, err = out.Write(b)
+	return err
+}
 
 func Test_yamlUpdater_convert(t *testing.T) {
 	tests := []validationTestCase{
@@ -174,7 +197,7 @@ image:
 		},
 	}
 
-	runner := &yamlUpdater{}
+	runner := &yamlUpdater{valuesUpdater: inProcessValuesUpdater{}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -236,7 +259,7 @@ func Test_yamlUpdater_updateValuesFile(t *testing.T) {
 		},
 	}
 
-	runner := &yamlUpdater{}
+	runner := &yamlUpdater{valuesUpdater: inProcessValuesUpdater{}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -248,7 +271,7 @@ func Test_yamlUpdater_updateValuesFile(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			err := runner.updateFile(newTestRoot(t, workDir), path.Base(valuesFile), tt.updates)
+			err := runner.updateFile(t.Context(), newTestRoot(t, workDir), path.Base(valuesFile), tt.updates)
 			tt.assertions(t, valuesFile, err)
 		})
 	}
@@ -302,7 +325,7 @@ func Test_yamlUpdater_generateCommitMessage(t *testing.T) {
 		},
 	}
 
-	runner := &yamlUpdater{}
+	runner := &yamlUpdater{valuesUpdater: inProcessValuesUpdater{}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -316,7 +339,7 @@ func Test_yamlUpdater_run_escapingSymlink(t *testing.T) {
 	workDir, outside := escapingWorkspace(t)
 	target := filepath.Join(outside, "values.yaml")
 	require.NoError(t, os.WriteFile(target, []byte("key: value\n"), 0o600))
-	_, err := (&yamlUpdater{}).run(
+	_, err := (&yamlUpdater{valuesUpdater: inProcessValuesUpdater{}}).run(
 		t.Context(),
 		newTestStepContext(t, workDir),
 		stepconfig.YAMLUpdateConfig{
@@ -328,4 +351,75 @@ func Test_yamlUpdater_run_escapingSymlink(t *testing.T) {
 	content, err := os.ReadFile(target)
 	require.NoError(t, err)
 	require.Equal(t, "key: value\n", string(content))
+}
+
+func Test_yamlUpdater_updateFile_kargoYAML(t *testing.T) {
+	tests := []struct {
+		name       string
+		script     string
+		updates    []yaml.Update
+		assertions func(t *testing.T, valuesFile string, err error)
+	}{
+		{
+			name:    "values file is replaced, keeping its mode",
+			script:  `cat >/dev/null; printf 'key: new\n'`,
+			updates: []yaml.Update{{Key: "key", Value: "new"}},
+			assertions: func(t *testing.T, valuesFile string, err error) {
+				require.NoError(t, err)
+				content, err := os.ReadFile(valuesFile)
+				require.NoError(t, err)
+				require.Equal(t, "key: new\n", string(content))
+				info, err := os.Stat(valuesFile)
+				require.NoError(t, err)
+				require.Equal(t, os.FileMode(0o400), info.Mode().Perm())
+			},
+		},
+		{
+			// What kargo-yaml wrote before it failed is discarded.
+			name: "kargo-yaml fails",
+			script: `cat >/dev/null; printf 'partial'
+echo 'error finding key key: key path not found' >&2; exit 1`,
+			updates: []yaml.Update{{Key: "key", Value: "new"}},
+			assertions: func(t *testing.T, valuesFile string, err error) {
+				require.EqualError(
+					t,
+					err,
+					`error updating image references in values file "values.yaml": `+
+						"error finding key key: key path not found",
+				)
+				content, err := os.ReadFile(valuesFile)
+				require.NoError(t, err)
+				require.Equal(t, "key: value\n", string(content))
+			},
+		},
+		{
+			name:    "invalid key",
+			script:  `exit 3`,
+			updates: []yaml.Update{{Key: "key..sub", Value: "new"}},
+			assertions: func(t *testing.T, _ string, err error) {
+				require.ErrorContains(t, err, "error splitting key key..sub")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "kargo-yaml")
+			require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\n"+tt.script), 0o700)) // nolint: gosec
+			t.Setenv("KARGO_YAML_PATH", bin)
+			workDir := t.TempDir()
+			valuesFile := filepath.Join(workDir, "values.yaml")
+			require.NoError(t, os.WriteFile(valuesFile, []byte("key: value\n"), 0o600))
+			require.NoError(t, os.Chmod(valuesFile, 0o400))
+			runner, ok := newYAMLUpdater(promotion.StepRunnerCapabilities{}).(*yamlUpdater)
+			require.True(t, ok)
+			err := runner.updateFile(t.Context(), newTestRoot(t, workDir), "values.yaml", tt.updates)
+			tt.assertions(t, valuesFile, err)
+			// The temporary file is gone, whether it replaced the values
+			// file or not.
+			entries, err := os.ReadDir(workDir)
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			require.Equal(t, "values.yaml", entries[0].Name())
+		})
+	}
 }

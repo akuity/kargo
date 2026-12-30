@@ -1,3 +1,7 @@
+# The Rust toolchain for cmd/kargo-yaml. Keep this tag on the version
+# cmd/kargo-yaml/rust-toolchain.toml pins.
+FROM docker.io/library/rust:1.100.1-slim-trixie AS rust
+
 FROM golang:1.27.4-trixie
 
 ARG TARGETARCH
@@ -33,12 +37,32 @@ RUN addgroup --gid ${GROUP_ID} user \
     && chown -R ${USER_ID}:${GROUP_ID} /workspaces/kargo \
     && chown -R ${USER_ID}:${GROUP_ID} /go
 
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo
+ENV PATH=$CARGO_HOME/bin:$PATH
+COPY --from=rust $RUSTUP_HOME $RUSTUP_HOME
+COPY --from=rust $CARGO_HOME $CARGO_HOME
+# Adds what the toolchain file asks for beyond the image's toolchain (clippy and
+# rustfmt), and all of it if the two have drifted apart. The registry cache is
+# mounted as a volume (see DOCKER_OPTS in the Makefile), so the user must own
+# it before the volume is first created from it.
+COPY cmd/kargo-yaml/rust-toolchain.toml /tmp/kargo-yaml/
+RUN cd /tmp/kargo-yaml \
+    && rustup toolchain install \
+    && rm -rf /tmp/kargo-yaml \
+    && mkdir -p $CARGO_HOME/registry \
+    && chown -R ${USER_ID}:${GROUP_ID} $CARGO_HOME/registry
+
 USER user
 
 # Configure user writable Go Mod cache path and prepare it to ensure
 # it does not end up being owned by root when mounted
 ENV GOMODCACHE=/home/user/gocache
 RUN mkdir -p $GOMODCACHE
+
+# Likewise for kargo-yaml's build output, which is mounted as a volume (see
+# DOCKER_OPTS in the Makefile).
+RUN mkdir -p /home/user/kargo-yaml-target
 
 # Configure user writable "global" NPM bin directory,
 # and add to path

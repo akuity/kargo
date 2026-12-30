@@ -36,6 +36,13 @@
 # Dependabot cannot move them in lock-step, so raising Go is a coordinated,
 # whole-branch change made by hand.
 #
+# Rust is excluded from the docker ecosystem for the same reason. Its version
+# is pinned in cmd/kargo-yaml/rust-toolchain.toml, which decides the compiler
+# everywhere, and the rust images in Dockerfile and Dockerfile.dev only carry
+# the same version so it need not be downloaded. Dependabot would move the
+# image tags without the toolchain file, so Rust is raised by hand, all three
+# at once.
+#
 # golangci-lint is not tracked on any branch. Its version is pinned directly in
 # hack/tools.mk, which nothing dependabot reads, and the prebuilt binary is
 # installed from there. It is bumped by hand.
@@ -85,6 +92,7 @@ updates:
       day: "sunday"
     ignore:
     - dependency-name: "golang"
+    - dependency-name: "rust"
     commit-message:
       prefix: "chore(deps):"
 
@@ -121,6 +129,24 @@ updates:
         update-types:
         - "minor"
       go-major:
+        update-types:
+        - "major"
+
+  - package-ecosystem: "cargo"
+    directory: "/cmd/kargo-yaml"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+    commit-message:
+      prefix: "chore(deps/kargo-yaml):"
+    groups:
+      cargo-patch:
+        update-types:
+        - "patch"
+      cargo-minor:
+        update-types:
+        - "minor"
+      cargo-major:
         update-types:
         - "major"
 

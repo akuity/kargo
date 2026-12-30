@@ -1,2 +1,3 @@
 docs/
 ui/node_modules/
+cmd/kargo-yaml/target/

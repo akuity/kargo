@@ -15,6 +15,7 @@ domain is needed.
 | `api/v1alpha1/` | CRD types (Warehouse, Freight, Stage, Promotion, Project, etc.) |
 | `cmd/controlplane/` | Back end entry point -- single binary with subcommands: `api`, `controller`, `management-controller`, `kubernetes-webhooks`, `external-webhooks`, `garbage-collector` |
 | `cmd/cli/` | CLI entry point |
+| `cmd/kargo-yaml/` | Rust helper the controller runs to read and edit YAML (Helm repository indices, the `yaml-update` step) with far less memory than Go's YAML trees, in its own process. Run through `pkg/kargoyaml/` |
 | `pkg/server/` | API server handlers, exposing Kargo's REST API (used by both the CLI and UI). |
 | `pkg/cli/` | CLI -- Cobra-based, subcommands in `pkg/cli/cmd/`, REST API client in `pkg/cli/client/` |
 | `pkg/controller/` | Kubernetes controllers for Kargo resources |
@@ -31,8 +32,13 @@ domain is needed.
 
 ### Prerequisites
 
-Make, Go, Node.js, pnpm, and Docker are the primary prerequisites. Most other
-tools fall into two buckets:
+Make, Go, Node.js, pnpm, and Docker are the primary prerequisites. Building
+or testing `cmd/kargo-yaml/` natively also needs
+[rustup](https://rustup.rs): the Rust toolchain is pinned in
+`cmd/kargo-yaml/rust-toolchain.toml`, and rustup installs it, with clippy and
+rustfmt, the first time cargo runs there. Tilt and the image build compile it
+in Docker, so they need no Rust on the host. Most other tools fall into two
+buckets:
 
 - **Go-based tools** (controller-gen, goimports, swag, go-swagger,
   oapi-codegen, ctlptl, kind) are declared as `tool` directives in the root
@@ -48,9 +54,13 @@ tools fall into two buckets:
 
 ```bash
 make lint-go              # Lint Go code (golangci-lint)
-make lint                 # Lint everything (Go, charts, UI)
+make lint-kargo-yaml      # Lint cmd/kargo-yaml (cargo fmt --check, clippy)
+make lint                 # Lint everything (Go, Rust, charts, UI)
 make format-go            # Auto-format Go code
-make test-unit            # Run unit tests (with -race)
+make format-kargo-yaml    # Auto-format cmd/kargo-yaml (cargo fmt)
+make test-unit            # Run Go (with -race) and kargo-yaml unit tests
+make test-unit-go         # Run Go unit tests only
+make test-unit-kargo-yaml # Run kargo-yaml unit tests only (cargo test)
 make test-db              # Run PostgreSQL integration tests against DATABASE_URL (defaults to the dev database)
 make build-cli            # Build CLI binary
 make codegen              # Run all code generation
@@ -61,6 +71,7 @@ Containerized equivalents (no local tool installs needed):
 
 ```bash
 make hack-lint-go
+make hack-lint-kargo-yaml
 make hack-test-unit
 make hack-codegen
 ```
@@ -87,7 +98,8 @@ Tools like `tilt`, `ctlptl`, `kind`, `k3d`, and `helm` are auto-installed into
 `hack/bin/` by these targets -- no manual installation needed. Tilt also handles
 installing prerequisites (cert-manager, Argo CD, Argo Rollouts) idempotently.
 
-- Tilt compiles back end on source changes
+- Tilt compiles back end on source changes. Go binaries compile on the host;
+  `kargo-yaml` compiles in Docker, from the Dockerfile's `kargo-yaml` stage
 - **Manual trigger mode** used for re-deploying to the cluster -- trigger
   re-deployment from the Tilt UI (http://localhost:10350) or `hack/bin/tilt
   trigger <component>`
