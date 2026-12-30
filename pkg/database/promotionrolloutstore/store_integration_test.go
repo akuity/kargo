@@ -1303,6 +1303,64 @@ func TestStoreFreightIntegration(t *testing.T) {
 			},
 		},
 		{
+			name: "a start that waits for its row carries forward what was recorded while it waited",
+			run: func(t *testing.T) {
+				const project = "waited"
+				seedStage(t, project, "prod")
+				all := []kargoapi.FreightOrigin{images, config, charts}
+				promote(t, project, "prod.01A", freight("images-1", images), succeeded, all...)
+				second := create(t, project, "prod", "prod.01B", freight("config-1", config))
+				third := create(t, project, "prod", "prod.01C", freight("charts-1", charts))
+
+				// Hold the third rollout's row, as a concurrent write to it
+				// would, so that its start begins and then waits.
+				tx, err := pool.Begin(ctx)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = tx.Rollback(ctx) })
+				var holder int32
+				require.NoError(t, tx.QueryRow(ctx,
+					"SELECT pg_backend_pid() FROM promotion_rollouts WHERE id = $1 FOR UPDATE",
+					third.ID,
+				).Scan(&holder))
+				started := make(chan error, 1)
+				go func() {
+					_, startErr := store.Start(
+						ctx, project, third.PromotionRolloutRow, freight("charts-1", charts), all,
+					)
+					started <- startErr
+				}()
+				// The start is waiting once a session is waiting for a lock
+				// that the transaction holds. Only the start can be: nothing
+				// else touches the row.
+				require.Eventually(t, func() bool {
+					var waiting bool
+					scanErr := pool.QueryRow(ctx,
+						`SELECT EXISTS (
+							SELECT 1 FROM pg_locks
+							WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid))
+						 )`,
+						holder,
+					).Scan(&waiting)
+					return scanErr == nil && waiting
+				}, 30*time.Second, 10*time.Millisecond)
+
+				// The second rollout starts and finishes while the third's
+				// start waits, so it is the one before the third by the time
+				// the third starts.
+				_, err = store.Start(ctx, project, second.PromotionRolloutRow, freight("config-1", config), all)
+				require.NoError(t, err)
+				finish(t, second, succeeded)
+				require.NoError(t, tx.Rollback(ctx))
+				require.NoError(t, <-started)
+
+				requireCollection(t, second, freight("images-1", images), freight("config-1", config))
+				requireCollection(
+					t, third,
+					freight("images-1", images), freight("config-1", config), freight("charts-1", charts),
+				)
+			},
+		},
+		{
 			name: "a rollout with no rows has an empty collection and is passed over",
 			run: func(t *testing.T) {
 				const project = "none"
