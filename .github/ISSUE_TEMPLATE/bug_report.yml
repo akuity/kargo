@@ -24,6 +24,15 @@ body:
       required: true
     - label: This is not a security vulnerability. I understand vulnerabilities must be reported privately.
       required: true
+- type: dropdown
+  id: discovery
+  attributes:
+    label: How was this bug found?
+    options:
+    - While using Kargo
+    - By reading or analyzing code
+  validations:
+    required: true
 - type: textarea
   id: description
   attributes:
