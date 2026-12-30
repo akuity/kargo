@@ -331,6 +331,7 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 		return nil, fmt.Errorf("error reading discovery request response body: %w", err)
 	}
 	providerCfg := struct {
+		Issuer  string `json:"issuer"`
 		KeysURL string `json:"jwks_uri"`
 	}{}
 	if err = json.Unmarshal(bodyBytes, &providerCfg); err != nil {
@@ -344,6 +345,17 @@ func getKeySet(ctx context.Context, cfg config.ServerConfig) (oidc.KeySet, error
 
 	keysURL := providerCfg.KeysURL
 	if cfg.DexProxyConfig != nil {
+		// While a change to the API server's host or scheme rolls out, a Dex Pod
+		// with the previous configuration may still answer. Its jwks_uri would
+		// not be rewritten below, breaking every token verification until
+		// restart, so return an error and let the caller retry.
+		if providerCfg.Issuer != cfg.OIDCConfig.IssuerURL {
+			return nil, fmt.Errorf(
+				"discovery document from Dex has issuer %q; expected %q",
+				providerCfg.Issuer,
+				cfg.OIDCConfig.IssuerURL,
+			)
+		}
 		keysURL = strings.Replace(
 			keysURL,
 			cfg.OIDCConfig.IssuerURL,
