@@ -575,6 +575,7 @@ func (r *reconciler) syncWarehouse(
 						ObservedGeneration: warehouse.GetGeneration(),
 					},
 				)
+				// TODO: remove when switching dataplane to api client
 				if r.eventSender != nil {
 					evt, err := kargoEvent.NewFreightCreated(
 						"Freight created from discovered artifacts",

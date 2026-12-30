@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,6 +28,17 @@ func Test_server_getFreightLinks(t *testing.T) {
 		},
 	}
 
+	// returnTestFreight serves the Freight fixture from any lookup.
+	returnTestFreight := func(context.Context, string, string) (*kargoapi.Freight, error) {
+		return testFreight, nil
+	}
+	returnNoFreight := func(context.Context, string, string) (*kargoapi.Freight, error) {
+		return nil, nil
+	}
+
+	notFoundStorage := &mockFreightStorage{GetFreightByNameOrAliasFun: returnNoFreight}
+	forbiddenStorage := &mockFreightStorage{}
+
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
 		http.MethodGet,
@@ -38,17 +51,51 @@ func Test_server_getFreightLinks(t *testing.T) {
 				},
 			},
 			{
-				name:          "freight does not exist",
-				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
+				name:           "not authorized to get freight",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: forbiddenStorage,
+				serverSetup: func(_ *testing.T, s *server) {
+					s.authorizeFn = denyAllAuthorization
+				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{
-				name: "no configs exist returns empty links",
+				name:           "freight does not exist",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: notFoundStorage,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testFreight.Name}},
+						notFoundStorage.CallsTo("GetFreightByNameOrAlias"),
+					)
+				},
+			},
+			{
+				name:          "error getting freight",
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: &mockFreightStorage{
+					GetFreightByNameOrAliasFun: func(
+						context.Context,
+						string,
+						string,
+					) (*kargoapi.Freight, error) {
+						return nil, errors.New("something went wrong")
+					},
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusInternalServerError, w.Code)
+				},
+			},
+			{
+				name:           "no configs exist returns empty links",
+				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
-					testFreight,
 				),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
@@ -59,10 +106,10 @@ func Test_server_getFreightLinks(t *testing.T) {
 				},
 			},
 			{
-				name: "cluster config freight links are returned",
+				name:           "cluster config freight links are returned",
+				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
-					testFreight,
 					&kargoapi.ClusterConfig{
 						ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
 						Spec: kargoapi.ClusterConfigSpec{
@@ -83,10 +130,10 @@ func Test_server_getFreightLinks(t *testing.T) {
 				},
 			},
 			{
-				name: "project config freight links are returned",
+				name:           "project config freight links are returned",
+				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
-					testFreight,
 					&kargoapi.ProjectConfig{
 						ObjectMeta: metav1.ObjectMeta{
 							Name:      testProject.Name,
@@ -109,10 +156,10 @@ func Test_server_getFreightLinks(t *testing.T) {
 				},
 			},
 			{
-				name: "cluster and project links are merged",
+				name:           "cluster and project links are merged",
+				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
-					testFreight,
 					&kargoapi.ClusterConfig{
 						ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
 						Spec: kargoapi.ClusterConfigSpec{
@@ -145,10 +192,10 @@ func Test_server_getFreightLinks(t *testing.T) {
 				},
 			},
 			{
-				name: "links with false conditions are omitted",
+				name:           "links with false conditions are omitted",
+				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
-					testFreight,
 					&kargoapi.ClusterConfig{
 						ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
 						Spec: kargoapi.ClusterConfigSpec{
@@ -169,10 +216,10 @@ func Test_server_getFreightLinks(t *testing.T) {
 				},
 			},
 			{
-				name: "expression evaluation errors are reported",
+				name:           "expression evaluation errors are reported",
+				freightStorage: &mockFreightStorage{GetFreightByNameOrAliasFun: returnTestFreight},
 				clientBuilder: fake.NewClientBuilder().WithObjects(
 					testProject,
-					testFreight,
 					&kargoapi.ClusterConfig{
 						ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
 						Spec: kargoapi.ClusterConfigSpec{

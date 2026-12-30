@@ -13,6 +13,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
+	"github.com/akuity/kargo/pkg/client/dataplane/freightclient"
+	"github.com/akuity/kargo/pkg/database/freightstore"
 	"github.com/akuity/kargo/pkg/server/user"
 )
 
@@ -134,38 +136,31 @@ func AuthorizedStages(value string) ([]types.NamespacedName, error) {
 //  2. Any Freight that is verified in upstream Stages matching configured
 //     AvailabilityStrategy (with any applicable soak time elapsed)
 //  3. Any Freight that is approved for the Stage
+
+// This is a wrapper for existing direct usage of k8s api for freights.
+// TODO: remove that after switching to api client.
 func ListFreightAvailableToStage(
 	ctx context.Context,
 	c client.Client,
 	s *kargoapi.Stage,
 ) ([]kargoapi.Freight, error) {
+	store := freightstore.NewFreightStore(c, nil)
+	return ListFreightAvailableToStageWithStore(ctx, store, s)
+}
+
+// TODO: make that ListFreightAvailableToStage after switching to api client.
+func ListFreightAvailableToStageWithStore(
+	ctx context.Context,
+	lister freightclient.FreightLister,
+	s *kargoapi.Stage,
+) ([]kargoapi.Freight, error) {
 	var availableFreight []kargoapi.Freight
 
 	for _, req := range s.Spec.RequestedFreight {
-		// Get the Warehouse of origin
-		warehouse, err := GetWarehouse(
-			ctx,
-			c,
-			types.NamespacedName{
-				Namespace: s.Namespace,
-				Name:      req.Origin.Name,
-			},
-		)
-		if err != nil {
-			return nil, err
-		}
-		if warehouse == nil {
-			// nolint:staticcheck
-			return nil, fmt.Errorf(
-				"Warehouse %q not found in namespace %q",
-				req.Origin.Name,
-				s.Namespace,
-			)
-		}
 		// Get applicable Freight from the Warehouse
-		var listOpts *ListWarehouseFreightOptions
+		var listOpts *freightclient.ListFreightFromOriginOptions
 		if !req.Sources.Direct {
-			listOpts = &ListWarehouseFreightOptions{
+			listOpts = &freightclient.ListFreightFromOriginOptions{
 				ApprovedFor:          s.Name,
 				VerifiedIn:           req.Sources.Stages,
 				AvailabilityStrategy: req.Sources.AvailabilityStrategy,
@@ -178,9 +173,7 @@ func ListFreightAvailableToStage(
 				listOpts.CurrentlyIn = req.Sources.Stages[0]
 			}
 		}
-		freightFromWarehouse, err := ListFreightFromWarehouse(
-			ctx, c, warehouse, listOpts,
-		)
+		freightFromWarehouse, err := lister.ListFreightFromOrigin(ctx, s.Namespace, req.Origin, listOpts)
 		if err != nil {
 			return nil, err
 		}

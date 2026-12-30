@@ -27,10 +27,6 @@ import (
 
 func Test_server_approveFreight(t *testing.T) {
 	const testStageName = "fake-stage"
-	testOrigin := kargoapi.FreightOrigin{
-		Kind: kargoapi.FreightOriginKindWarehouse,
-		Name: "fake-warehouse",
-	}
 	testProject := &kargoapi.Project{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "fake-project",
@@ -41,27 +37,57 @@ func Test_server_approveFreight(t *testing.T) {
 			Name:      "fake-freight",
 			Namespace: testProject.Name,
 		},
-		Origin: testOrigin,
+		Alias: "fake-alias",
 	}
-	testStage := &kargoapi.Stage{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "fake-stage",
-			Namespace: testProject.Name,
-		},
-		Spec: kargoapi.StageSpec{
-			RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
+	baseURL := "/v1beta1/projects/" + testProject.Name + "/freight/"
+	allowAll := func(_ *testing.T, s *server) {
+		s.authorizeFn = func(
+			context.Context,
+			string,
+			schema.GroupVersionResource,
+			string,
+			client.ObjectKey,
+		) error {
+			return nil
+		}
+	}
+
+	approves := func(context.Context, string, string, string) error {
+		return nil
+	}
+	notFoundStorage := &mockFreightStorage{
+		ApproveFreightFun: func(context.Context, string, string, string) error {
+			return apierrors.NewNotFound(
+				kargoapi.GroupVersion.WithResource("freights").GroupResource(),
+				testFreight.Name,
+			)
 		},
 	}
-	// Same name as testStage, but doesn't request Freight from testOrigin.
-	testStageWithoutRequest := &kargoapi.Stage{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "fake-stage",
-			Namespace: testProject.Name,
+	forbiddenStorage := &mockFreightStorage{ApproveFreightFun: approves}
+	byNameStorage := &mockFreightStorage{ApproveFreightFun: approves}
+	byAliasStorage := &mockFreightStorage{ApproveFreightFun: approves}
+	badRequestStorage := &mockFreightStorage{
+		ApproveFreightFun: func(context.Context, string, string, string) error {
+			return apierrors.NewBadRequest("does not request Freight from origin")
 		},
 	}
+	stageNotFoundStorage := &mockFreightStorage{
+		ApproveFreightFun: func(context.Context, string, string, string) error {
+			return apierrors.NewNotFound(
+				kargoapi.GroupVersion.WithResource("stages").GroupResource(),
+				testStageName,
+			)
+		},
+	}
+	failingStorage := &mockFreightStorage{
+		ApproveFreightFun: func(context.Context, string, string, string) error {
+			return errors.New("something went wrong")
+		},
+	}
+
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
-		http.MethodPost, "/v1beta1/projects/"+testProject.Name+"/freight/"+testFreight.Name+"/approve?stage="+testStageName,
+		http.MethodPost, baseURL+testFreight.Name+"/approve?stage="+testStageName,
 		[]restTestCase{
 			{
 				name:          "Project not found",
@@ -71,30 +97,19 @@ func Test_server_approveFreight(t *testing.T) {
 				},
 			},
 			{
-				name: "Freight not found",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testStage,
-				),
+				name:          "stage query parameter missing",
+				url:           baseURL + testFreight.Name + "/approve",
+				clientBuilder: fake.NewClientBuilder().WithObjects(testProject),
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusNotFound, w.Code)
-				},
-			},
-			{
-				name: "Stage not found",
-				clientBuilder: fake.NewClientBuilder().WithObjects(
-					testProject,
-					testFreight,
-				).WithStatusSubresource(testFreight),
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
-					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Equal(t, http.StatusBadRequest, w.Code)
+					require.Contains(t, w.Body.String(), "stage query parameter is required")
 				},
 			},
 			{
 				name: "not authorized to approve (not authorized to promote)",
 				clientBuilder: fake.NewClientBuilder().
-					WithObjects(testProject, testFreight, testStage).
-					WithStatusSubresource(testFreight),
+					WithObjects(testProject),
+				freightStorage: forbiddenStorage,
 				serverSetup: func(_ *testing.T, s *server) {
 					s.authorizeFn = func(
 						context.Context,
@@ -112,68 +127,74 @@ func Test_server_approveFreight(t *testing.T) {
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, forbiddenStorage.Calls())
 				},
 			},
 			{
-				name: "Stage does not request Freight from origin",
-				clientBuilder: fake.NewClientBuilder().
-					WithObjects(testProject, testFreight, testStageWithoutRequest).
-					WithStatusSubresource(testFreight),
-				serverSetup: func(_ *testing.T, s *server) {
-					s.authorizeFn = func(
-						context.Context,
-						string,
-						schema.GroupVersionResource,
-						string,
-						client.ObjectKey,
-					) error {
-						return nil
-					}
+				name:           "Freight not found",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: notFoundStorage,
+				serverSetup:    allowAll,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusNotFound, w.Code)
+					require.Len(t, notFoundStorage.CallsTo("ApproveFreight"), 1)
 				},
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
+			},
+			{
+				name:           "Stage not found",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: stageNotFoundStorage,
+				serverSetup:    allowAll,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusNotFound, w.Code)
+				},
+			},
+			{
+				name:           "storage rejects the approval as a bad request",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: badRequestStorage,
+				serverSetup:    allowAll,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusBadRequest, w.Code)
 					require.Contains(t, w.Body.String(), "does not request Freight from origin")
-
-					// Verify the Freight was NOT approved for the Stage
-					freight := &kargoapi.Freight{}
-					err := c.Get(
-						t.Context(),
-						client.ObjectKeyFromObject(testFreight),
-						freight,
-					)
-					require.NoError(t, err)
-					require.False(t, freight.IsApprovedFor(testStageName))
 				},
 			},
 			{
-				name: "approves Freight",
-				clientBuilder: fake.NewClientBuilder().
-					WithObjects(testProject, testFreight, testStage).
-					WithStatusSubresource(testFreight),
-				serverSetup: func(_ *testing.T, s *server) {
-					s.authorizeFn = func(
-						context.Context,
-						string,
-						schema.GroupVersionResource,
-						string,
-						client.ObjectKey,
-					) error {
-						return nil
-					}
+				name:           "storage fails",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: failingStorage,
+				serverSetup:    allowAll,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusInternalServerError, w.Code)
 				},
-				assertions: func(t *testing.T, w *httptest.ResponseRecorder, c client.Client) {
+			},
+			{
+				name:           "approves Freight by name",
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: byNameStorage,
+				serverSetup:    allowAll,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
-
-					// Verify the Freight was approved for the Stage
-					freight := &kargoapi.Freight{}
-					err := c.Get(
-						t.Context(),
-						client.ObjectKeyFromObject(testFreight),
-						freight,
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testStageName, testFreight.Name}},
+						byNameStorage.CallsTo("ApproveFreight"),
 					)
-					require.NoError(t, err)
-					require.True(t, freight.IsApprovedFor(testStage.Name))
-					require.Contains(t, freight.Status.ApprovedFor, testStage.Name)
+				},
+			},
+			{
+				name:           "approves Freight by alias",
+				url:            baseURL + testFreight.Alias + "/approve?stage=" + testStageName,
+				clientBuilder:  fake.NewClientBuilder().WithObjects(testProject),
+				freightStorage: byAliasStorage,
+				serverSetup:    allowAll,
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusOK, w.Code)
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testStageName, testFreight.Alias}},
+						byAliasStorage.CallsTo("ApproveFreight"),
+					)
 				},
 			},
 		},
@@ -189,7 +210,7 @@ func newPromoterClient(
 	t *testing.T,
 	store *fake.ClientBuilder,
 	stageName string,
-) (kubernetes.Client, client.WithWatch) {
+) kubernetes.Client {
 	t.Helper()
 	scheme := newTestScheme(t)
 	require.NoError(t, authv1.AddToScheme(scheme))
@@ -241,7 +262,7 @@ func newPromoterClient(
 		},
 	)
 	require.NoError(t, err)
-	return c, internalClient
+	return c
 }
 
 // Test_server_approveFreight_noFreightsStatusPatchRequired is a regression
@@ -249,15 +270,11 @@ func newPromoterClient(
 // the caller to hold Kubernetes RBAC permission to patch freights/status,
 // which -- since RBAC can't scope patch to a single status field -- also let
 // a holder write status.verifiedIn directly, bypassing verification and soak
-// requirements. Freight approval now writes status through the internal
-// client, so a caller who holds only the promote verb on the target Stage
-// can approve Freight without any RBAC grant on freights/status.
+// requirements. The promote verb on the target Stage is now the only
+// authorization decision for approval, so a caller who holds only that verb
+// can approve Freight, and one who lacks it on the target Stage cannot.
 func Test_server_approveFreight_noFreightsStatusPatchRequired(t *testing.T) {
 	const testStageName = "fake-stage"
-	testOrigin := kargoapi.FreightOrigin{
-		Kind: kargoapi.FreightOriginKindWarehouse,
-		Name: "fake-warehouse",
-	}
 	testProject := &kargoapi.Project{
 		ObjectMeta: metav1.ObjectMeta{Name: "fake-project"},
 	}
@@ -265,16 +282,6 @@ func Test_server_approveFreight_noFreightsStatusPatchRequired(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "fake-freight",
 			Namespace: testProject.Name,
-		},
-		Origin: testOrigin,
-	}
-	testStage := &kargoapi.Stage{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      testStageName,
-			Namespace: testProject.Name,
-		},
-		Spec: kargoapi.StageSpec{
-			RequestedFreight: []kargoapi.FreightRequest{{Origin: testOrigin}},
 		},
 	}
 	// promoterUser mirrors the identity a real bearer token resolves to via
@@ -285,40 +292,60 @@ func Test_server_approveFreight_noFreightsStatusPatchRequired(t *testing.T) {
 			Username: "system:serviceaccount:fake-project:promoter",
 		},
 	}
+	url := "/v1beta1/projects/" + testProject.Name + "/freight/" + testFreight.Name + "/approve?stage="
 
-	// capturedClient is reassigned by serverSetup before assertions reads it.
-	var capturedClient client.WithWatch
+	approves := func(context.Context, string, string, string) error {
+		return nil
+	}
+	allowedStorage := &mockFreightStorage{ApproveFreightFun: approves}
+	deniedStorage := &mockFreightStorage{ApproveFreightFun: approves}
 
 	testRESTEndpoint(
 		t, &config.ServerConfig{},
 		http.MethodPost,
-		"/v1beta1/projects/"+testProject.Name+"/freight/"+testFreight.Name+"/approve?stage="+testStageName,
+		url+testStageName,
 		[]restTestCase{
 			{
-				name: "approves Freight without freights/status patch permission",
+				name:           "approves Freight without freights/status patch permission",
+				freightStorage: allowedStorage,
 				serverSetup: func(t *testing.T, s *server) {
-					s.client, capturedClient = newPromoterClient(
+					s.client = newPromoterClient(
 						t,
-						fake.NewClientBuilder().WithObjects(testProject, testFreight, testStage).
-							WithStatusSubresource(testFreight),
+						fake.NewClientBuilder().WithObjects(testProject),
 						testStageName,
 					)
 					s.authorizeFn = s.client.Authorize
-					s.patchFreightStatusFn = s.patchFreightStatus
 				},
 				ctxSetup: func(ctx context.Context) context.Context {
 					return user.ContextWithIdentity(ctx, promoterUser)
 				},
 				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
 					require.Equal(t, http.StatusOK, w.Code)
-
-					freight := &kargoapi.Freight{}
-					require.NoError(t, capturedClient.Get(
-						t.Context(),
-						client.ObjectKeyFromObject(testFreight),
-						freight,
-					))
-					require.True(t, freight.IsApprovedFor(testStageName))
+					require.Equal(
+						t,
+						[][]any{{testProject.Name, testStageName, testFreight.Name}},
+						allowedStorage.CallsTo("ApproveFreight"),
+					)
+				},
+			},
+			{
+				name:           "refuses approval for a Stage the caller cannot promote to",
+				url:            url + "other-stage",
+				freightStorage: deniedStorage,
+				serverSetup: func(t *testing.T, s *server) {
+					s.client = newPromoterClient(
+						t,
+						fake.NewClientBuilder().WithObjects(testProject),
+						testStageName,
+					)
+					s.authorizeFn = s.client.Authorize
+				},
+				ctxSetup: func(ctx context.Context) context.Context {
+					return user.ContextWithIdentity(ctx, promoterUser)
+				},
+				assertions: func(t *testing.T, w *httptest.ResponseRecorder, _ client.Client) {
+					require.Equal(t, http.StatusForbidden, w.Code)
+					require.Empty(t, deniedStorage.CallsTo("ApproveFreight"))
 				},
 			},
 		},
