@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,7 +39,7 @@ func TestUpdate(t *testing.T) {
 			name:   "database is not configured",
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body:   jsonBody(t, relabeled()),
+			body:   updateBody(t, relabeled()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusNotImplemented, w.Code)
 			},
@@ -49,10 +50,22 @@ func TestUpdate(t *testing.T) {
 			authorize: forbidEverything,
 			method:    http.MethodPut,
 			url:       projectURL("/us-east-1"),
-			body:      jsonBody(t, relabeled()),
+			body:      updateBody(t, relabeled()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusForbidden, w.Code)
 				require.Zero(t, forbiddenStore.calls)
+			},
+		},
+		{
+			name:   "target is missing",
+			store:  invalidStore,
+			method: http.MethodPut,
+			url:    projectURL("/us-east-1"),
+			body:   strings.NewReader(`{}`),
+			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusBadRequest, w.Code)
+				require.Contains(t, w.Body.String(), "target is required")
+				require.Zero(t, invalidStore.calls)
 			},
 		},
 		{
@@ -60,7 +73,7 @@ func TestUpdate(t *testing.T) {
 			store:  invalidStore,
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body:   jsonBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "us-west-2"}}),
+			body:   updateBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "us-west-2"}}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, w.Code)
 				require.Contains(t, w.Body.String(), "name in body")
@@ -72,7 +85,7 @@ func TestUpdate(t *testing.T) {
 			store:  invalidStore,
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body: jsonBody(t, &kargoapi.Target{
+			body: updateBody(t, &kargoapi.Target{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:   "us-east-1",
 					Labels: map[string]string{"bad label": "x"},
@@ -88,7 +101,7 @@ func TestUpdate(t *testing.T) {
 			store:  &fakeStore{},
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body:   jsonBody(t, relabeled()),
+			body:   updateBody(t, relabeled()),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusNotFound, w.Code)
 			},
@@ -98,7 +111,7 @@ func TestUpdate(t *testing.T) {
 			store:  newStore(),
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body: jsonBody(t, &kargoapi.Target{
+			body: updateBody(t, &kargoapi.Target{
 				ObjectMeta: metav1.ObjectMeta{Name: "us-east-1", ResourceVersion: "stale"},
 				Spec:       kargoapi.TargetSpec{TargetSet: testTargetSet},
 			}),
@@ -111,7 +124,7 @@ func TestUpdate(t *testing.T) {
 			store:  invalidStore,
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body:   jsonBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "us-east-1"}}),
+			body:   updateBody(t, &kargoapi.Target{ObjectMeta: metav1.ObjectMeta{Name: "us-east-1"}}),
 			assertions: func(t *testing.T, w *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusUnprocessableEntity, w.Code)
 				require.Contains(t, w.Body.String(), "spec.targetSet")
@@ -123,7 +136,7 @@ func TestUpdate(t *testing.T) {
 			store:  newStore(),
 			method: http.MethodPut,
 			url:    projectURL("/us-east-1"),
-			body: jsonBody(t, &kargoapi.Target{
+			body: updateBody(t, &kargoapi.Target{
 				ObjectMeta: metav1.ObjectMeta{Name: "us-east-1"},
 				Spec:       kargoapi.TargetSpec{TargetSet: "other"},
 			}),
@@ -137,7 +150,7 @@ func TestUpdate(t *testing.T) {
 			authorize: recordAuthorizations(&authorizations),
 			method:    http.MethodPut,
 			url:       projectURL("/us-east-1"),
-			body: jsonBody(t, &kargoapi.Target{
+			body: updateBody(t, &kargoapi.Target{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"region": "eu"}},
 				Spec:       kargoapi.TargetSpec{TargetSet: testTargetSet},
 			}),

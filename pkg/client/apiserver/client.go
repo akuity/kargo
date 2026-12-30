@@ -42,7 +42,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
-	kargogen "github.com/akuity/kargo/pkg/x/client/generated"
+	kargogen "github.com/akuity/kargo/pkg/client/internalclient/generated"
 )
 
 // ClientConfig locates the API server.
@@ -486,7 +486,7 @@ func (c *Client) CreatePromotionRollout(
 ) (*kargoapi.PromotionRollout, error) {
 	body := kargogen.CreatePromotionRolloutRequest{Freight: &freight, Targets: opts.Targets}
 	if opts.UpdateStrategy != nil {
-		body.UpdateStrategy = &kargogen.TargetUpdateStrategy{}
+		body.UpdateStrategy = &kargoapi.TargetUpdateStrategy{}
 		if err := convert(opts.UpdateStrategy, body.UpdateStrategy); err != nil {
 			return nil, fmt.Errorf(
 				"error encoding the update strategy for Stage %q in Project %q: %w", stage, project, err,

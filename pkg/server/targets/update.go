@@ -8,6 +8,10 @@ import (
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
 
+type updateTargetRequest struct {
+	Target *kargoapi.Target `json:"target" validate:"required"`
+} // @name UpdateTargetRequest
+
 // @id UpdateTarget
 // @Summary Update a Target
 // @Description Replace a Target's labels and params. The body's metadata.name,
@@ -22,11 +26,11 @@ import (
 // @Produce json
 // @Param project path string true "Project name"
 // @Param target-name path string true "Target name"
-// @Param body body kargoapi.Target true "Target resource"
+// @Param body body updateTargetRequest true "Target resource"
 // @Success 200 {object} kargoapi.Target "Target resource"
 // @Router /v1beta1/projects/{project}/targets/{target-name} [put]
 func (h *Handler) update(c *gin.Context) {
-	target, ok := bindTarget(c)
+	target, ok := bindTargetForUpdate(c)
 	if !ok {
 		return
 	}

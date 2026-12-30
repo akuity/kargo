@@ -1,0 +1,100 @@
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: gits
+  namespace: kargo-demo
+spec:
+  freightCreationPolicy: Automatic
+  subscriptions:
+  - git:
+      discoveryLimit: 20
+      repoURL: https://github.com/hairyhum/steps-test.git
+      branch: test      
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: gits1
+  namespace: kargo-demo
+spec:
+  freightCreationPolicy: Automatic
+  subscriptions:
+  - git:
+      discoveryLimit: 20
+      repoURL: https://github.com/hairyhum/steps-test-1.git
+      branch: test      
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: test
+  namespace: kargo-demo
+spec:
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/hairyhum/steps-test.git
+      steps:
+        - as: compose-output
+          uses: compose-output
+          config:
+            commit: ${{ commitFrom(vars.gitRepo).ID }}
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: gits
+      sources:
+        direct: true
+        stages: []
+  verification:
+    analysisTemplates:
+      - name: wait5
+        kind: AnalysisTemplate
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: kargo-demo
+spec:
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/hairyhum/steps-test-1.git
+      steps:
+        - as: compose-output
+          uses: compose-output
+          config:
+            commit: ${{ commitFrom(vars.gitRepo).ID }}
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: gits1
+      sources:
+        direct: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: wait5
+  namespace: kargo-demo
+spec:
+  metrics:
+  - name: test
+    provider:
+      job:
+        metadata:
+        spec:
+          backoffLimit: 1
+          template:
+            spec:
+              containers:
+              - name: test
+                image: alpine:latest
+                command:
+                - sleep
+                - "5"
+              restartPolicy: Never
