@@ -2,16 +2,25 @@
     appearance: none;
     -webkit-appearance: none; /* For Safari */
     -moz-appearance: none; /* For Firefox */
-    position: relative;
-    background-color: transparent;
-    border: 1px solid #ccc;
-    border-radius: 5px;
+    height: 2.375rem;
+    padding: 0 2rem 0 0.75rem;
+    border: 1px solid var(--ifm-color-emphasis-300);
+    border-radius: 8px;
+    /* The arrow that shows this is a dropdown. */
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23808590' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.65rem;
+    color: var(--ifm-navbar-link-color);
     cursor: pointer;
-    padding: 5px 10px;
-    font-size: 1rem;
+    font: 500 0.9375rem/2.25rem var(--ifm-font-family-base);
     width: fit-content;
-    font-weight: bold;
-    text-align: center;
+}
+
+.version_dropdown:hover {
+    border-color: var(--ifm-color-emphasis-500);
+}
+
+/* Keeps the dropdown's space until the version list is there. */
+.version_dropdown--placeholder {
+    visibility: hidden;
 }
 
 .version_dropdown option {
@@ -24,8 +33,7 @@
     }
 
     .version_dropdown {
-        display: flex;
-        flex-direction: column;
+        display: block;
         order: -1;
         width: fit-content;
         margin: 10px 0px 10px 10px;
