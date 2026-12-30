@@ -21,11 +21,12 @@ import (
 )
 
 type Verifier struct {
-	controllerName          string
-	client                  client.Client
-	eventSender             kargoEvent.Sender
-	analysisRunners         map[kargoapi.AnalysisRunKind]AnalysisRunner
-	selectRunnerForCreateFn func(
+	controllerName              string
+	client                      client.Client
+	eventSender                 kargoEvent.Sender
+	analysisRunners             map[kargoapi.AnalysisRunKind]AnalysisRunner
+	reuseSuccessfulAnalysisRuns bool
+	selectRunnerForCreateFn     func(
 		kargoapi.Stage,
 		map[kargoapi.AnalysisRunKind]AnalysisRunner) (AnalysisRunner, bool, error)
 }
@@ -35,6 +36,7 @@ func NewVerifier(
 	cl client.Client,
 	eventSender kargoEvent.Sender,
 	analysisRunners map[kargoapi.AnalysisRunKind]AnalysisRunner,
+	reuseSuccessfulAnalysisRuns bool,
 	selectRunnerForCreateFn func(
 		kargoapi.Stage,
 		map[kargoapi.AnalysisRunKind]AnalysisRunner) (AnalysisRunner, bool, error),
@@ -43,11 +45,12 @@ func NewVerifier(
 		selectRunnerForCreateFn = selectRunnerForCreate
 	}
 	return Verifier{
-		controllerName:          controllerName,
-		client:                  cl,
-		eventSender:             eventSender,
-		analysisRunners:         analysisRunners,
-		selectRunnerForCreateFn: selectRunnerForCreateFn,
+		controllerName:              controllerName,
+		client:                      cl,
+		eventSender:                 eventSender,
+		analysisRunners:             analysisRunners,
+		reuseSuccessfulAnalysisRuns: reuseSuccessfulAnalysisRuns,
+		selectRunnerForCreateFn:     selectRunnerForCreateFn,
 	}
 }
 
@@ -237,7 +240,7 @@ func (ver Verifier) VerifyStageFreight(
 	}
 
 	// Start a new (re-)verification.
-	newVI, err = ver.startVerification(ctx, stage, *curFreight, reverifyReq, startTime, endTime)
+	newVI, err = ver.startVerification(ctx, stage, reverifyReq, startTime, endTime)
 	if newVI != nil {
 		newStatus.FreightHistory.Current().VerificationHistory.UpdateOrPush(*newVI)
 
@@ -324,7 +327,6 @@ func (ver Verifier) recordFreightVerificationEvent(
 func (ver Verifier) startVerification(
 	ctx context.Context,
 	stage *kargoapi.Stage,
-	freight kargoapi.FreightCollection,
 	req *kargoapi.VerificationRequest,
 	startTime time.Time,
 	endTime func() time.Time,
@@ -334,33 +336,39 @@ func (ver Verifier) startVerification(
 		StartTime: &metav1.Time{Time: startTime},
 	}
 
-	// A request only re-verifies the current verification if it is for that
-	// verification's ID. The re-verification annotation is never cleared, so
-	// a request left over from an earlier re-verification may still be
-	// present after the current Freight has changed.
+	// By that point both should be non-nil, so we don't check it
+	freight := stage.Status.FreightHistory.Current()
 	curVI := freight.VerificationHistory.Current()
-	isReverification := curVI != nil && req.ForID(curVI.ID)
 
-	// If we have a verification request, we should enrich the information
-	// with the actor who requested the verification.
-	if isReverification {
-		newVI.Actor = req.Actor
-	}
-
-	// At this point, we know that we need to start a new AnalysisRun for the
-	// verification.
 	lastPromoName := ""
-	if curVI == nil || (isReverification && req.ControlPlane && req.Actor != "") {
+	isReverification := false
+	if curVI == nil {
 		lastPromoName = stage.LastPromotionName()
+	} else {
+		// A request only re-verifies the current verification if it is for that
+		// verification's ID. The re-verification annotation is never cleared, so
+		// a request left over from an earlier re-verification may still be
+		// present after the current Freight has changed.
+		isReverification = curVI != nil && req.ForID(curVI.ID)
+
+		// If we have a verification request, we should enrich the information
+		// with the actor who requested the verification.
+		if isReverification {
+			newVI.Actor = req.Actor
+			if req.ControlPlane && req.Actor != "" {
+				lastPromoName = stage.LastPromotionName()
+			}
+		}
 	}
+
 	newVI.PromotionName = lastPromoName
+
+	reuseAnalysisRun := ver.canReuseAnalysisRun(stage, *freight, isReverification)
 
 	logger := logging.LoggerFromContext(ctx)
 
-	// If this is not a re-verification, check if there is an existing
-	// AnalysisRun for the Stage and Freight. If there is, return the status
-	// of the existing AnalysisRun.
-	if !isReverification {
+	// Reuse existing AnalysisRun for a new verification if possible.
+	if reuseAnalysisRun {
 		existingAnalysisRun, err := ver.findExistingAnalysisRun(
 			ctx,
 			types.NamespacedName{
@@ -378,7 +386,7 @@ func (ver Verifier) startVerification(
 			return newVI, nil
 		}
 
-		if existingAnalysisRun != nil {
+		if existingAnalysisRun != nil && ver.analysisRunReusable(existingAnalysisRun) {
 			logger.Debug("AnalysisRun already exists for FreightCollection")
 
 			newVI.FinishTime = ptr.To(metav1.NewTime(endTime()))
@@ -393,7 +401,7 @@ func (ver Verifier) startVerification(
 		}
 	}
 
-	run, errorMessage, err := ver.createAnalysisRun(ctx, *stage, freight, lastPromoName)
+	run, errorMessage, err := ver.createAnalysisRun(ctx, *stage, *freight, lastPromoName)
 	// The runner does not know whether it created anything: whatever message
 	// came with the error, there is no outcome to record yet.
 	if errors.Is(err, ErrTransient) {
@@ -430,6 +438,36 @@ func (ver Verifier) startVerification(
 		Kind:      run.Kind,
 	}
 	return newVI, nil
+}
+
+func (ver Verifier) canReuseAnalysisRun(
+	stage *kargoapi.Stage,
+	freight kargoapi.FreightCollection,
+	isReverification bool,
+) bool {
+	if !ver.reuseSuccessfulAnalysisRuns {
+		return false
+	}
+
+	// Don't reuse analysis run if that is a first verification of a newly repromoted freight
+	if freight.VerificationHistory.Current() == nil && isRepromotingSameFreight(stage, freight.ID) {
+		return false
+	}
+	// Don't reuse analysis run if user requested reverification
+	if isReverification {
+		return false
+	}
+	return true
+}
+
+func isRepromotingSameFreight(stage *kargoapi.Stage, collectionID string) bool {
+	prevFreight := stage.Status.FreightHistory.Previous()
+	return prevFreight != nil && prevFreight.ID == collectionID
+}
+
+func (ver Verifier) analysisRunReusable(existingAnalysisRun *AnalysisRun) bool {
+	verificationPhase := kargoapi.VerificationPhase(existingAnalysisRun.Status.Phase)
+	return verificationPhase == kargoapi.VerificationPhaseSuccessful
 }
 
 // getVerificationResult gets the result of the verification for the current

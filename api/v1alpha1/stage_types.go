@@ -776,6 +776,13 @@ func (f *FreightHistory) Current() *FreightCollection {
 	return (*f)[0]
 }
 
+func (f *FreightHistory) Previous() *FreightCollection {
+	if f == nil || len(*f) < 2 {
+		return nil
+	}
+	return (*f)[1]
+}
+
 // Record appends the provided FreightCollection as the most recent (current)
 // FreightCollection in the history. I.e. The provided FreightCollection becomes
 // the first item in the list. If the list grows beyond ten items, the bottom
