@@ -8,6 +8,58 @@ of Stages.
 Agent should reference `docs/docs/` if a more comprehensive understanding of the
 domain is needed.
 
+## Before Starting Work
+
+**Read this before writing any code.** Kargo follows an issue-first
+contribution model. A pull request for work that maintainers did not agree to
+in advance is converted to a draft, and maintainers do not routinely review
+drafts. It is your job to make sure your user knows this before the work
+begins, not after it is done.
+
+This section applies when both of these are true:
+
+- **The work is meant to become a pull request to `akuity/kargo`.** If you
+  cannot tell, ask your user.
+- **Your user is not a maintainer.** Check with
+  `gh repo view akuity/kargo --json viewerPermission`. A result of `WRITE`,
+  `MAINTAIN`, or `ADMIN` means your user is a maintainer, and this section does
+  not apply.
+
+Before starting, look at the issue the work is for:
+
+```bash
+gh issue view <number> --repo akuity/kargo --json state,labels,assignees
+gh api user --jq .login
+```
+
+All of the following must be true:
+
+1. **An issue exists for the work.** If there is none, the first step is to
+   open one and wait for a maintainer to respond. Opening an issue does not
+   clear the work.
+1. **The issue is open and carries no blocking labels.** The blocking labels
+   are listed under `pullRequests.onBlockedIssue.blockingLabels` in
+   `.github/governance.yaml`.
+1. **The issue is assigned to your user.** Compare the issue's assignees to
+   your user's login.
+
+If any of these is not true, stop before writing any code and tell your user:
+
+- Which condition is not met.
+- What happens if they continue anyway. A bot converts the pull request to a
+  draft, and maintainers do not routinely review drafts.
+- What to do instead. Comment on the issue to ask to be assigned, then wait
+  for a maintainer to assign it.
+
+Do not start the work unless your user, having been told this, still asks for
+it. If you cannot run these checks, ask your user whether the conditions are
+met.
+
+Documentation-only changes and very small fixes are exempt. See
+[Exceptions](docs/docs/60-contributor-guide/index.md#exceptions). The complete
+policy, including what is expected of the pull request itself, is in the
+[Contributor Guide](docs/docs/60-contributor-guide/index.md).
+
 ## Project Layout
 
 | Path | Description |
