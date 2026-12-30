@@ -8,8 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 func TestMuxRows(t *testing.T) {
@@ -123,6 +125,9 @@ func TestNewMuxMetrics(t *testing.T) {
 	require.Same(t, a.queueSeconds, b.queueSeconds)
 	require.Same(t, a.reconnects, b.reconnects)
 	require.NotSame(t, a.batchSize, newMuxMetrics("mux-metrics-other", 1).batchSize)
+	count, err := testutil.GatherAndCount(ctrlmetrics.Registry, "kargo_db_mux_conns")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, count, 2)
 }
 
 func TestMuxSpans(t *testing.T) {

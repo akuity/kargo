@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	"github.com/akuity/kargo/pkg/telemetry"
 )
@@ -1568,7 +1569,7 @@ func newMuxMetrics(application string, size int) *muxMetrics {
 // registered registers c, or returns the collector already registered under
 // its name and labels.
 func registered[C prometheus.Collector](c C) C {
-	if err := prometheus.Register(c); err != nil {
+	if err := ctrlmetrics.Registry.Register(c); err != nil {
 		var are prometheus.AlreadyRegisteredError
 		if errors.As(err, &are) {
 			if existing, ok := are.ExistingCollector.(C); ok {

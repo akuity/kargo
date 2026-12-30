@@ -7,7 +7,9 @@ import (
 	"runtime"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/sync/errgroup"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/akuity/kargo/pkg/database"
 	"github.com/akuity/kargo/pkg/event"
@@ -38,6 +40,8 @@ type apiOptions struct {
 	InternalPort string
 	TLS          *tlsutils.Config
 	InternalTLS  *tlsutils.Config
+
+	MetricsBindAddress string
 
 	Logger *logging.Logger
 }
@@ -84,6 +88,8 @@ func (o *apiOptions) complete() {
 	o.InternalPort = os.GetEnv("INTERNAL_PORT", "8081")
 	o.TLS = tlsutils.ConfigFromEnv("")
 	o.InternalTLS = tlsutils.ConfigFromEnv("INTERNAL")
+
+	o.MetricsBindAddress = os.GetEnv("METRICS_BIND_ADDRESS", "0")
 
 	logLevel, logFormat := getLogVars()
 
@@ -217,6 +223,16 @@ func (o *apiOptions) run(ctx context.Context) error {
 		o.Logger.Info("no database is configured; Targets are unavailable")
 	}
 
+	// The HTTP client is only for filters, and there are none.
+	metricsServer, err := metricsserver.NewServer(
+		metricsserver.Options{BindAddress: o.MetricsBindAddress},
+		restCfg,
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("error creating metrics server: %w", err)
+	}
+
 	l, err := net.Listen("tcp", fmt.Sprintf("%s:%s", o.BindAddress, o.Port))
 	if err != nil {
 		return fmt.Errorf("error creating listener: %w", err)
@@ -259,8 +275,22 @@ func (o *apiOptions) run(ctx context.Context) error {
 		internalEvents,
 	)
 
-	if err = srv.Serve(ctx, l, internalL); err != nil {
-		return fmt.Errorf("error serving API: %w", err)
+	// Either server failing stops the other.
+	g, gCtx := errgroup.WithContext(ctx)
+	// nil when metrics are disabled.
+	if metricsServer != nil {
+		g.Go(func() error {
+			if err := metricsServer.Start(gCtx); err != nil {
+				return fmt.Errorf("error serving metrics: %w", err)
+			}
+			return nil
+		})
 	}
-	return nil
+	g.Go(func() error {
+		if err := srv.Serve(gCtx, l, internalL); err != nil {
+			return fmt.Errorf("error serving API: %w", err)
+		}
+		return nil
+	})
+	return g.Wait()
 }
