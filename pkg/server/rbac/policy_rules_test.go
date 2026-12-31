@@ -5,8 +5,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	kargoapi "github.com/akuity/kargo/api/v1alpha1"
 )
@@ -290,6 +292,12 @@ func TestNewRESTMapperGroupResolver(t *testing.T) {
 	// it to find.
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(kargoapi.GroupVersion.WithKind("Stage"), meta.RESTScopeNamespace)
+	// Events are served by both the core group and events.k8s.io.
+	mapper.Add(corev1.SchemeGroupVersion.WithKind("Event"), meta.RESTScopeNamespace)
+	mapper.Add(
+		schema.GroupVersionKind{Group: "events.k8s.io", Version: "v1", Kind: "Event"},
+		meta.RESTScopeNamespace,
+	)
 	resolve := newRESTMapperGroupResolver(mapper)
 	testCases := []struct {
 		name     string
@@ -302,6 +310,14 @@ func TestNewRESTMapperGroupResolver(t *testing.T) {
 			assert: func(t *testing.T, group string, err error) {
 				require.NoError(t, err)
 				require.Equal(t, kargoapi.GroupVersion.Group, group)
+			},
+		},
+		{
+			name:     "a resource also served by another group resolves to core",
+			resource: "events",
+			assert: func(t *testing.T, group string, err error) {
+				require.NoError(t, err)
+				require.Empty(t, group)
 			},
 		},
 		{

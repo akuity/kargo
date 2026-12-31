@@ -235,7 +235,8 @@ var databaseResources = map[string]struct{}{
 // enterprise APIs alike -- without a hardcoded table or configuration, apart
 // from the database-served resources that discovery cannot know. Known
 // resources are served from the mapper's in-memory cache; it returns a
-// bad-request error for an unknown or ambiguous resource type.
+// bad-request error for an unknown resource type, or one ambiguous between
+// named groups. A resource also served by the core group resolves to core.
 func newRESTMapperGroupResolver(mapper meta.RESTMapper) groupResolver {
 	return func(resource string) (string, error) {
 		// The group is a property of the resource, not the subresource.
@@ -266,6 +267,11 @@ func newRESTMapperGroupResolver(mapper meta.RESTMapper) groupResolver {
 		case 0:
 			return "", apierrors.NewBadRequest(fmt.Sprintf("unrecognized resource type %q", resource))
 		default:
+			// Some core resources (e.g. events) are also served by a
+			// named group. The core group is the canonical home.
+			if _, ok := groups[""]; ok {
+				return "", nil
+			}
 			return "", apierrors.NewBadRequest(fmt.Sprintf(
 				"ambiguous resource type %q; it is served by multiple API groups", resource,
 			))
