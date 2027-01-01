@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/kelseyhightower/envconfig"
+	"go.opentelemetry.io/otel"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -19,6 +20,7 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/controller"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 type ReconcilerConfig struct {
@@ -106,12 +108,28 @@ func newReconciler(kubeClient client.Client) *reconciler {
 	return r
 }
 
+// tracer is the instrumentation scope under which this package's spanes
+// are recorded.
+var tracer = otel.Tracer("github.com/akuity/kargo/pkg/controller/management/namespaces")
+
 // Reconcile is part of the main Kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
 func (r *reconciler) Reconcile(
 	ctx context.Context,
 	req ctrl.Request,
-) (ctrl.Result, error) {
+) (_ ctrl.Result, err error) {
+	ctx = telemetry.ContextWithAttributes(
+		ctx,
+		telemetry.ManagementKey.String(req.Name),
+		telemetry.ProjectKey.String(req.Name),
+		telemetry.NamespaceKey.String(req.Namespace),
+	)
+	ctx, span := telemetry.StartSpan(ctx, tracer, "Reconcile Namespace")
+	defer func() {
+		telemetry.RecordErrorCtx(ctx, span, err)
+		span.End()
+	}()
+	ctx = telemetry.ContextWithLogValues(ctx)
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"project", req.Name,
 	)

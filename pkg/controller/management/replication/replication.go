@@ -2,11 +2,15 @@ package replication
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash"
+	"reflect"
 	"sort"
+	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
@@ -23,6 +27,7 @@ import (
 	"github.com/akuity/kargo/pkg/api"
 	"github.com/akuity/kargo/pkg/controller"
 	"github.com/akuity/kargo/pkg/logging"
+	"github.com/akuity/kargo/pkg/telemetry"
 )
 
 // lastAppliedConfigAnnotation is the kubectl annotation that stores a JSON
@@ -148,21 +153,40 @@ func sharedEventFilter(cfg ReconcilerConfig) predicate.Predicate {
 	)
 }
 
+// tracer is the instrumentation scope under which this package's spans
+// are recorded
+var tracer = otel.Tracer("github.com/akuity/kargo/pkg/controller/management/replication")
+
 // Reconcile is part of the main Kubernetes reconciliation loop.
 func (r *reconciler) Reconcile(
 	ctx context.Context,
 	req ctrl.Request,
-) (ctrl.Result, error) {
+) (_ ctrl.Result, err error) {
 	srcObj := r.adapter.newObject()
+	srcObj.SetName(req.Name)
+	srcObj.SetNamespace(req.Namespace)
+	objKind := reflect.TypeOf(srcObj).Elem().Name()
+	ctx = telemetry.ContextWithAttributes(
+		ctx,
+		telemetry.ObjectAttributes(srcObj)...,
+	)
+	ctx, span := telemetry.StartSpan(ctx, tracer, "Reconcile shared "+objKind)
+	defer func() {
+		var newErr string
+		err = errors.New("%w", strings.ReplaceAll(srcObj.GetName(), err.Error(), newErr))
+		telemetry.RecordErrorCtx(ctx, span, err)
+		span.End()
+	}()
 	logger := logging.LoggerFromContext(ctx).WithValues(
 		"name", req.Name,
 		"namespace", req.Namespace,
-		"kind", srcObj.GetObjectKind().GroupVersionKind().Kind,
+		"kind", objKind,
 	)
+	ctx = telemetry.ContextWithLogValues(ctx)
 	ctx = logging.ContextWithLogger(ctx, logger)
 	logger.Debug("reconciling shared resource")
 
-	if err := r.client.Get(ctx, req.NamespacedName, srcObj); err != nil {
+	if err = r.client.Get(ctx, req.NamespacedName, srcObj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 

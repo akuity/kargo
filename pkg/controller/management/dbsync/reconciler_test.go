@@ -132,6 +132,7 @@ func TestReconcileRecreation(t *testing.T) {
 // controller's workers to call concurrently.
 type fakeSyncer struct {
 	project   bool
+	promotion bool
 	mu        sync.Mutex
 	synced    []client.Object
 	deleted   []client.ObjectKey
@@ -142,10 +143,14 @@ type fakeSyncer struct {
 }
 
 func (s *fakeSyncer) NewObject() client.Object {
-	if s.project {
+	switch {
+	case s.project:
 		return &kargoapi.Project{}
+	case s.promotion:
+		return &kargoapi.Promotion{}
+	default:
+		return &kargoapi.Stage{}
 	}
-	return &kargoapi.Stage{}
 }
 
 func (*fakeSyncer) Sources(cache.Cache) []reconciler.Source[reconcile.Request] { return nil }

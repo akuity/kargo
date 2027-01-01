@@ -9,6 +9,16 @@ import (
 // spelled out at each call site, keeps the attributes consistent so that they
 // can be queried across components.
 const (
+	// ManagementKey is the attribute under which the name of the management controller is recorded
+	ManagementKey = attribute.Key("kargo.management")
+	// ProjectConfigKey is the attribute under which the name of the Kargo Project
+	// Config span is recorded.
+	ProjectConfigKey = attribute.Key("kargo.project-config")
+	// NamespaceKey is the attribute under which the name of the management Namespaces are recorded.
+	NamespaceKey = attribute.Key("kargo.namespace")
+	// ClusterConfigKey is the attribute under which the name of the Cluster Configs
+	// are recorded.
+	ClusterConfigKey = attribute.Key("kargo.cluster-config")
 	// ProjectKey is the attribute under which the name of the Kargo Project
 	// (i.e. Kubernetes namespace) a span concerns is recorded.
 	ProjectKey = attribute.Key("kargo.project")
